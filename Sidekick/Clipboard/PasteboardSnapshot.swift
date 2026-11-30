@@ -21,7 +21,7 @@ struct PasteboardSnapshot {
         let maximumTypesPerItem: Int
         let fileURLReader: any PasteboardFileURLReading
         let payloadReader: any PasteboardPayloadReading
-        let unverifiedRepresentationTypesByItem: [Int: Set<String>] = [:]
+        let unverifiedRepresentationTypesByItem: [Int: Set<String>]
     }
 
     struct FileURLConfiguration {

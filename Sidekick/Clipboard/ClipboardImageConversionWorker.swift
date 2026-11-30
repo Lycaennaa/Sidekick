@@ -191,7 +191,8 @@ nonisolated final class ClipboardImageConversionWorker: Sendable {
     ) -> ImageResult {
         guard !isCancelled() else { return .cancelled(nil) }
         do {
-            let url = try convert(image, work.outputDirectory, work.format, work.quality, isCancelled)
+            let cancellationCheck = isCancelled
+            let url = try convert(image, work.outputDirectory, work.format, work.quality, cancellationCheck)
             guard !isCancelled() else { return .cancelled(url) }
             guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
                   let size = attributes[.size] as? NSNumber else {
