@@ -21,6 +21,7 @@ struct PasteboardSnapshot {
         let maximumTypesPerItem: Int
         let fileURLReader: any PasteboardFileURLReading
         let payloadReader: any PasteboardPayloadReading
+        let unverifiedRepresentationTypesByItem: [Int: Set<String>] = [:]
     }
 
     struct FileURLConfiguration {
@@ -36,6 +37,10 @@ struct PasteboardSnapshot {
         case failed
     }
 
+    enum UnreadableRepresentationPolicy: Equatable {
+        case fail
+        case preserveOriginalItemForRollback
+    }
     enum ReplacementResult {
         case installed(changeCount: Int)
         case stale
@@ -51,4 +56,13 @@ struct PasteboardSnapshot {
         let data: Data?
     }
     let items: [NSPasteboardItem]
+    let unverifiedRepresentationTypesByItem: [Int: Set<String>]
+
+    init(
+        items: [NSPasteboardItem],
+        unverifiedRepresentationTypesByItem: [Int: Set<String>] = [:]
+    ) {
+        self.items = items
+        self.unverifiedRepresentationTypesByItem = unverifiedRepresentationTypesByItem
+    }
 }

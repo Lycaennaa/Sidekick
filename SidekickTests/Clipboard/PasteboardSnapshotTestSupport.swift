@@ -127,13 +127,13 @@ final class PasteboardSnapshotFakePasteboard: PasteboardAccess, PasteboardOwners
 
     func clearContentsIfCurrent(
         expectedChangeCount: Int,
-        matchingFileURL: URL,
+        matchingFileURLs: [URL],
         configuration: PasteboardSnapshot.FileURLConfiguration,
         isStillOwned: @escaping @MainActor () -> Bool
     ) async -> PasteboardConditionalClearResult {
         await transactionCoordinator.clearContentsIfCurrent(
             expectedChangeCount: expectedChangeCount,
-            matchingFileURL: matchingFileURL,
+            matchingFileURLs: matchingFileURLs,
             configuration: configuration,
             isStillOwned: isStillOwned
         )

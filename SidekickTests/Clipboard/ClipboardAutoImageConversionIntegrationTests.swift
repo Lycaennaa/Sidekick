@@ -71,42 +71,81 @@ final class ClipboardAutoImageConversionIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testAutomaticBlocksUnmaterializedFileBesideValidImage() async throws {
+    func testAutomaticFallsBackToInlineImageWhenFileURLCannotBeRead() async throws {
         let sourceDirectory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: sourceDirectory) }
-        let nonImageURL = sourceDirectory.appendingPathComponent("unreadable.txt")
-        try Data("text file".utf8).write(to: nonImageURL)
+        let fileURL = sourceDirectory.appendingPathComponent("unreadable.txt")
         let imageData = try pngData(width: 4, height: 3)
+        let fileURLResults: [PasteboardFileURLReadResult] = [
+            .missing,
+            .tooLarge(byteCount: 1),
+            .unavailable,
+            .failed,
+            .data(Data("not a file URL".utf8))
+        ]
 
-        for result in [
-            PasteboardFileURLReadResult.missing,
-            .tooLarge(byteCount: 1)
-        ] {
+        for result in fileURLResults {
             let pasteboard = makePasteboard()
             defer { pasteboard.clearContents() }
             let item = NSPasteboardItem()
-            XCTAssertTrue(item.setString(nonImageURL.absoluteString, forType: .fileURL))
+            XCTAssertTrue(item.setString(fileURL.absoluteString, forType: .fileURL))
             XCTAssertTrue(item.setData(imageData, forType: .png))
             XCTAssertTrue(pasteboard.writeObjects([item]))
-            let writtenItem = try XCTUnwrap(pasteboard.pasteboardItems?.first)
-            XCTAssertTrue(writtenItem.types.contains(.fileURL))
 
-            let fileURLReader = FailureForFileURLReader(failure: result)
+            let fileURLReader = FixedFileURLReader(result: result)
             let capture = await ClipboardImageConversionPasteboardCapture.captureImage(
                 from: pasteboard,
                 requireImageFileContents: true,
                 fileURLReader: fileURLReader
             )
-            if case .missing = result {
-                guard case .unavailable = capture else {
-                    return XCTFail("Expected an unavailable result for an unmaterialized file URL")
-                }
-            } else {
-                guard case .failed = capture else {
-                    return XCTFail("Expected a failed result for an oversized file URL")
-                }
+            guard case let .source(source) = capture else {
+                return XCTFail("Expected inline image data to survive file URL result \(result)")
             }
-            XCTAssertEqual(fileURLReader.injectedFailureCount, 1)
+            XCTAssertEqual(source.images.count, 1)
+            XCTAssertEqual(source.skippedImageCount, 0)
+            XCTAssertEqual(fileURLReader.readCount, 1)
+        }
+    }
+
+    @MainActor
+    func testAutomaticReportsFileURLFailureWhenNoInlineImageExists() async throws {
+        let sourceDirectory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: sourceDirectory) }
+        let fileURL = sourceDirectory.appendingPathComponent("unreadable.txt")
+        let fileURLResults: [PasteboardFileURLReadResult] = [
+            .missing,
+            .tooLarge(byteCount: 1),
+            .unavailable,
+            .failed,
+            .data(Data("not a file URL".utf8))
+        ]
+
+        for result in fileURLResults {
+            let pasteboard = makePasteboard()
+            defer { pasteboard.clearContents() }
+            let item = NSPasteboardItem()
+            XCTAssertTrue(item.setString(fileURL.absoluteString, forType: .fileURL))
+            XCTAssertTrue(pasteboard.writeObjects([item]))
+
+            let fileURLReader = FixedFileURLReader(result: result)
+            let capture = await ClipboardImageConversionPasteboardCapture.captureImage(
+                from: pasteboard,
+                requireImageFileContents: true,
+                fileURLReader: fileURLReader
+            )
+            switch result {
+            case .missing, .unavailable, .data:
+                guard case .unavailable = capture else {
+                    return XCTFail("Expected unavailable for file URL result \(result), got \(capture)")
+                }
+            case .tooLarge, .failed:
+                guard case .failed = capture else {
+                    return XCTFail("Expected failure for file URL result \(result), got \(capture)")
+                }
+            case .timedOut, .cancelled:
+                XCTFail("Unexpected result in test cases: \(result)")
+            }
+            XCTAssertEqual(fileURLReader.readCount, 1)
         }
     }
 
@@ -240,9 +279,9 @@ final class ClipboardAutoImageConversionIntegrationTests: XCTestCase {
             pasteboard: pasteboard,
             outputDirectory: outputDirectory,
             outputFormat: { settings.imageOutputFormat },
-            onConverted: { url, changeCount, _ in
+            onConverted: { urls, changeCount, _, _ in
                 acknowledgeConvertedChange?(changeCount)
-                convertedURL = url
+                convertedURL = urls.first
                 converted.fulfill()
             },
             onMessage: { _ in }

@@ -444,7 +444,7 @@ extension PasteboardSnapshotTransactionTests {
         )
         let result = await pasteboard.clearContentsIfCurrent(
             expectedChangeCount: originalChangeCount,
-            matchingFileURL: matchingURL,
+            matchingFileURLs: [matchingURL],
             configuration: configuration,
             isStillOwned: { true }
         )
@@ -456,4 +456,42 @@ extension PasteboardSnapshotTransactionTests {
         XCTAssertTrue(pasteboard.pasteboardItems?.isEmpty ?? true)
         XCTAssertNil(pasteboard.string(forType: .fileURL))
     }
+    func testConditionalBatchClearPreservesNewClipboardWrittenDuringURLRead() async {
+        let firstURL = URL(fileURLWithPath: "first.webp").standardizedFileURL
+        let secondURL = URL(fileURLWithPath: "second.webp").standardizedFileURL
+        let firstItem = NSPasteboardItem()
+        let secondItem = NSPasteboardItem()
+        let webPType = NSPasteboard.PasteboardType(ClipboardImageFormat.webP.typeIdentifier)
+        XCTAssertTrue(firstItem.setString(firstURL.absoluteString, forType: .fileURL))
+        XCTAssertTrue(firstItem.setData(Data([1]), forType: webPType))
+        XCTAssertTrue(secondItem.setString(secondURL.absoluteString, forType: .fileURL))
+        XCTAssertTrue(secondItem.setData(Data([2]), forType: webPType))
+        let pasteboard = PasteboardSnapshotFakePasteboard(items: [firstItem, secondItem])
+        let expectedChangeCount = pasteboard.changeCount
+        let reader = PasteboardSnapshotBlockingFileURLReader()
+        let configuration = PasteboardSnapshot.FileURLConfiguration(
+            maximumItems: 3,
+            maximumTypesPerItem: 2,
+            maximumReadDuration: PasteboardSnapshot.maximumFileURLReadDuration,
+            fileURLReader: reader
+        )
+        let operation = Task { @MainActor in
+            await pasteboard.clearContentsIfCurrent(
+                expectedChangeCount: expectedChangeCount,
+                matchingFileURLs: [firstURL, secondURL],
+                configuration: configuration,
+                isStillOwned: { true }
+            )
+        }
+
+        await fulfillment(of: [reader.started], timeout: 5)
+        XCTAssertTrue(pasteboard.setString("new clipboard value", forType: .string))
+        reader.resume(.data(Data(firstURL.absoluteString.utf8)))
+        let result = await operation.value
+
+        XCTAssertEqual(result, .stale)
+        XCTAssertEqual(pasteboard.string(forType: .string), "new clipboard value")
+        XCTAssertEqual(reader.readCount, 1)
+    }
+
 }

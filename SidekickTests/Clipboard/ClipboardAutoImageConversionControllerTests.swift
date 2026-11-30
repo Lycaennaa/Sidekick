@@ -289,8 +289,8 @@ final class ClipboardAutoImageConversionControllerTests: XCTestCase {
             pasteboard: pasteboard,
             outputDirectory: directory,
             payloadReader: reader,
-            onConverted: { url, _, _ in
-                convertedURL = url
+            onConverted: { urls, _, _, _ in
+                convertedURL = urls.first
                 converted.fulfill()
             },
             onMessage: { _ in }
@@ -356,8 +356,8 @@ final class ClipboardAutoImageConversionToastInterruptionTests: XCTestCase {
             pasteboard: pasteboard,
             outputDirectory: outputDirectory,
             outputFormat: { .webP },
-            onConverted: { url, _, _ in
-                convertedURL = url
+            onConverted: { urls, _, _, _ in
+                convertedURL = urls.first
                 converted.fulfill()
             },
             onMessage: { message in XCTFail("Unexpected conversion message: \(message)") }

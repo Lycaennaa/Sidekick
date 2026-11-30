@@ -49,15 +49,31 @@ enum ConvertedImageToastCopyContext: Equatable {
         return context.savedURL?.lastPathComponent
     }
 
-    func summary(to url: URL) -> String {
+    func summary(
+        to url: URL,
+        imageCount: Int = 1,
+        skippedImageCount: Int = 0
+    ) -> String {
+        let imageDescription = imageCount == 1 ? "1 image" : "\(imageCount) images"
+        let summary: String
         switch self {
         case .converted:
-            return "Converted image to \(url.lastPathComponent)"
+            summary = imageCount == 1
+                ? "Converted image to \(url.lastPathComponent)"
+                : "Converted \(imageDescription) to \(url.lastPathComponent)"
         case .clipboardImage:
-            return "Image copied and converted to \(url.lastPathComponent)."
+            summary = imageCount == 1
+                ? "Image copied and converted to \(url.lastPathComponent)."
+                : "\(imageDescription) copied and converted to \(url.lastPathComponent)."
         case let .screenshot(context):
-            return context.convertedSummary(to: url)
+            summary = context.convertedSummary(to: url)
         }
+
+        guard skippedImageCount > 0 else { return summary }
+        let skippedDescription = skippedImageCount == 1
+            ? "1 image was skipped."
+            : "\(skippedImageCount) images were skipped."
+        return "\(summary) \(skippedDescription)"
     }
 }
 
@@ -68,12 +84,18 @@ enum ConvertedImageToastPresentation {
         generation: UInt64,
         copyContext: ConvertedImageToastCopyContext,
         icon: NSImage,
-        enrichment: ClipboardImageEnrichment?
+        enrichment: ClipboardImageEnrichment?,
+        imageCount: Int = 1,
+        skippedImageCount: Int = 0
     ) -> ToastModel {
         ToastModel(
             generation: generation,
             presentationStyle: .image,
-            summary: copyContext.summary(to: url),
+            summary: copyContext.summary(
+                to: url,
+                imageCount: imageCount,
+                skippedImageCount: skippedImageCount
+            ),
             detail: copyContext.detail,
             icon: icon,
             showsImagePreview: enrichment != nil,

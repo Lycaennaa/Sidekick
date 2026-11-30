@@ -109,11 +109,15 @@ final class ClipboardToastPayloadPipeline {
         }
     }
 
-    func matchesFile(_ url: URL, changeCount: Int) async -> Bool {
+    func matchesFiles(_ urls: [URL], changeCount: Int) async -> Bool {
         cancelPendingPayloadOperation()
         let generation = seedGeneration
-        guard !Task.isCancelled, pasteboard.changeCount == changeCount else { return false }
-        let exactURL = await PasteboardSnapshot.exactFileURL(
+        guard !urls.isEmpty,
+              !Task.isCancelled,
+              pasteboard.changeCount == changeCount else {
+            return false
+        }
+        let exactURLs = await PasteboardSnapshot.exactFileURLs(
             from: pasteboard,
             maximumItems: PasteboardSnapshotPolicy.maximumItems,
             maximumTypesPerItem: PasteboardSnapshotPolicy.maximumTypesPerItem,
@@ -122,7 +126,7 @@ final class ClipboardToastPayloadPipeline {
         )
         return !Task.isCancelled
             && seedGeneration == generation
-            && exactURL == url.standardizedFileURL
+            && exactURLs == urls.map(\.standardizedFileURL)
             && pasteboard.changeCount == changeCount
     }
 

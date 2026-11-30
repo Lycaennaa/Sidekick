@@ -3,9 +3,8 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum ClipboardImageFileCaptureResult: Sendable {
-    case image(Data)
-    case alreadyOutputFormat
-    case nonImage
+    case image(Data, matchesOutputFormat: Bool)
+    case nonImage(sourceByteCount: Int)
     case tooLarge
     case unavailable
     case stale
@@ -13,11 +12,16 @@ enum ClipboardImageFileCaptureResult: Sendable {
 
 @MainActor
 enum ClipboardImageConversionFileCapture {
+    struct ScannedFile {
+        let itemIndex: Int
+        let url: URL
+    }
+
     struct ScannedFiles {
-        let fileURLs: [URL]
-        let ambiguous: [URL]
+        let files: [ScannedFile]
         let materializedRepresentations: [PasteboardSnapshot.MaterializedRepresentation]
         let excludedImageItemIndexes: Set<Int>
+        let skippedItemReasons: [Int: ClipboardImageConversionSkipReason]
     }
 
     enum ScanResult {
@@ -37,6 +41,11 @@ enum ClipboardImageConversionFileCapture {
         case file(URL, PasteboardSnapshot.MaterializedRepresentation, excluded: Bool)
         case ambiguous(URL, PasteboardSnapshot.MaterializedRepresentation)
         case representation(PasteboardSnapshot.MaterializedRepresentation, excluded: Bool)
+        case skipped(
+            PasteboardSnapshot.MaterializedRepresentation,
+            reason: ClipboardImageConversionSkipReason,
+            excludedImage: Bool
+        )
         case terminal(ClipboardImageConversionCapture)
     }
 
@@ -59,10 +68,7 @@ enum ClipboardImageConversionFileCapture {
             fileURLReader: fileURLReader,
             requireImageFileContents: requireImageFileContents
         )
-        var fileURLs: [URL] = []
-        var ambiguousFileURLs: [URL] = []
-        var materializedRepresentations: [PasteboardSnapshot.MaterializedRepresentation] = []
-        var excludedImageItemIndexes = Set<Int>()
+        var accumulator = ScanAccumulator()
 
         for (itemIndex, item) in items.enumerated() {
             guard PasteboardTypePolicy.containsFileURL(
@@ -71,29 +77,50 @@ enum ClipboardImageConversionFileCapture {
             ) else {
                 continue
             }
-            switch await scanFileURL(item, itemIndex: itemIndex, request: request) {
-            case let .file(url, representation, excluded):
-                materializedRepresentations.append(representation)
-                fileURLs.append(url)
-                if excluded { excludedImageItemIndexes.insert(itemIndex) }
-            case let .ambiguous(url, representation):
-                materializedRepresentations.append(representation)
-                ambiguousFileURLs.append(url)
-            case let .representation(representation, excluded):
-                materializedRepresentations.append(representation)
-                if excluded { excludedImageItemIndexes.insert(itemIndex) }
-            case let .terminal(result):
-                return .terminal(result)
+            let result = await scanFileURL(item, itemIndex: itemIndex, request: request)
+            if let terminal = accumulator.append(result) {
+                return .terminal(terminal)
             }
         }
-        return .files(
+        return .files(accumulator.scannedFiles)
+    }
+
+    private struct ScanAccumulator {
+        private var files: [ScannedFile] = []
+        private var materializedRepresentations: [PasteboardSnapshot.MaterializedRepresentation] = []
+        private var excludedImageItemIndexes = Set<Int>()
+        private var skippedItemReasons: [Int: ClipboardImageConversionSkipReason] = [:]
+
+        mutating func append(_ result: FileItemResult) -> ClipboardImageConversionCapture? {
+            switch result {
+            case let .file(url, representation, excluded):
+                materializedRepresentations.append(representation)
+                files.append(ScannedFile(itemIndex: representation.itemIndex, url: url))
+                if excluded { excludedImageItemIndexes.insert(representation.itemIndex) }
+            case let .ambiguous(url, representation):
+                materializedRepresentations.append(representation)
+                files.append(ScannedFile(itemIndex: representation.itemIndex, url: url))
+            case let .representation(representation, excluded):
+                materializedRepresentations.append(representation)
+                if excluded { excludedImageItemIndexes.insert(representation.itemIndex) }
+            case let .skipped(representation, reason, excludedImage):
+                materializedRepresentations.append(representation)
+                if excludedImage { excludedImageItemIndexes.insert(representation.itemIndex) }
+                skippedItemReasons[representation.itemIndex] = reason
+            case let .terminal(result):
+                return result
+            }
+            return nil
+        }
+
+        var scannedFiles: ScannedFiles {
             ScannedFiles(
-                fileURLs: fileURLs,
-                ambiguous: ambiguousFileURLs,
+                files: files,
                 materializedRepresentations: materializedRepresentations,
-                excludedImageItemIndexes: excludedImageItemIndexes
+                excludedImageItemIndexes: excludedImageItemIndexes,
+                skippedItemReasons: skippedItemReasons
             )
-        )
+        }
     }
 
     private static func scanFileURL(
@@ -101,36 +128,68 @@ enum ClipboardImageConversionFileCapture {
         itemIndex: Int,
         request: ScanRequest
     ) async -> FileItemResult {
-        switch await request.fileURLReader.readFileURLData(
+        let readResult = await request.fileURLReader.readFileURLData(
             from: item,
             maximumBytes: PasteboardSnapshot.maximumFileURLBytes,
             timeout: PasteboardSnapshot.maximumFileURLReadDuration
-        ) {
+        )
+        guard !Task.isCancelled,
+              request.pasteboard.changeCount == request.sourceChangeCount else {
+            return .terminal(.stale)
+        }
+        switch readResult {
         case let .data(data):
             return await scanFileURLData(data, itemIndex: itemIndex, request: request)
         case .missing:
-            return missingFileURLResult(itemIndex: itemIndex, request: request, tooLarge: false)
+            return missingFileURLResult(itemIndex: itemIndex, request: request)
         case .tooLarge:
-            return missingFileURLResult(itemIndex: itemIndex, request: request, tooLarge: true)
-        case .timedOut, .cancelled:
+            return .skipped(
+                fileURLRepresentation(itemIndex),
+                reason: .failed,
+                excludedImage: false
+            )
+        case .timedOut:
+            return .skipped(
+                fileURLRepresentation(itemIndex),
+                reason: .unavailable,
+                excludedImage: false
+            )
+        case .cancelled:
             return .terminal(.stale)
-        case .unavailable, .failed:
-            return .terminal(.unavailable)
+        case .unavailable:
+            return .skipped(
+                fileURLRepresentation(itemIndex),
+                reason: .unavailable,
+                excludedImage: false
+            )
+        case .failed:
+            return .skipped(
+                fileURLRepresentation(itemIndex),
+                reason: .failed,
+                excludedImage: false
+            )
         }
+    }
+
+    private static func fileURLRepresentation(
+        _ itemIndex: Int,
+        data: Data? = nil
+    ) -> PasteboardSnapshot.MaterializedRepresentation {
+        PasteboardSnapshot.MaterializedRepresentation(
+            itemIndex: itemIndex,
+            type: .fileURL,
+            data: data
+        )
     }
 
     private static func missingFileURLResult(
         itemIndex: Int,
-        request: ScanRequest,
-        tooLarge: Bool
+        request: ScanRequest
     ) -> FileItemResult {
-        guard !request.requireImageFileContents else {
-            return .terminal(tooLarge ? .failed : .unavailable)
-        }
-        return .representation(
-            .init(itemIndex: itemIndex, type: .fileURL, data: nil),
-            excluded: false
-        )
+        let representation = fileURLRepresentation(itemIndex)
+        return request.requireImageFileContents
+            ? .skipped(representation, reason: .unavailable, excludedImage: false)
+            : .representation(representation, excluded: false)
     }
 
     private static func scanFileURLData(
@@ -142,11 +201,7 @@ enum ClipboardImageConversionFileCapture {
               request.pasteboard.changeCount == request.sourceChangeCount else {
             return .terminal(.stale)
         }
-        let representation = PasteboardSnapshot.MaterializedRepresentation(
-            itemIndex: itemIndex,
-            type: .fileURL,
-            data: data
-        )
+        let representation = fileURLRepresentation(itemIndex, data: data)
         let isDirectory = await isDirectoryFileURL(data)
         guard !Task.isCancelled,
               request.pasteboard.changeCount == request.sourceChangeCount else {
@@ -157,7 +212,7 @@ enum ClipboardImageConversionFileCapture {
         }
         guard let url = PasteboardTypePolicy.url(from: data, localOnly: true) else {
             return request.requireImageFileContents
-                ? .terminal(.noImage)
+                ? .skipped(representation, reason: .unavailable, excludedImage: false)
                 : .representation(representation, excluded: false)
         }
         if request.requireImageFileContents {
@@ -182,38 +237,17 @@ enum ClipboardImageConversionFileCapture {
         (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
     }
 
-    nonisolated static func captureImageFiles(
-        _ fileURLs: [URL],
-        outputFormat: ClipboardImageFormat,
-        skipAlreadyOutputFormatFiles: Bool
-    ) async -> ClipboardImageFileCaptureResult {
-        var remainingSourceBytes = ClipboardImageConversionPolicy.maximumAggregateSourceBytes
-        var firstConvertibleImage: Data?
-        var foundOutputFormatImage = false
-        for fileURL in fileURLs {
-            guard !Task.isCancelled else { return .stale }
-            guard remainingSourceBytes > 0 else { return .tooLarge }
-            switch inspectImageFile(
-                fileURL,
-                maximumBytes: remainingSourceBytes,
-                outputFormat: outputFormat
-            ) {
-            case let .image(data, matchesOutputFormat):
-                remainingSourceBytes -= data.count
-                if skipAlreadyOutputFormatFiles, matchesOutputFormat {
-                    foundOutputFormatImage = true
-                } else if firstConvertibleImage == nil {
-                    firstConvertibleImage = data
-                }
-            case let .failure(result):
-                return result
-            }
+    nonisolated static func captureImageFile(
+        _ fileURL: URL,
+        maximumBytes: Int,
+        outputFormat: ClipboardImageFormat
+    ) -> ClipboardImageFileCaptureResult {
+        switch inspectImageFile(fileURL, maximumBytes: maximumBytes, outputFormat: outputFormat) {
+        case let .image(data, matchesOutputFormat):
+            return .image(data, matchesOutputFormat: matchesOutputFormat)
+        case let .failure(result):
+            return result
         }
-        guard !Task.isCancelled else { return .stale }
-        if let firstConvertibleImage {
-            return .image(firstConvertibleImage)
-        }
-        return foundOutputFormatImage ? .alreadyOutputFormat : .nonImage
     }
 
     nonisolated private static func inspectImageFile(
@@ -232,14 +266,14 @@ enum ClipboardImageConversionFileCapture {
                   let sourceType = CGImageSourceGetType(source) as String?,
                   let contentType = UTType(sourceType),
                   contentType.conforms(to: .image) else {
-                return .failure(.nonImage)
+                return .failure(.nonImage(sourceByteCount: data.count))
             }
             return .image(data, matchesOutputFormat: contentType.conforms(to: outputFormat.uniformType))
         } catch is CancellationError {
             return .failure(.stale)
         } catch let error as ClipboardImageConversionError {
             switch error {
-            case .invalidImage: return .failure(.nonImage)
+            case .invalidImage: return .failure(.nonImage(sourceByteCount: 0))
             case .tooLarge: return .failure(.tooLarge)
             case .cannotEncode, .cannotWrite, .cannotCreateFilename: return .failure(.unavailable)
             }

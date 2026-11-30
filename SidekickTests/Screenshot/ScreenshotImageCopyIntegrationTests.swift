@@ -122,7 +122,9 @@ final class ScreenshotImageCopyIntegrationTests: XCTestCase {
             pasteboard: pasteboard,
             outputDirectory: outputDirectory,
             outputFormat: { settings.imageOutputFormat },
-            onConverted: { url, _, sourceChangeCount in onConverted(url, sourceChangeCount) },
+            onConverted: { urls, _, sourceChangeCount, _ in
+                if let url = urls.first { onConverted(url, sourceChangeCount) }
+            },
             onMessage: { message in XCTFail("Unexpected conversion message: \(message)") }
         )
         let automatic = ClipboardAutoImageConversionController(

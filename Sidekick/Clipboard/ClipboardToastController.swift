@@ -151,8 +151,8 @@ final class ClipboardToastController: NSObject {
         )
     }
 
-    func acknowledgeClipboardChange(_ changeCount: Int, matchingFile url: URL) async {
-        guard await payloadPipeline.matchesFile(url, changeCount: changeCount) else { return }
+    func acknowledgeClipboardChange(_ changeCount: Int, matchingFiles urls: [URL]) async {
+        guard await payloadPipeline.matchesFiles(urls, changeCount: changeCount) else { return }
         acknowledgeClipboardChange(changeCount)
     }
 

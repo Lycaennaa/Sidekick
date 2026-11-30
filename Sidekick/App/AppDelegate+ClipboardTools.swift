@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 private struct ConvertedImageToastContext {
     let url: URL
+    let outputURLs: [URL]
+    let skippedImageCount: Int
     let changeCount: Int
     let generation: UInt64
     let request: ClipboardImageEnrichmentRequest
@@ -206,15 +208,17 @@ extension AppDelegate {
     }
 
     func presentConvertedImageToast(
-        _ url: URL,
+        _ outputURLs: [URL],
         changeCount: Int,
         copyContext: ConvertedImageToastCopyContext,
         enqueueEnrichment: ((
             ClipboardImageEnrichmentRequest,
             ClipboardOptionalImageEnrichmentCompletion
         ) -> Void)? = nil,
-        expectedGeneration: UInt64? = nil
+        expectedGeneration: UInt64? = nil,
+        skippedImageCount: Int = 0
     ) {
+        guard let url = outputURLs.first else { return }
         if let expectedGeneration,
            utilityToastGeneration != expectedGeneration {
             return
@@ -240,6 +244,8 @@ extension AppDelegate {
         )
         let context = ConvertedImageToastContext(
             url: url,
+            outputURLs: outputURLs,
+            skippedImageCount: skippedImageCount,
             changeCount: changeCount,
             generation: generation,
             request: request,
@@ -275,12 +281,13 @@ extension AppDelegate {
               utilityToastPresentationToken == presentationToken else {
             return
         }
-        let ownsCurrentPasteboard = await PasteboardSnapshot.exactFileURL(
+        let ownedURLs = await PasteboardSnapshot.exactFileURLs(
             from: NSPasteboard.general,
             maximumItems: PasteboardSnapshotPolicy.maximumItems,
             maximumTypesPerItem: PasteboardSnapshotPolicy.maximumTypesPerItem,
             expectedChangeCount: changeCount
-        ) == url.standardizedFileURL
+        )
+        let ownsCurrentPasteboard = ownedURLs == context.outputURLs.map(\.standardizedFileURL)
         guard ownsCurrentPasteboard,
               utilityToastGeneration == generation,
               NSPasteboard.general.changeCount == changeCount,
@@ -351,7 +358,9 @@ extension AppDelegate {
             generation: context.generation,
             copyContext: copyContext,
             icon: icon,
-            enrichment: enrichment
+            enrichment: enrichment,
+            imageCount: context.outputURLs.count,
+            skippedImageCount: context.skippedImageCount
         )
         guard enrichment != nil else { return model }
         model.onUserAction = { [weak self] in

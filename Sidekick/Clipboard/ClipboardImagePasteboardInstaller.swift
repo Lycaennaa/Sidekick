@@ -1,20 +1,29 @@
 import AppKit
 private struct ConvertedImageSource {
-    let outputURL: URL
+    let outputURLs: [URL]
     let sourceChangeCount: Int
+    let skippedImageCount: Int
 }
 
 @MainActor
 final class ClipboardImagePasteboardInstaller {
     enum Result {
-        case installed(URL)
+        case installed([URL])
         case failed
         case stale
+    }
+    struct InstallationRequest {
+        let urls: [URL]
+        let skippedImageCount: Int
+        let snapshot: PasteboardSnapshot
+        let token: UInt64
+        let sourceChangeCount: Int
+        let completion: (Result) -> Void
     }
 
     private let pasteboard: any PasteboardAccess
     private let artifactOwner: ClipboardImageConversionArtifactOwner
-    private let onConverted: (URL, Int, Int) -> Void
+    private let onConverted: ([URL], Int, Int, Int) -> Void
     private let onMessage: (String) -> Void
     private let fileURLReader: any PasteboardFileURLReading
     private let payloadReader: any PasteboardPayloadReading
@@ -32,7 +41,7 @@ final class ClipboardImagePasteboardInstaller {
         outputDirectory: URL,
         fileURLReader: any PasteboardFileURLReading,
         payloadReader: any PasteboardPayloadReading,
-        onConverted: @escaping (URL, Int, Int) -> Void,
+        onConverted: @escaping ([URL], Int, Int, Int) -> Void,
         onArtifactCleanupComplete: @escaping ClipboardImageConversionArtifactOwner.CleanupCompletion,
         onMessage: @escaping (String) -> Void
     ) {
@@ -98,26 +107,14 @@ final class ClipboardImagePasteboardInstaller {
         artifactOwner.removeGeneratedFile(at: url)
     }
 
-    func enqueueInstallation(
-        url: URL,
-        snapshot: PasteboardSnapshot,
-        token: UInt64,
-        sourceChangeCount: Int,
-        completion: @escaping (Result) -> Void
-    ) {
+    func enqueueInstallation(_ request: InstallationRequest) {
         let artifactOwner = self.artifactOwner
         installTask = Task { @MainActor [weak self, artifactOwner] in
             guard let self else {
-                artifactOwner.removeGeneratedFile(at: url)
+                for url in request.urls { artifactOwner.removeGeneratedFile(at: url) }
                 return
             }
-            await self.install(
-                url: url,
-                snapshot: snapshot,
-                token: token,
-                sourceChangeCount: sourceChangeCount,
-                completion: completion
-            )
+            await self.install(request)
         }
     }
     func isCurrent(token: UInt64, sourceChangeCount: Int) -> Bool {
@@ -136,46 +133,41 @@ final class ClipboardImagePasteboardInstaller {
 }
 
 private extension ClipboardImagePasteboardInstaller {
-    func install(
-        url: URL,
-        snapshot: PasteboardSnapshot,
-        token: UInt64,
-        sourceChangeCount: Int,
-        completion: @escaping (Result) -> Void
-    ) async {
-        guard isCurrent(token: token, sourceChangeCount: sourceChangeCount) else {
-            completeStale(url: url, completion: completion)
+    func install(_ request: InstallationRequest) async {
+        guard isCurrent(token: request.token, sourceChangeCount: request.sourceChangeCount) else {
+            completeStale(urls: request.urls, completion: request.completion)
             return
         }
-        guard let item = await makePasteboardItem(
-            url: url,
-            token: token,
-            sourceChangeCount: sourceChangeCount,
-            completion: completion
+        guard let items = await makePasteboardItems(
+            urls: request.urls,
+            token: request.token,
+            sourceChangeCount: request.sourceChangeCount,
+            completion: request.completion
         ) else { return }
 
         let replacement = await replaceSnapshot(
-            snapshot: snapshot,
-            item: item,
-            token: token,
-            sourceChangeCount: sourceChangeCount,
-            url: url
+            snapshot: request.snapshot,
+            items: items,
+            token: request.token,
+            sourceChangeCount: request.sourceChangeCount,
+            urls: request.urls
         )
-        guard !Task.isCancelled, self.token == token else {
-            artifactOwner.removeGeneratedFile(at: url)
+        guard !Task.isCancelled, self.token == request.token else {
+            for url in request.urls { artifactOwner.removeGeneratedFile(at: url) }
             discardLeaseIfGenerationChanged()
-            completion(.stale)
+            request.completion(.stale)
             return
         }
         await finishReplacement(
             replacement.result,
             previousLease: replacement.previousLease,
             source: ConvertedImageSource(
-                outputURL: url,
-                sourceChangeCount: sourceChangeCount
+                outputURLs: request.urls,
+                sourceChangeCount: request.sourceChangeCount,
+                skippedImageCount: request.skippedImageCount
             ),
-            token: token,
-            completion: completion
+            token: request.token,
+            completion: request.completion
         )
     }
 
@@ -187,19 +179,19 @@ private extension ClipboardImagePasteboardInstaller {
         let changeCount = expectedChangeCount ?? lease.changeCount
         guard !requireCurrentLease || artifactOwner.currentLease == lease,
               pasteboard.changeCount == changeCount,
-              let url = await PasteboardSnapshot.exactFileURL(
+              let urls = await PasteboardSnapshot.exactFileURLs(
                   from: pasteboard,
-                   maximumItems: PasteboardSnapshotPolicy.maximumItems,
-                   maximumTypesPerItem: PasteboardSnapshotPolicy.maximumTypesPerItem,
-                   expectedChangeCount: changeCount,
-                   fileURLReader: self.fileURLReader
+                  maximumItems: PasteboardSnapshotPolicy.maximumItems,
+                  maximumTypesPerItem: PasteboardSnapshotPolicy.maximumTypesPerItem,
+                  expectedChangeCount: changeCount,
+                  fileURLReader: fileURLReader
               ),
               !Task.isCancelled,
               pasteboard.changeCount == changeCount,
               !requireCurrentLease || artifactOwner.currentLease == lease else {
             return false
         }
-        return url == lease.url.standardizedFileURL
+        return urls == lease.urls.map(\.standardizedFileURL)
     }
 
     private func removeOwnedPasteboardContent(
@@ -221,7 +213,7 @@ private extension ClipboardImagePasteboardInstaller {
         )
         let result = await transaction.clearContentsIfCurrent(
             expectedChangeCount: lease.changeCount,
-            matchingFileURL: lease.url,
+            matchingFileURLs: lease.urls,
             configuration: configuration,
             isStillOwned: { [weak self] in
                 guard let self else { return false }
@@ -242,54 +234,69 @@ private extension ClipboardImagePasteboardInstaller {
         }
         artifactOwner.discard(lease)
     }
-    func makePasteboardItem(
-        url: URL,
+    func makePasteboardItems(
+        urls: [URL],
         token: UInt64,
         sourceChangeCount: Int,
         completion: @escaping (Result) -> Void
-    ) async -> NSPasteboardItem? {
-        let item = NSPasteboardItem()
-        guard let format = ClipboardImageFormat(fileExtension: url.pathExtension) else {
-            artifactOwner.removeGeneratedFile(at: url)
-            onMessage("Couldn’t identify converted clipboard image format")
+    ) async -> [NSPasteboardItem]? {
+        func fail(_ message: String) {
+            for url in urls { artifactOwner.removeGeneratedFile(at: url) }
+            onMessage(message)
             completion(.failed)
+        }
+
+        guard !urls.isEmpty else {
+            fail("Couldn’t read converted clipboard image")
             return nil
         }
-        let outputData = await Self.readOutputData(from: url)
-        guard isCurrent(token: token, sourceChangeCount: sourceChangeCount) else {
-            completeStale(url: url, completion: completion)
-            return nil
+
+        var items: [NSPasteboardItem] = []
+        var totalBytes = 0
+        for url in urls {
+            guard let format = ClipboardImageFormat(fileExtension: url.pathExtension) else {
+                fail("Couldn’t identify converted clipboard image format")
+                return nil
+            }
+
+            let outputData = await Self.readOutputData(from: url)
+            guard isCurrent(token: token, sourceChangeCount: sourceChangeCount) else {
+                completeStale(urls: urls, completion: completion)
+                return nil
+            }
+            guard let outputData else {
+                fail("Couldn’t read converted clipboard image")
+                return nil
+            }
+            guard outputData.count <= PasteboardSnapshotPolicy.maximumBytes - totalBytes else {
+                fail("Converted clipboard images are too large")
+                return nil
+            }
+            totalBytes += outputData.count
+
+            let item = NSPasteboardItem()
+            guard item.setData(
+                outputData,
+                forType: NSPasteboard.PasteboardType(format.typeIdentifier)
+            ) else {
+                fail("Couldn’t set converted image representation")
+                return nil
+            }
+            guard item.setString(url.absoluteString, forType: .fileURL) else {
+                fail("Couldn’t set converted file reference")
+                return nil
+            }
+            items.append(item)
         }
-        guard let outputData else {
-            artifactOwner.removeGeneratedFile(at: url)
-            onMessage("Couldn’t read converted clipboard image")
-            completion(.failed)
-            return nil
-        }
-        guard item.setData(
-            outputData,
-            forType: NSPasteboard.PasteboardType(format.typeIdentifier)
-        ) else {
-            artifactOwner.removeGeneratedFile(at: url)
-            onMessage("Couldn’t set converted image representation")
-            completion(.failed)
-            return nil
-        }
-        guard item.setString(url.absoluteString, forType: .fileURL) else {
-            artifactOwner.removeGeneratedFile(at: url)
-            onMessage("Couldn’t set converted file reference")
-            completion(.failed)
-            return nil
-        }
-        return item
+        return items
     }
 
     func replaceSnapshot(
         snapshot: PasteboardSnapshot,
-        item: NSPasteboardItem,
+        items: [NSPasteboardItem],
         token: UInt64,
         sourceChangeCount: Int,
-        url: URL
+        urls: [URL]
     ) async -> (
         result: PasteboardSnapshot.ReplacementResult,
         previousLease: ClipboardImageConversionArtifactOwner.Lease?
@@ -302,7 +309,7 @@ private extension ClipboardImagePasteboardInstaller {
         let result = await snapshot.replace(
             pasteboard: pasteboard,
             expectedChangeCount: sourceChangeCount,
-            with: [item],
+            with: items,
             maximumBytes: PasteboardSnapshotPolicy.maximumBytes,
             maximumTypesPerItem: PasteboardSnapshotPolicy.maximumTypesPerItem,
             fileURLReader: fileURLReader,
@@ -314,27 +321,27 @@ private extension ClipboardImagePasteboardInstaller {
                     return false
                 }
                 let ownershipChangeCount = self.pasteboard.changeCount
-                let owns = await PasteboardSnapshot.exactFileURL(
+                let installedURLs = await PasteboardSnapshot.exactFileURLs(
                     from: self.pasteboard,
                     maximumItems: PasteboardSnapshotPolicy.maximumItems,
                     maximumTypesPerItem: PasteboardSnapshotPolicy.maximumTypesPerItem,
                     expectedChangeCount: ownershipChangeCount,
                     fileURLReader: self.fileURLReader
-                ) == url.standardizedFileURL
+                )
                 return !Task.isCancelled
                     && self.token == token
                     && self.pasteboard.changeCount == ownershipChangeCount
-                    && owns
+                    && installedURLs == urls.map(\.standardizedFileURL)
             }
         )
         return (result, previousLease)
     }
 
     func completeStale(
-        url: URL,
+        urls: [URL],
         completion: @escaping (Result) -> Void
     ) {
-        artifactOwner.removeGeneratedFile(at: url)
+        for url in urls { artifactOwner.removeGeneratedFile(at: url) }
         discardLeaseIfGenerationChanged()
         completion(.stale)
     }
@@ -361,9 +368,9 @@ private extension ClipboardImagePasteboardInstaller {
         token: UInt64,
         completion: @escaping (Result) -> Void
     ) async {
-        let url = source.outputURL
+        let urls = source.outputURLs
         guard replacementIsCurrent(result, token: token) else {
-            artifactOwner.removeGeneratedFile(at: url)
+            for url in urls { artifactOwner.removeGeneratedFile(at: url) }
             if case .failed = result {
                 artifactOwner.discard(previousLease)
             } else {
@@ -375,37 +382,42 @@ private extension ClipboardImagePasteboardInstaller {
 
         switch result {
         case let .installed(changeCount):
-            artifactOwner.claim(url: url, changeCount: changeCount, token: token)
-            onConverted(url, changeCount, source.sourceChangeCount)
-            completion(.installed(url))
+            artifactOwner.claim(urls: urls, changeCount: changeCount, token: token)
+            onConverted(
+                urls,
+                changeCount,
+                source.sourceChangeCount,
+                source.skippedImageCount
+            )
+            completion(.installed(urls))
         case let .failed(restoredChangeCount):
             await finishFailedReplacement(
-                url: url,
+                urls: urls,
                 token: token,
                 restoredChangeCount: restoredChangeCount,
                 previousLease: previousLease,
                 completion: completion
             )
         case .restoreFailed:
-            artifactOwner.removeGeneratedFile(at: url)
+            for url in urls { artifactOwner.removeGeneratedFile(at: url) }
             artifactOwner.discard(previousLease)
             onMessage("Couldn’t restore clipboard")
             completion(.failed)
         case .stale:
-            artifactOwner.removeGeneratedFile(at: url)
+            for url in urls { artifactOwner.removeGeneratedFile(at: url) }
             artifactOwner.discard(previousLease)
             completion(.stale)
         }
     }
 
     private func finishFailedReplacement(
-        url: URL,
+        urls: [URL],
         token: UInt64,
         restoredChangeCount: Int,
         previousLease: ClipboardImageConversionArtifactOwner.Lease?,
         completion: @escaping (Result) -> Void
     ) async {
-        artifactOwner.removeGeneratedFile(at: url)
+        for url in urls { artifactOwner.removeGeneratedFile(at: url) }
         await artifactOwner.restore(previousLease, changeCount: restoredChangeCount) {
             guard let previousLease else { return false }
             return await self.isOwnedPasteboardContent(
@@ -419,7 +431,7 @@ private extension ClipboardImagePasteboardInstaller {
             completion(.stale)
             return
         }
-        onMessage("Couldn’t copy converted clipboard image")
+        onMessage("Couldn’t copy converted clipboard images")
         completion(.failed)
     }
     nonisolated static func readOutputData(from url: URL) async -> Data? {

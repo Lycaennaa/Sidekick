@@ -121,6 +121,10 @@ final class ClipboardConvertedImageToastTests: XCTestCase {
             enrichment: nil
         )
         XCTAssertEqual(convertedModel.summary, "Image copied and converted to image.webp.")
+        XCTAssertEqual(
+            copyContext.summary(to: convertedURL, imageCount: 3, skippedImageCount: 1),
+            "3 images copied and converted to image.webp. 1 image was skipped."
+        )
 
         let convertedToastID = fixture.toastCoordinator.presentGeneral(
             convertedModel,

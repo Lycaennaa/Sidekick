@@ -41,7 +41,7 @@ protocol PasteboardOwnershipTransaction: AnyObject {
 
     func clearContentsIfCurrent(
         expectedChangeCount: Int,
-        matchingFileURL: URL,
+        matchingFileURLs: [URL],
         configuration: PasteboardSnapshot.FileURLConfiguration,
         isStillOwned: @escaping @MainActor () -> Bool
     ) async -> PasteboardConditionalClearResult
@@ -87,7 +87,8 @@ final class PasteboardTransactionCoordinator: PasteboardOwnershipTransaction {
         }
         guard await matchesContents(
             expectedItems: request.expectedItems,
-            configuration: request.configuration
+            configuration: request.configuration,
+            allowUnverifiedRepresentations: true
         ) else {
             return false
         }
@@ -146,40 +147,40 @@ final class PasteboardTransactionCoordinator: PasteboardOwnershipTransaction {
 
     func clearContentsIfCurrent(
         expectedChangeCount: Int,
-        matchingFileURL: URL,
+        matchingFileURLs: [URL],
         configuration: PasteboardSnapshot.FileURLConfiguration,
         isStillOwned: @escaping @MainActor () -> Bool
     ) async -> PasteboardConditionalClearResult {
-        let standardizedURL = matchingFileURL.standardizedFileURL
-        guard !Task.isCancelled,
+        let standardizedURLs = matchingFileURLs.map(\.standardizedFileURL)
+        guard !standardizedURLs.isEmpty,
+              !Task.isCancelled,
               pasteboard.changeCount == expectedChangeCount else {
             return .stale
         }
-        guard await PasteboardSnapshot.exactFileURL(
+        let currentURLs = await PasteboardSnapshot.exactFileURLs(
             from: pasteboard,
             maximumItems: configuration.maximumItems,
             maximumTypesPerItem: configuration.maximumTypesPerItem,
             expectedChangeCount: expectedChangeCount,
             maximumReadDuration: configuration.maximumReadDuration,
             fileURLReader: configuration.fileURLReader
-        ) == standardizedURL else {
-            return .stale
-        }
+        )
+        guard currentURLs == standardizedURLs else { return .stale }
         guard !Task.isCancelled,
               pasteboard.changeCount == expectedChangeCount,
               isStillOwned() else {
             return .stale
         }
-        guard await PasteboardSnapshot.exactFileURL(
+
+        let revalidatedURLs = await PasteboardSnapshot.exactFileURLs(
             from: pasteboard,
             maximumItems: configuration.maximumItems,
             maximumTypesPerItem: configuration.maximumTypesPerItem,
             expectedChangeCount: expectedChangeCount,
             maximumReadDuration: configuration.maximumReadDuration,
             fileURLReader: configuration.fileURLReader
-        ) == standardizedURL else {
-            return .stale
-        }
+        )
+        guard revalidatedURLs == standardizedURLs else { return .stale }
         guard !Task.isCancelled,
               pasteboard.changeCount == expectedChangeCount,
               isStillOwned() else {
@@ -197,14 +198,16 @@ final class PasteboardTransactionCoordinator: PasteboardOwnershipTransaction {
 
     private func matchesContents(
         expectedItems: [NSPasteboardItem],
-        configuration: PasteboardSnapshot.ContentMatchConfiguration
+        configuration: PasteboardSnapshot.ContentMatchConfiguration,
+        allowUnverifiedRepresentations: Bool = false
     ) async -> Bool {
-        // Live provider reads verify current content against the captured rollback data.
-        // The snapshot is the expected value, not evidence that the clipboard still matches it.
+        // Revalidation checks live data against the captured rollback source.
+        // Unreadable types are checked by generation and exact type-list ownership.
         await PasteboardSnapshot.contentsMatch(
             currentItems: pasteboard.pasteboardItems,
             expectedItems: expectedItems,
-            configuration: configuration
+            configuration: configuration,
+            allowUnverifiedRepresentations: allowUnverifiedRepresentations
         )
     }
 
@@ -225,7 +228,8 @@ final class PasteboardTransactionCoordinator: PasteboardOwnershipTransaction {
 
         let restoredMatches = await matchesContents(
             expectedItems: rollbackItems,
-            configuration: configuration
+            configuration: configuration,
+            allowUnverifiedRepresentations: true
         )
         guard pasteboard.changeCount == rollbackChangeCount else { return .stale }
         guard restoredMatches else { return .restoreFailed }
@@ -309,13 +313,13 @@ extension NSPasteboard: PasteboardOwnershipTransaction {
 
     func clearContentsIfCurrent(
         expectedChangeCount: Int,
-        matchingFileURL: URL,
+        matchingFileURLs: [URL],
         configuration: PasteboardSnapshot.FileURLConfiguration,
         isStillOwned: @escaping @MainActor () -> Bool
     ) async -> PasteboardConditionalClearResult {
         await PasteboardTransactionCoordinator(pasteboard: self).clearContentsIfCurrent(
             expectedChangeCount: expectedChangeCount,
-            matchingFileURL: matchingFileURL,
+            matchingFileURLs: matchingFileURLs,
             configuration: configuration,
             isStillOwned: isStillOwned
         )
@@ -359,7 +363,8 @@ extension PasteboardSnapshot {
             maximumBytes: maximumBytes,
             maximumTypesPerItem: maximumTypesPerItem,
             fileURLReader: fileURLReader,
-            payloadReader: payloadReader
+            payloadReader: payloadReader,
+            unverifiedRepresentationTypesByItem: unverifiedRepresentationTypesByItem
         )
         let request = PasteboardReplacementRequest(
             expectedChangeCount: expectedChangeCount,

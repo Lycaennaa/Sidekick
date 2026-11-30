@@ -18,8 +18,8 @@ final class ClipboardImageConversionControllerTests: XCTestCase {
             outputDirectory: directory,
             fileURLReader: InlinePasteboardFileURLReader(),
             payloadReader: InlinePasteboardPayloadReader(),
-            onConverted: { url, changeCount, sourceChangeCount in
-                convertedURL = url
+            onConverted: { urls, changeCount, sourceChangeCount, _ in
+                convertedURL = urls.first
                 convertedChangeCount = changeCount
                 convertedSourceChangeCount = sourceChangeCount
             },
@@ -364,7 +364,10 @@ extension ClipboardImageConversionControllerTests {
         var result: ClipboardImageConversionWorker.Result?
 
         worker.enqueue(
-            source: .data(Data()),
+            images: [ClipboardImageConversionImage(
+                source: .data(Data()),
+                preserveOriginalEncoding: false
+            )],
             outputDirectory: URL(fileURLWithPath: "unused"),
             cleanup: { _ in },
             completion: { value in

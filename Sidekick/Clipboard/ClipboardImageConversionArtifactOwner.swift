@@ -3,10 +3,11 @@ import Foundation
 @MainActor
 final class ClipboardImageConversionArtifactOwner {
     struct Lease: Equatable, Sendable {
-        let url: URL
+        let urls: [URL]
         let changeCount: Int
         let token: UInt64
         let expiresAt: Date
+        var url: URL { urls[0] }
     }
 
     typealias ExpirationHandler = @MainActor (Lease) async -> Void
@@ -88,9 +89,7 @@ final class ClipboardImageConversionArtifactOwner {
                     expectedChangeCount: generation,
                     isStillOwned: { [weak self] in
                         guard let self else { return false }
-                        return !self.isTerminated
-                            && self.currentLease?.url.standardizedFileURL
-                                != url.standardizedFileURL
+                        return !self.isTerminated && !self.currentLeaseReferences(url)
                     }
                 )
                 guard !Task.isCancelled, !self.isTerminated else { return }
@@ -110,12 +109,13 @@ final class ClipboardImageConversionArtifactOwner {
     }
 
     @discardableResult
-    func claim(url: URL, changeCount: Int, token: UInt64) -> Lease {
+    func claim(urls: [URL], changeCount: Int, token: UInt64) -> Lease {
+        precondition(!urls.isEmpty)
         expirationTimer?.invalidate()
         expirationTimer = nil
         let previousLease = currentLease
         let lease = Lease(
-            url: url,
+            urls: urls.map(\.standardizedFileURL),
             changeCount: changeCount,
             token: token,
             expiresAt: Date().addingTimeInterval(expirationInterval)
@@ -126,6 +126,10 @@ final class ClipboardImageConversionArtifactOwner {
             discard(previousLease)
         }
         return lease
+    }
+    @discardableResult
+    func claim(url: URL, changeCount: Int, token: UInt64) -> Lease {
+        claim(urls: [url], changeCount: changeCount, token: token)
     }
 
     func restore(
@@ -152,7 +156,7 @@ final class ClipboardImageConversionArtifactOwner {
         expirationTimer?.invalidate()
         expirationTimer = nil
         let restoredLease = Lease(
-            url: lease.url,
+            urls: lease.urls,
             changeCount: changeCount,
             token: lease.token,
             expiresAt: lease.expiresAt
@@ -168,16 +172,21 @@ final class ClipboardImageConversionArtifactOwner {
             expirationTimer = nil
             currentLease = nil
         }
-        removeGeneratedFile(at: lease.url)
+        for url in lease.urls { removeGeneratedFile(at: url) }
     }
 
+    private func currentLeaseReferences(_ url: URL) -> Bool {
+        currentLease?.urls.contains {
+            $0.standardizedFileURL == url.standardizedFileURL
+        } ?? false
+    }
     func removeGeneratedFile(at url: URL) {
         guard ownedOutputDirectories.contains(where: {
             ClipboardImageConversionFileService.isOwnedOutputURL(url, in: $0)
         }) else {
             return
         }
-        guard currentLease?.url.standardizedFileURL != url.standardizedFileURL else {
+        guard !currentLeaseReferences(url) else {
             pendingDeletionURLs.remove(url)
             return
         }
@@ -194,11 +203,10 @@ final class ClipboardImageConversionArtifactOwner {
                 expectedChangeCount: generation,
                 isStillOwned: { [weak self] in
                     guard let self else { return false }
-                    return self.currentLease?.url.standardizedFileURL
-                        != url.standardizedFileURL
+                    return !self.currentLeaseReferences(url)
                 }
             )
-            guard self.currentLease?.url.standardizedFileURL != url.standardizedFileURL else {
+            guard !self.currentLeaseReferences(url) else {
                 self.pendingDeletionURLs.remove(url)
                 return
             }
@@ -225,7 +233,7 @@ final class ClipboardImageConversionArtifactOwner {
         cleanupTimer = nil
         if !preservingCurrentLease, let lease = currentLease {
             currentLease = nil
-            removeGeneratedFile(at: lease.url)
+            for url in lease.urls { removeGeneratedFile(at: url) }
         }
         if !preservingCurrentLease {
             retryPendingDeletions()
@@ -254,7 +262,7 @@ final class ClipboardImageConversionArtifactOwner {
             await self.onExpired(lease)
             guard self.currentLease == lease, !Task.isCancelled else { return }
             self.currentLease = nil
-            self.removeGeneratedFile(at: lease.url)
+            for url in lease.urls { self.removeGeneratedFile(at: url) }
         }
     }
 

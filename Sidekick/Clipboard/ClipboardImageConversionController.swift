@@ -4,6 +4,7 @@ import AppKit
 final class ClipboardImageConversionController {
     enum Result: Equatable {
         case converted(URL)
+        case convertedBatch([URL], skippedImageCount: Int)
         case alreadyOutputFormat
         case noImage
         case unavailable
@@ -31,7 +32,7 @@ final class ClipboardImageConversionController {
         worker: ClipboardImageConversionWorker = ClipboardImageConversionWorker(),
         fileURLReader: any PasteboardFileURLReading = SystemPasteboardFileURLReader(),
         payloadReader: any PasteboardPayloadReading = SystemPasteboardPayloadReader(),
-        onConverted: @escaping (URL, Int, Int) -> Void = { _, _, _ in },
+        onConverted: @escaping ([URL], Int, Int, Int) -> Void = { _, _, _, _ in },
         onArtifactCleanupComplete: @escaping ClipboardImageConversionArtifactOwner.CleanupCompletion = { _ in },
         onMessage: @escaping (String) -> Void
     ) {
@@ -177,7 +178,8 @@ extension ClipboardImageConversionController {
     ) {
         let installer = self.installer
         worker.enqueue(
-            source: captured.source,
+            images: captured.images,
+            skippedImageCount: captured.skippedImageCount,
             outputDirectory: installer.outputDirectory,
             format: outputFormat,
             quality: quality,
@@ -186,8 +188,8 @@ extension ClipboardImageConversionController {
             },
             completion: { [weak self, installer] result in
                 guard let self else {
-                    if case let .success(url) = result {
-                        installer.removeGeneratedFile(at: url)
+                    if case let .success(urls, _) = result {
+                        urls.forEach(installer.removeGeneratedFile(at:))
                     }
                     return
                 }
@@ -235,8 +237,8 @@ extension ClipboardImageConversionController {
         completion: @escaping (Result) -> Void
     ) {
         guard installer.isCurrent(token: requestToken, sourceChangeCount: captured.changeCount) else {
-            if case let .success(url) = result {
-                installer.removeGeneratedFile(at: url)
+            if case let .success(urls, _) = result {
+                urls.forEach(installer.removeGeneratedFile(at:))
             }
             installer.discardLeaseIfGenerationChanged()
             completion(.stale)
@@ -244,22 +246,29 @@ extension ClipboardImageConversionController {
         }
 
         switch result {
-        case let .success(url):
+        case let .success(urls, skippedImageCount):
             installer.enqueueInstallation(
-                url: url,
-                snapshot: captured.snapshot,
-                token: requestToken,
-                sourceChangeCount: captured.changeCount,
-                completion: { result in
-                    switch result {
-                    case let .installed(url):
-                        completion(.converted(url))
-                    case .failed:
-                        completion(.failed)
-                    case .stale:
-                        completion(.stale)
+                ClipboardImagePasteboardInstaller.InstallationRequest(
+                    urls: urls,
+                    skippedImageCount: skippedImageCount,
+                    snapshot: captured.snapshot,
+                    token: requestToken,
+                    sourceChangeCount: captured.changeCount,
+                    completion: { result in
+                        switch result {
+                        case let .installed(urls):
+                            if urls.count == 1, skippedImageCount == 0, let url = urls.first {
+                                completion(.converted(url))
+                            } else {
+                                completion(.convertedBatch(urls, skippedImageCount: skippedImageCount))
+                            }
+                        case .failed:
+                            completion(.failed)
+                        case .stale:
+                            completion(.stale)
+                        }
                     }
-                }
+                )
             )
         case let .failure(failure):
             if failure == .conversion(.invalidImage) {

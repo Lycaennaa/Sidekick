@@ -220,8 +220,8 @@ extension AppDelegate {
             outputQuality: { [weak self] in
                 self?.settings.clipboardImageQuality ?? ClipboardImageConversionPolicy.quality
             },
-            onConverted: { [weak self] url, changeCount, sourceChangeCount in
-                guard let self else { return }
+            onConverted: { [weak self] urls, changeCount, sourceChangeCount, skippedImageCount in
+                guard let self, !urls.isEmpty else { return }
                 let copyContext = self.convertedImageToastCopyContext(
                     sourceChangeCount: sourceChangeCount,
                     automaticGenerationMatches:
@@ -236,18 +236,18 @@ extension AppDelegate {
                     }
                     if let copyContext {
                         self.presentConvertedImageToast(
-                            url,
+                            urls,
                             changeCount: changeCount,
                             copyContext: copyContext,
-                            expectedGeneration: generation
+                            expectedGeneration: generation,
+                            skippedImageCount: skippedImageCount
                         )
                     }
                     await self.clipboardToastController?.acknowledgeClipboardChange(
                         changeCount,
-                        matchingFile: url
+                        matchingFiles: urls
                     )
                 }
-
             },
             onMessage: { [weak self] message in
                 guard let self else { return }

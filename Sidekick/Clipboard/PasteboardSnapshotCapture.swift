@@ -74,7 +74,31 @@ extension PasteboardSnapshot {
         maximumReadDuration: TimeInterval = maximumFileURLReadDuration,
         fileURLReader: any PasteboardFileURLReading = SystemPasteboardFileURLReader()
     ) async -> URL? {
-        guard maximumReadDuration.isFinite, maximumReadDuration >= 0 else {
+        guard let urls = await exactFileURLs(
+            from: pasteboard,
+            maximumItems: maximumItems,
+            maximumTypesPerItem: maximumTypesPerItem,
+            expectedChangeCount: expectedChangeCount,
+            maximumReadDuration: maximumReadDuration,
+            fileURLReader: fileURLReader
+        ),
+        urls.count == 1 else {
+            return nil
+        }
+        return urls[0]
+    }
+
+    static func exactFileURLs(
+        from pasteboard: any PasteboardAccess,
+        maximumItems: Int,
+        maximumTypesPerItem: Int,
+        expectedChangeCount: Int? = nil,
+        maximumReadDuration: TimeInterval = maximumFileURLReadDuration,
+        fileURLReader: any PasteboardFileURLReading = SystemPasteboardFileURLReader()
+    ) async -> [URL]? {
+        guard maximumReadDuration.isFinite,
+              maximumReadDuration >= 0,
+              maximumTypesPerItem >= 1 else {
             return nil
         }
         if let expectedChangeCount,
@@ -86,87 +110,46 @@ extension PasteboardSnapshot {
             maximumItems: maximumItems,
             rejectingOverflow: true
         ),
-        items.count == 1,
-        let item = items.first else {
+        !items.isEmpty else {
             return nil
         }
-        let types = item.types
-        guard maximumTypesPerItem >= 1,
-              types.count <= maximumTypesPerItem,
-              types.contains(.fileURL),
-              let url = await fileURL(
-                  from: item,
-                  maximumReadDuration: maximumReadDuration,
-                  fileURLReader: fileURLReader
-              ),
-              !Task.isCancelled else {
-            return nil
+
+        var urls: [URL] = []
+        for item in items {
+            guard maximumTypesPerItem >= item.types.count,
+                  item.types.contains(.fileURL),
+                  let url = await fileURL(
+                      from: item,
+                      maximumReadDuration: maximumReadDuration,
+                      fileURLReader: fileURLReader
+                  ),
+                  !Task.isCancelled,
+                  expectedChangeCount == nil || pasteboard.changeCount == expectedChangeCount else {
+                return nil
+            }
+
+            let types = item.types
+            let isFileURLOnly = types.count == 1 && types.first == .fileURL
+            let isConvertedImageFile = types.count == 2
+                && ClipboardImageFormat(fileExtension: url.pathExtension).map {
+                    types.contains(NSPasteboard.PasteboardType($0.typeIdentifier))
+                } == true
+            guard isFileURLOnly || isConvertedImageFile else { return nil }
+            urls.append(url)
         }
-        let isFileURLOnly = types.count == 1 && types.first == .fileURL
-        let isConvertedImageFile = types.count == 2
-            && ClipboardImageFormat(fileExtension: url.pathExtension).map {
-                types.contains(NSPasteboard.PasteboardType($0.typeIdentifier))
-            } == true
-        guard isFileURLOnly || isConvertedImageFile else { return nil }
+
         if let expectedChangeCount,
            pasteboard.changeCount != expectedChangeCount {
             return nil
         }
-        return url
-    }
-
-    static func capture(
-        from pasteboard: any PasteboardAccess,
-        expectedChangeCount: Int,
-        limits: Limits,
-        sourceItems: [NSPasteboardItem]? = nil,
-        materializedRepresentations: [MaterializedRepresentation] = [],
-        fileURLReader: any PasteboardFileURLReading = SystemPasteboardFileURLReader(),
-        payloadReader: any PasteboardPayloadReading = SystemPasteboardPayloadReader()
-    ) async -> CaptureResult {
-        guard !Task.isCancelled,
-              pasteboard.changeCount == expectedChangeCount else { return .stale }
-        let capturedItems: [NSPasteboardItem]
-        if let sourceItems {
-            guard sourceItems.count <= limits.maximumItems else { return .failed }
-            capturedItems = sourceItems
-        } else {
-            guard let boundedItems = boundedItems(
-                from: pasteboard,
-                maximumItems: limits.maximumItems,
-                rejectingOverflow: true
-            ) else {
-                return .failed
-            }
-            capturedItems = boundedItems
-        }
-        var cachedRepresentations: [MaterializedRepresentationKey: MaterializedRepresentationValue] = [:]
-        for representation in materializedRepresentations {
-            let key = MaterializedRepresentationKey(
-                itemIndex: representation.itemIndex,
-                typeIdentifier: representation.type.rawValue
-            )
-            if let data = representation.data {
-                cachedRepresentations[key] = .data(data)
-            } else {
-                cachedRepresentations[key] = .failed
-            }
-        }
-        let request = CaptureRequest(
-            pasteboard: pasteboard,
-            expectedChangeCount: expectedChangeCount,
-            limits: limits,
-            cachedRepresentations: cachedRepresentations,
-            fileURLReader: fileURLReader,
-            payloadReader: payloadReader
-        )
-        return await captureItems(capturedItems, request: request)
+        return urls
     }
 
     static func contentsMatch(
         currentItems: [NSPasteboardItem]?,
         expectedItems: [NSPasteboardItem],
-        configuration: ContentMatchConfiguration
+        configuration: ContentMatchConfiguration,
+        allowUnverifiedRepresentations: Bool = false
     ) async -> Bool {
         guard configuration.maximumBytes >= 0,
               configuration.maximumTypesPerItem >= 0 else {
@@ -176,13 +159,17 @@ extension PasteboardSnapshot {
         guard currentItems.count == expectedItems.count else { return false }
 
         var remainingBytes = configuration.maximumBytes
-        for (currentItem, expectedItem) in zip(currentItems, expectedItems) {
+        for (itemIndex, (currentItem, expectedItem)) in zip(currentItems, expectedItems).enumerated() {
             let expectedTypes = expectedItem.types
             guard expectedTypes.count <= configuration.maximumTypesPerItem,
                   currentItem.types == expectedTypes else {
                 return false
             }
             for type in expectedTypes {
+                if allowUnverifiedRepresentations,
+                   configuration.unverifiedRepresentationTypesByItem[itemIndex]?.contains(type.rawValue) == true {
+                    continue
+                }
                 guard let expectedData = await boundedData(
                     from: expectedItem,
                     forType: type,
@@ -277,147 +264,4 @@ private extension PasteboardSnapshot {
                 || request.pasteboard.changeCount == request.expectedChangeCount)
     }
 
-    private struct MaterializedRepresentationKey: Hashable {
-        let itemIndex: Int
-        let typeIdentifier: String
-    }
-
-    private enum MaterializedRepresentationValue {
-        case data(Data)
-        case failed
-    }
-
-    private struct CaptureRequest {
-        let pasteboard: any PasteboardAccess
-        let expectedChangeCount: Int
-        let limits: Limits
-        let cachedRepresentations: [MaterializedRepresentationKey: MaterializedRepresentationValue]
-        let fileURLReader: any PasteboardFileURLReading
-        let payloadReader: any PasteboardPayloadReading
-    }
-
-    private enum CaptureDataResult {
-        case data(Data)
-        case stale
-        case failed
-    }
-
-    private enum CaptureItemResult {
-        case copied(NSPasteboardItem)
-        case stale
-        case failed
-    }
-
-    private static func captureItems(
-        _ sourceItems: [NSPasteboardItem],
-        request: CaptureRequest
-    ) async -> CaptureResult {
-        var totalBytes = 0
-        var copies: [NSPasteboardItem] = []
-        copies.reserveCapacity(sourceItems.count)
-        for (itemIndex, sourceItem) in sourceItems.enumerated() {
-            guard isCurrent(request) else { return .stale }
-            guard sourceItem.types.count <= request.limits.maximumTypesPerItem else {
-                return .failed
-            }
-            switch await copyItem(
-                sourceItem,
-                itemIndex: itemIndex,
-                totalBytes: &totalBytes,
-                request: request
-            ) {
-            case let .copied(copy):
-                guard isCurrent(request) else { return .stale }
-                copies.append(copy)
-            case .stale:
-                return .stale
-            case .failed:
-                return .failed
-            }
-        }
-        guard isCurrent(request) else { return .stale }
-        return .captured(PasteboardSnapshot(items: copies))
-    }
-
-    private static func copyItem(
-        _ sourceItem: NSPasteboardItem,
-        itemIndex: Int,
-        totalBytes: inout Int,
-        request: CaptureRequest
-    ) async -> CaptureItemResult {
-        let copy = NSPasteboardItem()
-        for type in sourceItem.types {
-            guard isCurrent(request) else { return .stale }
-            switch await captureData(
-                from: sourceItem,
-                itemIndex: itemIndex,
-                forType: type,
-                maximumBytes: request.limits.maximumBytes - totalBytes,
-                request: request
-            ) {
-            case let .data(data):
-                guard isCurrent(request) else { return .stale }
-                guard data.count <= request.limits.maximumBytes - totalBytes,
-                      copy.setData(data, forType: type) else {
-                    return .failed
-                }
-                totalBytes += data.count
-            case .stale:
-                return .stale
-            case .failed:
-                return .failed
-            }
-        }
-        return .copied(copy)
-    }
-
-    private static func captureData(
-        from item: NSPasteboardItem,
-        itemIndex: Int,
-        forType type: NSPasteboard.PasteboardType,
-        maximumBytes: Int,
-        request: CaptureRequest
-    ) async -> CaptureDataResult {
-        let key = MaterializedRepresentationKey(
-            itemIndex: itemIndex,
-            typeIdentifier: type.rawValue
-        )
-        if let cached = request.cachedRepresentations[key] {
-            switch cached {
-            case let .data(data):
-                return .data(data)
-            case .failed:
-                return .failed
-            }
-        }
-        if type == .fileURL {
-            let result = await request.fileURLReader.readFileURLData(
-                from: item,
-                maximumBytes: maximumBytes,
-                timeout: maximumFileURLReadDuration
-            )
-            guard isCurrent(request) else { return .stale }
-            switch result {
-            case let .data(value):
-                return .data(value)
-            case .cancelled:
-                return .stale
-            case .missing, .tooLarge, .timedOut, .unavailable, .failed:
-                return .failed
-            }
-        }
-
-        let result = await request.payloadReader.readData(
-            from: item,
-            forType: type,
-            maximumBytes: maximumBytes
-        )
-        guard isCurrent(request) else { return .stale }
-        guard case let .data(value) = result else { return .failed }
-        return .data(value)
-    }
-
-    private static func isCurrent(_ request: CaptureRequest) -> Bool {
-        !Task.isCancelled && request.pasteboard.changeCount == request.expectedChangeCount
-    }
 }
