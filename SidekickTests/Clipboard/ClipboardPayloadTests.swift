@@ -53,9 +53,17 @@ final class ClipboardPayloadTests: XCTestCase {
             generation: 8
         )
 
-        let model = ClipboardPayloadPresentation.toastModel(from: analysis.classification)
+        XCTAssertEqual(
+            analysis.textMetrics,
+            ClipboardTextMetrics(wordCount: 3, characterCount: 21, tokenCount: nil)
+        )
+        let model = ClipboardPayloadPresentation.toastModel(
+            from: analysis.classification,
+            textMetrics: analysis.textMetrics
+        )
         XCTAssertEqual(model.presentationStyle, .text)
         XCTAssertEqual(model.summary, "native clipboard text")
+        XCTAssertEqual(model.footer, "3 words • 21 characters")
         XCTAssertNil(model.detail)
     }
 

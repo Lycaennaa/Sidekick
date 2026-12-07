@@ -1,19 +1,29 @@
 import AppKit
 import XCTest
+import TiktokenSwiftPort
 
 @MainActor
 final class ClipboardToastControllerTests: XCTestCase {
     func testPollRequiresStableSecondSampleAndEmitsCompleteTransition() async {
-        let context = makeContext(source: .init(name: "Safari", bundleIdentifier: "com.apple.Safari"))
+        let toastPresented = expectation(description: "Stable next text toast is presented")
+        let context = makeContext(
+            source: .init(name: "Safari", bundleIdentifier: "com.apple.Safari"),
+            onToastChange: { model in
+                if model?.summary == "next" {
+                    toastPresented.fulfill()
+                }
+            }
+        )
         setText("baseline", on: context.pasteboard)
         context.controller.start()
+        context.settings.clipboardTokenCountsEnabled = true
 
         setText("next", on: context.pasteboard)
         context.controller.poll()
         XCTAssertTrue(context.toasts.isEmpty)
 
         context.controller.poll()
-        await drainAsyncWork()
+        await fulfillment(of: [toastPresented], timeout: 5)
         XCTAssertEqual(context.toasts.last??.summary, "next")
         let footer = context.toasts.last??.footer
         XCTAssertTrue(footer?.contains("1 word") == true)
@@ -21,6 +31,38 @@ final class ClipboardToastControllerTests: XCTestCase {
         XCTAssertTrue(footer?.contains("1 token") == true)
         XCTAssertTrue(footer?.contains("Copied from Safari") == true)
         context.controller.terminate()
+    }
+
+    func testDisablingTokenCountsWhileLoadingOmitsTokenCountAtPublish() async {
+        let loader = ClipboardToastControlledTokenizerLoader()
+        let toastPresented = expectation(description: "Next text toast was published")
+        let context = makeContext(
+            source: .init(name: "App", bundleIdentifier: "test.app"),
+            tokenizer: ClipboardTokenizer(loader: loader),
+            onToastChange: { model in
+                if model?.summary == "next" {
+                    toastPresented.fulfill()
+                }
+            }
+        )
+        defer { context.controller.terminate() }
+
+        setText("baseline", on: context.pasteboard)
+        context.controller.start()
+        context.settings.clipboardTokenCountsEnabled = true
+        setText("next", on: context.pasteboard)
+        context.controller.poll()
+        context.controller.poll()
+
+        await loader.waitUntilStarted()
+        context.settings.clipboardTokenCountsEnabled = false
+        await loader.resume()
+        await fulfillment(of: [toastPresented], timeout: 5)
+
+        let toast = context.toasts.compactMap { $0 }.last
+        XCTAssertEqual(toast?.summary, "next")
+        XCTAssertTrue(toast?.footer?.contains("1 word • 4 characters") == true)
+        XCTAssertFalse(toast?.footer?.contains("token") == true)
     }
 
     func testDefaultProductionDependenciesPresentNamedPasteboardToastContext() async {
@@ -31,6 +73,7 @@ final class ClipboardToastControllerTests: XCTestCase {
         }
         defaults.removePersistentDomain(forName: suite)
         let settings = AppSettings(defaults: defaults)
+        settings.clipboardTokenCountsEnabled = true
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("ClipboardToastIntegration-\(UUID().uuidString)")
         )
@@ -287,19 +330,25 @@ final class ClipboardToastControllerTests: XCTestCase {
     private func makeContext(
         source: ClipboardSourceApplication,
         imageWorker: any ClipboardImageEnriching = ControlledImageWorker(),
-        payloadReader: any PasteboardPayloadReading = InlinePasteboardPayloadReader()
+        payloadReader: any PasteboardPayloadReading = InlinePasteboardPayloadReader(),
+        tokenizer: ClipboardTokenizer = ClipboardTokenizer(),
+        onToastChange: ((ToastModel?) -> Void)? = nil
     ) -> Context {
         makeContext(
             sourceBox: SourceBox(source),
             imageWorker: imageWorker,
-            payloadReader: payloadReader
+            payloadReader: payloadReader,
+            tokenizer: tokenizer,
+            onToastChange: onToastChange
         )
     }
 
     private func makeContext(
         sourceBox: SourceBox,
         imageWorker: any ClipboardImageEnriching = ControlledImageWorker(),
-        payloadReader: any PasteboardPayloadReading = InlinePasteboardPayloadReader()
+        payloadReader: any PasteboardPayloadReading = InlinePasteboardPayloadReader(),
+        tokenizer: ClipboardTokenizer = ClipboardTokenizer(),
+        onToastChange: ((ToastModel?) -> Void)? = nil
     ) -> Context {
         let suite = "ClipboardToastControllerTests.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else {
@@ -318,8 +367,12 @@ final class ClipboardToastControllerTests: XCTestCase {
             imageWorker: imageWorker,
             fileURLReader: InlinePasteboardFileURLReader(),
             payloadReader: payloadReader,
-            onToastChange: { recorder.toasts.append($0) },
-            onToastUpdate: { recorder.updates.append($0) }
+            onToastChange: { model in
+                recorder.toasts.append(model)
+                onToastChange?(model)
+            },
+            onToastUpdate: { recorder.updates.append($0) },
+            tokenizer: tokenizer
         )
         return Context(
             settings: settings,
@@ -390,6 +443,59 @@ final class ClipboardToastControllerTests: XCTestCase {
 private final class ToastRecorder {
     var toasts: [ToastModel?] = []
     var updates: [ToastModel] = []
+}
+
+private actor TokenizerLoadGate {
+    private var released = false
+    private var releaseContinuation: CheckedContinuation<Void, Never>?
+    private var started = false
+    private var startedContinuation: CheckedContinuation<Void, Never>?
+
+    func suspendUntilReleased() async {
+        await withCheckedContinuation { continuation in
+            started = true
+            startedContinuation?.resume()
+            startedContinuation = nil
+            if released {
+                continuation.resume()
+            } else {
+                releaseContinuation = continuation
+            }
+        }
+    }
+
+    func waitUntilStarted() async {
+        guard !started else { return }
+        await withCheckedContinuation { continuation in
+            startedContinuation = continuation
+        }
+    }
+
+    func resume() {
+        released = true
+        releaseContinuation?.resume()
+        releaseContinuation = nil
+    }
+}
+
+private final class ClipboardToastControlledTokenizerLoader: ClipboardTokenizerLoading, Sendable {
+    private let gate = TokenizerLoadGate()
+
+    func load() async throws -> O200kBase {
+        await gate.suspendUntilReleased()
+        let ranks = Dictionary(uniqueKeysWithValues: (0...255).map { value in
+            (Data([UInt8(value)]), UInt32(value))
+        })
+        return try O200kBase(mergeableRanks: ranks)
+    }
+
+    func waitUntilStarted() async {
+        await gate.waitUntilStarted()
+    }
+
+    func resume() async {
+        await gate.resume()
+    }
 }
 
 private final class SourceBox: @unchecked Sendable {

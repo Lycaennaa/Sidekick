@@ -56,6 +56,33 @@ final class ClipboardMarkdownControllerTests: XCTestCase {
             ClipboardTextMetrics(wordCount: 2, characterCount: 11, tokenCount: 11)
         )
         XCTAssertEqual(pasteboard.string(forType: .string), "hello world")
+        let loadCount = await loader.state.loadCount
+        XCTAssertEqual(loadCount, 1)
+        await tokenizer.shutdown()
+    }
+    @MainActor
+    func testTokenCountsRespectDisabledSetting() async throws {
+        let pasteboard = makePasteboard()
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("**hello** world", forType: .string))
+        let loader = ControlledTokenizerLoader(encoder: try makeTestO200kBase())
+        await loader.state.release()
+        let tokenizer = ClipboardTokenizer(loader: loader)
+        let controller = ClipboardMarkdownController(
+            pasteboard: pasteboard,
+            payloadReader: InlinePasteboardPayloadReader(),
+            tokenizer: tokenizer,
+            tokenCountsEnabled: { false }
+        )
+        let result = await controller.cleanClipboard()
+        guard case let .cleaned(_, metrics) = result else {
+            return XCTFail("Expected cleaned result, got \(result)")
+        }
+        XCTAssertEqual(metrics.before, ClipboardTextMetrics(wordCount: 2, characterCount: 15, tokenCount: nil))
+        XCTAssertEqual(metrics.after, ClipboardTextMetrics(wordCount: 2, characterCount: 11, tokenCount: nil))
+        XCTAssertEqual(pasteboard.string(forType: .string), "hello world")
+        let loadCount = await loader.state.loadCount
+        XCTAssertEqual(loadCount, 0)
         await tokenizer.shutdown()
     }
 
@@ -399,7 +426,6 @@ extension ClipboardMarkdownControllerTests {
         let loader = ControlledTokenizerLoader(encoder: try makeTestO200kBase())
         await loader.state.release()
         let tokenizer = ClipboardTokenizer(loader: loader)
-        try await tokenizer.preload()
         let controller = ClipboardMarkdownController(
             pasteboard: pasteboard,
             cleaner: { markdown in

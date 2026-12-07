@@ -129,6 +129,17 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertFalse(AppSettings(defaults: defaults).markdownClipboardCleanerEnabled)
     }
 
+    func testClipboardTokenCountsDefaultOffAndPersists() {
+        let defaults = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        let settings = AppSettings(defaults: defaults)
+
+        XCTAssertFalse(settings.clipboardTokenCountsEnabled)
+        settings.clipboardTokenCountsEnabled = true
+
+        XCTAssertTrue(AppSettings(defaults: defaults).clipboardTokenCountsEnabled)
+    }
+
     func testMicrophoneToastDefaultsEnabledAndPersists() {
         let defaults = makeDefaults()
         defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }

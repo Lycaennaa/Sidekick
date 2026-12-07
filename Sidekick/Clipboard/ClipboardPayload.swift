@@ -102,24 +102,46 @@ enum ClipboardPayloadClassification: Equatable, Sendable {
 nonisolated struct ClipboardTextMetrics: Equatable, Sendable {
     let wordCount: Int
     let characterCount: Int
-    let tokenCount: Int
+    let tokenCount: Int?
+
     var formattedDescription: String {
-        "\(wordCount) \(wordCount == 1 ? "word" : "words") • "
-            + "\(characterCount) \(characterCount == 1 ? "character" : "characters") • "
-            + "\(tokenCount) \(tokenCount == 1 ? "token" : "tokens")"
+        let words = "\(wordCount) \(wordCount == 1 ? "word" : "words")"
+        let characters = "\(characterCount) \(characterCount == 1 ? "character" : "characters")"
+        let description = "\(words) • \(characters)"
+        guard let tokenCount else { return description }
+        return description + " • \(tokenCount) \(tokenCount == 1 ? "token" : "tokens")"
     }
 
-    static func count(in text: String, using tokenizer: ClipboardTokenizer) async -> Self? {
-        do {
-            let tokenCount = try await tokenizer.countTokens(in: text)
-            return Self(
-                wordCount: text.split(whereSeparator: \.isWhitespace).count,
-                characterCount: text.count,
-                tokenCount: tokenCount
-            )
-        } catch {
-            return nil
+    static func count(in text: String, using tokenizer: ClipboardTokenizer? = nil) async -> Self {
+        let tokenCount: Int?
+        if let tokenizer {
+            tokenCount = try? await tokenizer.countTokens(in: text)
+        } else {
+            tokenCount = nil
         }
+        return measure(in: text, tokenCount: tokenCount)
+    }
+
+    static func measure(in text: String, tokenCount: Int? = nil) -> Self {
+        var wordCount = 0
+        var characterCount = 0
+        var isInWord = false
+
+        for character in text {
+            characterCount += 1
+            if character.isWhitespace {
+                isInWord = false
+            } else if !isInWord {
+                wordCount += 1
+                isInWord = true
+            }
+        }
+
+        return Self(
+            wordCount: wordCount,
+            characterCount: characterCount,
+            tokenCount: tokenCount
+        )
     }
 }
 

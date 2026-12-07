@@ -390,7 +390,7 @@ extension ClipboardToastPayloadPipeline {
             totalItemCount: operation.totalItemCount,
             fileURLReader: fileURLReader,
             payloadReader: payloadReader,
-            tokenizer: tokenizer
+            tokenizer: settings.clipboardTokenCountsEnabled ? tokenizer : nil
         )
         guard isValid(operation) else { return nil }
         return analysis
@@ -402,9 +402,17 @@ extension ClipboardToastPayloadPipeline {
     ) {
         let sourceApplication = operation.attribution?.sourceApplication
         let imageRequest = imageEnrichmentRequest(from: analysis.classification)
+        let textMetrics = analysis.textMetrics.map { metrics in
+            guard !settings.clipboardTokenCountsEnabled else { return metrics }
+            return ClipboardTextMetrics(
+                wordCount: metrics.wordCount,
+                characterCount: metrics.characterCount,
+                tokenCount: nil
+            )
+        }
         var model = ClipboardPayloadPresentation.toastModel(
             from: analysis.classification,
-            textMetrics: analysis.textMetrics
+            textMetrics: textMetrics
         )
         model.footer = clipboardFooter(
             metadata: model.footer,

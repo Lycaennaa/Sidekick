@@ -33,6 +33,10 @@ final class DiscordInstallerView: NSView {
     func refresh() {
         appPicker.refresh()
     }
+    var hasActiveOperation: Bool {
+        activeTask != nil
+    }
+    var onOperationFinished: (() -> Void)?
 
     func cancelForApplicationTermination() -> Task<Void, Never>? {
         isShuttingDown = true
@@ -200,6 +204,7 @@ final class DiscordInstallerView: NSView {
         activeTask = nil
         refreshState()
         statusLabel.stringValue = message
+        onOperationFinished?()
     }
 
     private func finishOperation(error: Error) {
@@ -207,6 +212,7 @@ final class DiscordInstallerView: NSView {
         activeTask = nil
         refreshState()
         statusLabel.stringValue = error.localizedDescription
+        onOperationFinished?()
     }
 
     private func refreshState() {

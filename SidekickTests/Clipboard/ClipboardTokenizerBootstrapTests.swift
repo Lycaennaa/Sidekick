@@ -2,21 +2,21 @@ import XCTest
 
 @MainActor
 final class ClipboardTokenizerBootstrapTests: XCTestCase {
-    func testTokenizerPreloadLoadsAndRetainsEncoder() async throws {
+    func testTokenizerLoadsOnceForTokenPairAndReloadsAfterward() async throws {
         let loader = ControlledTokenizerLoader(encoder: try makeTestO200kBase())
-        let tokenizer = ClipboardTokenizer(loader: loader)
-        let preload = Task { try await tokenizer.preload() }
-
-        await loader.state.waitUntilStarted()
-        let loadCountBeforeRelease = await loader.state.loadCount
-        XCTAssertEqual(loadCountBeforeRelease, 1)
         await loader.state.release()
-        try await preload.value
+        let tokenizer = ClipboardTokenizer(loader: loader)
 
-        let tokenCount = try await tokenizer.countTokens(in: "hello")
-        XCTAssertEqual(tokenCount, 5)
-        let loadCountAfterRelease = await loader.state.loadCount
-        XCTAssertEqual(loadCountAfterRelease, 1)
+        let pair = try await tokenizer.countTokens(in: "hello", and: "world")
+        XCTAssertEqual(pair.first, 5)
+        XCTAssertEqual(pair.second, 5)
+        let loadCountAfterPair = await loader.state.loadCount
+        XCTAssertEqual(loadCountAfterPair, 1)
+
+        let nextCount = try await tokenizer.countTokens(in: "hello")
+        XCTAssertEqual(nextCount, 5)
+        let loadCountAfterNextRequest = await loader.state.loadCount
+        XCTAssertEqual(loadCountAfterNextRequest, 2)
         await tokenizer.shutdown()
     }
 
@@ -81,4 +81,5 @@ final class ClipboardTokenizerBootstrapTests: XCTestCase {
         let loadCount = await loader.state.loadCount
         XCTAssertEqual(loadCount, 1)
     }
+
 }

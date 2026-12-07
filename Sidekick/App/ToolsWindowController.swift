@@ -8,7 +8,6 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
     private let sidebarController: ToolsSidebarViewController
     private let contentController: ToolsContentViewController
 
-    private let discordInstallerView = DiscordInstallerView()
     init(
         settings: AppSettings,
         twitchNotificationController: TwitchNotificationController,
@@ -23,23 +22,12 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
         onClose: @escaping () -> Void
     ) {
         self.onClose = onClose
-        let screenshotSaveSettingsView = ScreenshotSaveSettingsView(
-            settings: settings,
-            onShortcutChange: onScreenshotShortcutChange,
-            onRecordingChanged: onScreenshotShortcutRecordingChanged
-        )
-        let imageOpeningApplicationPicker = ClipboardImageOpeningApplicationPickerView(settings: settings)
-        let twitchNotificationView = TwitchNotificationView(
-            settings: settings,
-            controller: twitchNotificationController
-        )
         let contentController = ToolsContentViewController(
             settings: settings,
-            screenshotSaveSettingsView: screenshotSaveSettingsView,
-            imageOpeningApplicationPicker: imageOpeningApplicationPicker,
+            twitchNotificationController: twitchNotificationController,
+            onScreenshotShortcutChange: onScreenshotShortcutChange,
+            onScreenshotShortcutRecordingChanged: onScreenshotShortcutRecordingChanged,
             clearURLsClipboardAvailable: clearURLsClipboardAvailable,
-            twitchNotificationView: twitchNotificationView,
-            discordInstallerView: discordInstallerView,
             microphoneToastOptionsMenu: microphoneToastOptionsMenu,
             outputVolumeMenu: outputVolumeMenu,
             macArtifactCleanupStore: macArtifactCleanupStore,
@@ -111,7 +99,7 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func cancelDiscordOperationForTermination() -> Task<Void, Never>? {
-        discordInstallerView.cancelForApplicationTermination()
+        contentController.cancelDiscordOperationForTermination()
     }
 
     func refreshTwitchView() {
@@ -139,6 +127,7 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        contentController.releasePagesForWindowClose()
         onClose()
     }
 }

@@ -166,7 +166,10 @@ final class ClipboardWorkerTests: XCTestCase {
 
         func enqueue(_ id: Int) {
             worker.enqueue(
-                source: clipboardWorkerSource(id),
+                images: [ClipboardImageConversionImage(
+                    source: clipboardWorkerSource(id),
+                    preserveOriginalEncoding: false
+                )],
                 outputDirectory: outputDirectory,
                 cleanup: { _ in cleanedIDs.append(id) },
                 completion: { result in
@@ -214,7 +217,10 @@ final class ClipboardWorkerTests: XCTestCase {
 
         func enqueue(_ id: Int) {
             worker.enqueue(
-                source: clipboardWorkerSource(id),
+                images: [ClipboardImageConversionImage(
+                    source: clipboardWorkerSource(id),
+                    preserveOriginalEncoding: false
+                )],
                 outputDirectory: outputDirectory,
                 cleanup: { _ in cleanedIDs.append(id) },
                 completion: { result in
@@ -263,7 +269,10 @@ final class ClipboardWorkerTests: XCTestCase {
 
         func enqueue(_ id: Int) {
             worker.enqueue(
-                source: clipboardWorkerSource(id),
+                images: [ClipboardImageConversionImage(
+                    source: clipboardWorkerSource(id),
+                    preserveOriginalEncoding: false
+                )],
                 outputDirectory: outputDirectory,
                 cleanup: { _ in cleanedIDs.append(id) },
                 completion: { result in
@@ -298,7 +307,7 @@ final class ClipboardWorkerTests: XCTestCase {
     func testWebPWorkerStopsActiveConversionAtCancellationCheckpoint() async {
         let started = expectation(description: "Active WebP conversion started")
         let worker = ClipboardImageConversionWorker(convert: { source, outputDirectory, _, _, isCancelled in
-            let id = clipboardWorkerID(source)
+            let id = clipboardWorkerID(source.source)
             if id == 1 {
                 started.fulfill()
                 while !isCancelled() {
@@ -314,7 +323,10 @@ final class ClipboardWorkerTests: XCTestCase {
 
         func enqueue(_ id: Int) {
             worker.enqueue(
-                source: clipboardWorkerSource(id),
+                images: [ClipboardImageConversionImage(
+                    source: clipboardWorkerSource(id),
+                    preserveOriginalEncoding: false
+                )],
                 outputDirectory: outputDirectory,
                 cleanup: { _ in },
                 completion: { result in

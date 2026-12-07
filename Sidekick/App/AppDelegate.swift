@@ -157,9 +157,6 @@ extension AppDelegate {
 
         let clipboardTokenizer = ClipboardTokenizer()
         self.clipboardTokenizer = clipboardTokenizer
-        Task {
-            try? await clipboardTokenizer.preload()
-        }
 
         clipboardImagePreviewOpener = ClipboardImagePreviewOpener(
             settings: settings,
@@ -285,7 +282,12 @@ extension AppDelegate {
         guard let clipboardTokenizer else {
             preconditionFailure("Clipboard tokenizer must be installed first")
         }
-        clipboardMarkdownController = ClipboardMarkdownController(tokenizer: clipboardTokenizer)
+        clipboardMarkdownController = ClipboardMarkdownController(
+            tokenizer: clipboardTokenizer,
+            tokenCountsEnabled: { [weak self] in
+                self?.settings.clipboardTokenCountsEnabled ?? false
+            }
+        )
         clipboardMarkdownHotKey = GlobalHotKey(shortcut: .cleanMarkdown) { [weak self] in
             guard let self, self.settings.markdownClipboardCleanerEnabled else { return }
             self.cleanMarkdownClipboard(trigger: .hotKey)

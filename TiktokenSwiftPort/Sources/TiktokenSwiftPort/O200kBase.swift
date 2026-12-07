@@ -10,6 +10,7 @@ public enum O200kBaseError: Error, Equatable, Sendable {
     case duplicateToken(Int)
     case duplicateRank(Int)
     case emptyEncoding
+    case encodingTooLarge(Int)
     case invalidRankValue(UInt32)
     case duplicateRankValue(UInt32)
     case missingByteToken(UInt8)
@@ -46,29 +47,24 @@ public struct O200kBase: Sendable {
 
     private let encoder: BytePairEncoder
 
-    private static let bundledEncoder: Result<BytePairEncoder, O200kBaseError> = {
+    private static func makeBundledEncoder() throws -> BytePairEncoder {
         guard let url = Bundle.module.url(
             forResource: "o200k_base",
             withExtension: "tiktoken"
         ) else {
-            return .failure(.bundledEncodingUnavailable)
+            throw O200kBaseError.bundledEncodingUnavailable
         }
-        guard let data = try? Data(contentsOf: url) else {
-            return .failure(.bundledEncodingUnreadable)
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+            throw O200kBaseError.bundledEncodingUnreadable
         }
-
-        do {
-            let ranks = try O200kBaseEncodingData.parse(data)
-            return .success(try Self.makeEncoder(ranks: ranks))
-        } catch let error as O200kBaseError {
-            return .failure(error)
-        } catch {
-            preconditionFailure("Unexpected bundled encoding error: \(error)")
+        let ranks = try O200kBaseEncodingData.parse(data)
+        return try Self.makeEncoder {
+            try BytePairEncoder(table: ranks)
         }
-    }()
+    }
 
     public init() throws {
-        encoder = try Self.bundledEncoder.get()
+        encoder = try Self.makeBundledEncoder()
     }
 
     public init(data: Data) throws {
@@ -76,12 +72,9 @@ public struct O200kBase: Sendable {
     }
 
     public init(mergeableRanks: [Data: UInt32]) throws {
-        var ranks: [[UInt8]: UInt32] = [:]
-        ranks.reserveCapacity(mergeableRanks.count)
-        for (token, rank) in mergeableRanks {
-            ranks[Array(token)] = rank
+        encoder = try Self.makeEncoder {
+            try BytePairEncoder(mergeableRanks: mergeableRanks)
         }
-        try self.init(ranks: ranks)
     }
 
     public func encode(_ text: String) -> [UInt32] {
@@ -116,9 +109,11 @@ public struct O200kBase: Sendable {
             )
         }
     }
-    private static func makeEncoder(ranks: [[UInt8]: UInt32]) throws -> BytePairEncoder {
+    private static func makeEncoder(
+        _ build: () throws -> BytePairEncoder
+    ) throws -> BytePairEncoder {
         do {
-            return try BytePairEncoder(ranks: ranks)
+            return try build()
         } catch let error as BytePairEncoderError {
             switch error {
             case let .invalidRank(rank):
@@ -131,8 +126,10 @@ public struct O200kBase: Sendable {
         }
     }
 
-    private init(ranks: [[UInt8]: UInt32]) throws {
-        encoder = try Self.makeEncoder(ranks: ranks)
+    private init(ranks: TokenRankTable) throws {
+        encoder = try Self.makeEncoder {
+            try BytePairEncoder(table: ranks)
+        }
     }
     private func encodedTokens(in text: String) -> (source: Data, tokens: [EncodedToken]) {
         let source = Data(text.utf8)

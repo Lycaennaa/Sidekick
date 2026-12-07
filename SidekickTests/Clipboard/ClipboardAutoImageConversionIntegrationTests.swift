@@ -242,7 +242,7 @@ final class ClipboardAutoImageConversionIntegrationTests: XCTestCase {
         let outputDirectory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: outputDirectory) }
         let outputURL = try ClipboardImageConversionTranscoder.convert(
-            capturedSource.source,
+            try XCTUnwrap(capturedSource.images.first).source,
             outputDirectory: outputDirectory,
             format: .webP
         )
@@ -440,5 +440,24 @@ private final class FailureForFileURLReader: PasteboardFileURLReading {
     ) async -> PasteboardFileURLReadResult {
         injectedFailureCount += 1
         return failure
+    }
+}
+
+@MainActor
+private final class FixedFileURLReader: PasteboardFileURLReading {
+    private let result: PasteboardFileURLReadResult
+    private(set) var readCount = 0
+
+    init(result: PasteboardFileURLReadResult) {
+        self.result = result
+    }
+
+    func readFileURLData(
+        from _: NSPasteboardItem,
+        maximumBytes _: Int,
+        timeout _: TimeInterval
+    ) async -> PasteboardFileURLReadResult {
+        readCount += 1
+        return result
     }
 }

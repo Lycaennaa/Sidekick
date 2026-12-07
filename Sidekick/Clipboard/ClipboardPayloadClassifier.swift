@@ -298,7 +298,7 @@ extension ClipboardPayloadClassifier {
         for text: String?,
         tokenizer: ClipboardTokenizer?
     ) async -> ClipboardTextMetrics? {
-        guard let text, let tokenizer else { return nil }
+        guard let text else { return nil }
         return await ClipboardTextMetrics.count(in: text, using: tokenizer)
     }
 

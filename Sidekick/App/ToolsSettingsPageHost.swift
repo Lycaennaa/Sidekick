@@ -2,27 +2,23 @@ import AppKit
 
 @MainActor
 final class ToolsSettingsPageHost: NSView {
-    private let pages: [(ToolsSettingsPage, NSView)]
+    typealias PageFactory = (ToolsSettingsPage) -> NSView?
+
+    private let makePageView: PageFactory
+    private var pages: [Int: NSView] = [:]
+    private var selectedPageView: NSView?
+    private var selectedPageConstraints: [NSLayoutConstraint] = []
     private(set) var selectedPage: ToolsSettingsPage
 
-    init(pages: [(ToolsSettingsPage, NSView)], selectedPage: ToolsSettingsPage) {
-        self.pages = pages
+    init(
+        selectedPage: ToolsSettingsPage,
+        makePageView: @escaping PageFactory
+    ) {
         self.selectedPage = selectedPage
+        self.makePageView = makePageView
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-
-        for (page, pageView) in pages {
-            pageView.identifier = NSUserInterfaceItemIdentifier(page.title)
-            pageView.isHidden = page != selectedPage
-            pageView.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(pageView)
-            NSLayoutConstraint.activate([
-                pageView.leadingAnchor.constraint(equalTo: leadingAnchor),
-                pageView.trailingAnchor.constraint(equalTo: trailingAnchor),
-                pageView.topAnchor.constraint(equalTo: topAnchor),
-                pageView.bottomAnchor.constraint(equalTo: bottomAnchor)
-            ])
-        }
+        select(selectedPage)
     }
 
     @available(*, unavailable)
@@ -31,9 +27,42 @@ final class ToolsSettingsPageHost: NSView {
     }
 
     func select(_ page: ToolsSettingsPage) {
-        selectedPage = page
-        for (pageType, pageView) in pages {
-            pageView.isHidden = pageType != page
+        let pageView: NSView
+        if let cached = pages[page.rawValue] {
+            pageView = cached
+        } else {
+            guard let created = makePageView(page) else { return }
+            pageView = created
+            pages[page.rawValue] = created
         }
+
+        selectedPage = page
+        guard selectedPageView !== pageView else { return }
+        detachSelectedPageView()
+
+        pageView.identifier = NSUserInterfaceItemIdentifier(page.title)
+        pageView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(pageView)
+        let constraints = [
+            pageView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            pageView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            pageView.topAnchor.constraint(equalTo: topAnchor),
+            pageView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ]
+        NSLayoutConstraint.activate(constraints)
+        selectedPageConstraints = constraints
+        selectedPageView = pageView
+    }
+
+    private func detachSelectedPageView() {
+        NSLayoutConstraint.deactivate(selectedPageConstraints)
+        selectedPageConstraints.removeAll()
+        selectedPageView?.removeFromSuperview()
+        selectedPageView = nil
+    }
+
+    func evictPages() {
+        detachSelectedPageView()
+        pages.removeAll()
     }
 }

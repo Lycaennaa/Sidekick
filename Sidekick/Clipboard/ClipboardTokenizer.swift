@@ -31,9 +31,7 @@ actor ClipboardTokenizer {
     init(loader: any ClipboardTokenizerLoading = ClipboardTokenizerLoader()) {
         self.loader = loader
     }
-    func preload() async throws {
-        _ = try await loadEncoder()
-    }
+
 
     func countTokens(in text: String) async throws -> Int {
         try await countTokens(in: text, isCurrent: { true })
@@ -43,13 +41,31 @@ actor ClipboardTokenizer {
         in text: String,
         isCurrent: @Sendable () -> Bool
     ) async throws -> Int {
+        defer { encoder = nil }
         try checkCancellation(isCurrent)
         let encoder = try await loadEncoder()
         try checkCancellation(isCurrent)
-        let count = encoder.encodeOrdinary(text).count
+        let count = encoder.countTokens(in: text)
         try checkCancellation(isCurrent)
         return count
     }
+
+    func countTokens(
+        in firstText: String,
+        and secondText: String,
+        isCurrent: @Sendable () -> Bool = { true }
+    ) async throws -> (first: Int, second: Int) {
+        defer { encoder = nil }
+        try checkCancellation(isCurrent)
+        let encoder = try await loadEncoder()
+        try checkCancellation(isCurrent)
+        let firstCount = encoder.countTokens(in: firstText)
+        try checkCancellation(isCurrent)
+        let secondCount = encoder.countTokens(in: secondText)
+        try checkCancellation(isCurrent)
+        return (first: firstCount, second: secondCount)
+    }
+
 
     func shutdown() {
         isShutdown = true
@@ -99,6 +115,7 @@ actor ClipboardTokenizer {
             throw error
         }
     }
+
 
     private func awaitEncoder(_ task: Task<O200kBase, Error>) async throws -> O200kBase {
         try await withTaskCancellationHandler(operation: {

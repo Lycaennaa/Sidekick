@@ -277,7 +277,8 @@ final class PasteboardSnapshotTransactionTests: XCTestCase {
                     maximumBytes: 16 * 1_024 * 1_024,
                     maximumTypesPerItem: PasteboardSnapshotPolicy.maximumTypesPerItem,
                     fileURLReader: InlinePasteboardFileURLReader(),
-                    payloadReader: InlinePasteboardPayloadReader()
+                    payloadReader: InlinePasteboardPayloadReader(),
+                    unverifiedRepresentationTypesByItem: [:]
                 ),
                 isStillOwned: { true },
                 onMutation: nil,

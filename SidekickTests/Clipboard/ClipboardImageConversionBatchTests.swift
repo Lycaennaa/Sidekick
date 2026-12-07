@@ -43,7 +43,8 @@ final class ClipboardImageConversionBatchTests: XCTestCase {
         let directory = try temporaryDirectory()
         let controller = ClipboardImageConversionController(
             pasteboard: pasteboard,
-            outputDirectory: directory
+            outputDirectory: directory,
+            onMessage: { _ in }
         )
         defer {
             controller.terminate()
@@ -103,7 +104,8 @@ final class ClipboardImageConversionBatchTests: XCTestCase {
         let directory = try temporaryDirectory()
         let controller = ClipboardImageConversionController(
             pasteboard: pasteboard,
-            outputDirectory: directory
+            outputDirectory: directory,
+            onMessage: { _ in }
         )
         defer {
             controller.terminate()
@@ -137,7 +139,8 @@ final class ClipboardImageConversionBatchTests: XCTestCase {
         let controller = ClipboardImageConversionController(
             pasteboard: pasteboard,
             outputDirectory: directory,
-            fileURLReader: fileURLReader
+            fileURLReader: fileURLReader,
+            onMessage: { _ in }
         )
         defer {
             controller.terminate()
@@ -171,7 +174,8 @@ final class ClipboardImageConversionBatchTests: XCTestCase {
         let controller = ClipboardImageConversionController(
             pasteboard: pasteboard,
             outputDirectory: directory,
-            fileURLReader: fileURLReader
+            fileURLReader: fileURLReader,
+            onMessage: { _ in }
         )
         defer {
             controller.terminate()

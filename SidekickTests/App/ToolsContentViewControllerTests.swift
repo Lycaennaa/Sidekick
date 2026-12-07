@@ -2,10 +2,14 @@ import AppKit
 import XCTest
 
 @MainActor
-final class ToolsContentViewControllerTests: XCTestCase {
+final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSupport {
     func testSidebarSelectionShowsCorrespondingSettingsPage() throws {
-        let pages = ToolsSettingsPage.allCases.map { ($0, NSView()) }
-        let pageHost = ToolsSettingsPageHost(pages: pages, selectedPage: .clipboard)
+        var createdPages: [ToolsSettingsPage] = []
+        let pageHost = ToolsSettingsPageHost(selectedPage: .clipboard) { page in
+            createdPages.append(page)
+            return NSView()
+        }
+        XCTAssertEqual(createdPages, [.clipboard])
 
         let sidebar = ToolsSidebarViewController()
         sidebar.onSelection = { pageHost.select($0) }
@@ -23,7 +27,55 @@ final class ToolsContentViewControllerTests: XCTestCase {
                 .filter { !$0.isHidden }
                 .compactMap { $0.identifier?.rawValue }
             XCTAssertEqual(visiblePageIdentifiers, [page.title])
+            XCTAssertEqual(pageHost.subviews.count, 1)
         }
+        XCTAssertEqual(createdPages, ToolsSettingsPage.allCases)
+
+        for page in ToolsSettingsPage.allCases {
+            pageHost.select(page)
+        }
+        XCTAssertEqual(createdPages, ToolsSettingsPage.allCases)
+
+        pageHost.evictPages()
+        XCTAssertTrue(pageHost.subviews.isEmpty)
+        pageHost.select(.clipboard)
+        XCTAssertEqual(createdPages, ToolsSettingsPage.allCases + [.clipboard])
+    }
+    func testClosingToolsWindowReleasesScreenshotSaveSettingsView() throws {
+        let suiteName = "ToolsWindowCloseTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = AppSettings(defaults: defaults)
+        let store = MacArtifactCleanupStore(
+            defaults: defaults,
+            volumeIdentityAt: { _ in nil },
+            folderEnrollmentSupported: { _, _ in false }
+        )
+        let controller = ToolsContentViewController(
+            settings: settings,
+            twitchNotificationController: makeController(
+                settings: settings,
+                authenticate: { _ in throw CancellationError() },
+                followedStreams: { _ in [] },
+                sleeper: TwitchSleepClient(sleep: { _ in })
+            ),
+            onScreenshotShortcutChange: { _ in true },
+            onScreenshotShortcutRecordingChanged: { _ in },
+            clearURLsClipboardAvailable: false,
+            microphoneToastOptionsMenu: NSMenu(),
+            outputVolumeMenu: NSMenu(),
+            macArtifactCleanupStore: store,
+            macArtifactCleanupCoordinator: MacArtifactCleanupCoordinator(store: store),
+            onCaptureScreenshot: {}
+        )
+        let weakView = try loadScreenshotSaveSettingsViewWeakly(in: controller)
+        XCTAssertNotNil(weakView.view)
+
+        autoreleasepool {
+            controller.releasePagesForWindowClose()
+        }
+
+        XCTAssertNil(weakView.view)
     }
 
     func testClipboardPageTitlesAndRowsShareLeadingEdge() throws {
@@ -190,6 +242,28 @@ final class ToolsContentViewControllerTests: XCTestCase {
             }
         }
         return nil
+    }
+
+    private func loadScreenshotSaveSettingsViewWeakly(
+        in controller: ToolsContentViewController
+    ) throws -> WeakScreenshotSaveSettingsReference {
+        try autoreleasepool {
+            controller.loadViewIfNeeded()
+            controller.select(.screenshots)
+            return WeakScreenshotSaveSettingsReference(
+                try XCTUnwrap(findView(ScreenshotSaveSettingsView.self, in: controller.view))
+            )
+        }
+    }
+
+
+    @MainActor
+    private final class WeakScreenshotSaveSettingsReference {
+        weak var view: ScreenshotSaveSettingsView?
+
+        init(_ view: ScreenshotSaveSettingsView) {
+            self.view = view
+        }
     }
 
     private func findView<ViewType: NSView>(_ type: ViewType.Type, in view: NSView) -> ViewType? {

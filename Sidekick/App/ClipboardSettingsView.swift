@@ -11,6 +11,7 @@ final class ClipboardSettingsView: NSView {
     private let markdownSwitch = NSSwitch()
     private let clearURLsSwitch = NSSwitch()
     private let clipboardToastSwitch = NSSwitch()
+    private let clipboardTokenCountsSwitch = NSSwitch()
 
     init(
         settings: AppSettings,
@@ -38,6 +39,7 @@ final class ClipboardSettingsView: NSView {
         clearURLsSwitch.state = clearURLsAvailable && settings.clearURLsClipboardEnabled ? .on : .off
         clearURLsSwitch.isEnabled = clearURLsAvailable
         clipboardToastSwitch.state = settings.clipboardToastEnabled ? .on : .off
+        clipboardTokenCountsSwitch.state = settings.clipboardTokenCountsEnabled ? .on : .off
         let selectedFormat = ClipboardImageFormat.availableForEncoding
             .firstIndex(of: settings.imageOutputFormat) ?? 0
         imageOutputFormatPopup.selectItem(at: selectedFormat)
@@ -70,6 +72,10 @@ final class ClipboardSettingsView: NSView {
 
     @objc private func toggleClipboardToast() {
         settings.clipboardToastEnabled = clipboardToastSwitch.state == .on
+    }
+
+    @objc private func toggleClipboardTokenCounts() {
+        settings.clipboardTokenCountsEnabled = clipboardTokenCountsSwitch.state == .on
     }
 
     private func buildView() {
@@ -135,6 +141,9 @@ final class ClipboardSettingsView: NSView {
         clipboardToastSwitch.target = self
         clipboardToastSwitch.action = #selector(toggleClipboardToast)
         clipboardToastSwitch.setAccessibilityLabel("Clipboard notifications")
+        clipboardTokenCountsSwitch.target = self
+        clipboardTokenCountsSwitch.action = #selector(toggleClipboardTokenCounts)
+        clipboardTokenCountsSwitch.setAccessibilityLabel("Exact clipboard token counts")
     }
     private func makeImageOutputFormatRow() -> NSView {
         let title = NSTextField(labelWithString: "Image output format")
@@ -167,7 +176,13 @@ final class ClipboardSettingsView: NSView {
             toggle: clipboardToastSwitch
         )
 
-        let stack = NSStackView(views: [title, notificationRow])
+        let tokenCountRow = makeToggleRow(
+            title: "Exact token counts",
+            detail: "Loads the token model when text is copied; uses more memory.",
+            toggle: clipboardTokenCountsSwitch
+        )
+
+        let stack = NSStackView(views: [title, notificationRow, tokenCountRow])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.distribution = .fill

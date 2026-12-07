@@ -25,6 +25,7 @@ final class AppSettings {
 
     enum Key {
         static let clipboardToastEnabled = "clipboardToastEnabled"
+        static let clipboardTokenCountsEnabled = "clipboardTokenCountsEnabled"
         static let twitchNotificationsEnabled = "twitchNotificationsEnabled"
         static let twitchNotificationChannelMode = "twitchNotificationChannelMode"
         static let twitchSelectedChannelIDs = "twitchSelectedChannelIDs"
@@ -71,6 +72,7 @@ final class AppSettings {
         Self.migrateFormatSettings(in: defaults)
         defaults.register(defaults: [
             Key.clipboardToastEnabled: true,
+            Key.clipboardTokenCountsEnabled: false,
             Key.excludedToastApplicationBundleIdentifiers: [String](),
             Key.toastDuration: Self.defaultToastDuration,
             TwitchToastTiming.key: Self.defaultTwitchToastDuration,

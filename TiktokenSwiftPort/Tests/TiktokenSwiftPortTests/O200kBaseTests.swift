@@ -134,4 +134,48 @@ final class O200kBaseTests: XCTestCase {
             XCTAssertEqual(error as? O200kBaseError, .duplicateRank(2))
         }
     }
+    func testDataParserRejectsDuplicateTokens() {
+        let data = Data("YQ== 0\nYQ== 1\n".utf8)
+
+        XCTAssertThrowsError(try O200kBase(data: data)) { error in
+            XCTAssertEqual(error as? O200kBaseError, .duplicateToken(2))
+        }
+    }
+
+    func testRankTableCapsInitialReservationsAndGrowsAsTokensAreInserted() throws {
+        var table = TokenRankTable(estimatedEntries: 1_000_000, estimatedTokenBytes: 1_000_000)
+        let cappedEstimate = TokenRankTable(estimatedEntries: 8_192, estimatedTokenBytes: 65_536)
+        XCTAssertEqual(table.tokenOffsets.capacity, cappedEstimate.tokenOffsets.capacity)
+        XCTAssertEqual(table.tokenBytes.capacity, cappedEstimate.tokenBytes.capacity)
+
+        for value in 0..<13_200 {
+            let token = Data([
+                UInt8(truncatingIfNeeded: value >> 8),
+                UInt8(truncatingIfNeeded: value)
+            ])
+            try table.append(token: token, rank: UInt32(value), lineNumber: value + 1)
+        }
+
+        XCTAssertEqual(table.count, 13_200)
+        XCTAssertEqual(table.rank(for: Data([0x33, 0x8F])), Optional(UInt32(13_199)))
+    }
+
+    func testDataParserRejectsLargeNewlineOnlyInput() {
+        let data = Data(repeating: 0x0A, count: 1_000_000)
+
+        XCTAssertThrowsError(try O200kBase(data: data)) { error in
+            XCTAssertEqual(error as? O200kBaseError, .emptyEncoding)
+        }
+    }
+
+    func testNonsequentialMergeableRanksKeepTheirIDs() throws {
+        var mergeableRanks: [Data: UInt32] = [:]
+        for value in 0...255 {
+            mergeableRanks[Data([UInt8(value)])] = UInt32(255 - value)
+        }
+
+        let tokenizer = try O200kBase(mergeableRanks: mergeableRanks)
+        XCTAssertEqual(tokenizer.encodeOrdinary("A"), [190])
+    }
+
 }

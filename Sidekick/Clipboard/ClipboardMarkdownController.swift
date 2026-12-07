@@ -31,6 +31,7 @@ final class ClipboardMarkdownController {
     private let cleaner: Cleaner
     private let payloadReader: any PasteboardPayloadReading
     private let tokenizer: ClipboardTokenizer
+    private let tokenCountsEnabled: @MainActor () -> Bool
 
     private var cleaningTask: Task<Void, Never>?
     private var cleaningGeneration: UInt64 = 0
@@ -40,12 +41,14 @@ final class ClipboardMarkdownController {
         pasteboard: any PasteboardAccess = NSPasteboard.general,
         cleaner: @escaping Cleaner = { MarkdownTextCleaner.clean($0) },
         payloadReader: any PasteboardPayloadReading = SystemPasteboardPayloadReader(),
-        tokenizer: ClipboardTokenizer = ClipboardTokenizer()
+        tokenizer: ClipboardTokenizer = ClipboardTokenizer(),
+        tokenCountsEnabled: @escaping @MainActor () -> Bool = { true }
     ) {
         self.pasteboard = pasteboard
         self.cleaner = cleaner
         self.payloadReader = payloadReader
         self.tokenizer = tokenizer
+        self.tokenCountsEnabled = tokenCountsEnabled
     }
 
     private nonisolated static func runCleaner(
@@ -228,9 +231,6 @@ extension ClipboardMarkdownController {
     }
 
     private func cleanMarkdown(_ markdown: String) async -> CleanResult {
-        let beforeMetrics = await ClipboardTextMetrics.count(in: markdown, using: tokenizer)
-        guard !Task.isCancelled else { return .terminal(.cancelled) }
-
         let cleaned: String
         do {
             cleaned = try await Self.runCleaner(markdown, cleaner: cleaner)
@@ -241,8 +241,19 @@ extension ClipboardMarkdownController {
         }
         guard !Task.isCancelled else { return .terminal(.cancelled) }
 
-        let afterMetrics = await ClipboardTextMetrics.count(in: cleaned, using: tokenizer)
+        let tokenCounts = tokenCountsEnabled()
+            ? try? await tokenizer.countTokens(in: markdown, and: cleaned)
+            : nil
         guard !Task.isCancelled else { return .terminal(.cancelled) }
+        let currentTokenCounts = tokenCountsEnabled() ? tokenCounts : nil
+        let beforeMetrics = ClipboardTextMetrics.measure(
+            in: markdown,
+            tokenCount: currentTokenCounts?.first
+        )
+        let afterMetrics = ClipboardTextMetrics.measure(
+            in: cleaned,
+            tokenCount: currentTokenCounts?.second
+        )
         return .cleaned(
             text: cleaned,
             beforeMetrics: beforeMetrics,

@@ -75,46 +75,86 @@ struct BytePairEncoder: Sendable {
         }
     }
 
-    private let ranks: [ArraySlice<UInt8>: UInt32]
+    private let ranks: TokenRankTable
     private let pairRanks: [UInt32]
 
     init(ranks: [[UInt8]: UInt32]) throws {
+        let estimatedTokenBytes = ranks.keys.reduce(0) { $0 + $1.count }
+        var table = TokenRankTable(
+            estimatedEntries: ranks.count,
+            estimatedTokenBytes: estimatedTokenBytes
+        )
         var seenRanks = Set<UInt32>(minimumCapacity: ranks.count)
-        for rank in ranks.values {
-            guard rank != Self.sentinel else {
-                throw BytePairEncoderError.invalidRank(rank)
-            }
-            guard seenRanks.insert(rank).inserted else {
-                throw BytePairEncoderError.duplicateRank(rank)
-            }
+        for (lineNumber, (token, rank)) in ranks.enumerated() {
+            try Self.append(
+                token: Data(token),
+                rank: rank,
+                lineNumber: lineNumber + 1,
+                to: &table,
+                seenRanks: &seenRanks
+            )
         }
+        try self.init(table: table)
+    }
 
+    init(mergeableRanks: [Data: UInt32]) throws {
+        let estimatedTokenBytes = mergeableRanks.keys.reduce(0) { $0 + $1.count }
+        var table = TokenRankTable(
+            estimatedEntries: mergeableRanks.count,
+            estimatedTokenBytes: estimatedTokenBytes
+        )
+        var seenRanks = Set<UInt32>(minimumCapacity: mergeableRanks.count)
+        for (lineNumber, (token, rank)) in mergeableRanks.enumerated() {
+            try Self.append(
+                token: token,
+                rank: rank,
+                lineNumber: lineNumber + 1,
+                to: &table,
+                seenRanks: &seenRanks
+            )
+        }
+        try self.init(table: table)
+    }
+
+    private static func append(
+        token: Data,
+        rank: UInt32,
+        lineNumber: Int,
+        to table: inout TokenRankTable,
+        seenRanks: inout Set<UInt32>
+    ) throws {
+        guard rank != Self.sentinel else {
+            throw BytePairEncoderError.invalidRank(rank)
+        }
+        guard seenRanks.insert(rank).inserted else {
+            throw BytePairEncoderError.duplicateRank(rank)
+        }
+        try table.append(token: token, rank: rank, lineNumber: lineNumber)
+    }
+
+    init(table: TokenRankTable) throws {
         for value in 0...255 {
             let byte = UInt8(value)
-            guard ranks[[byte]] != nil else {
+            guard table.rank(for: [byte]) != nil else {
                 throw BytePairEncoderError.missingByteToken(byte)
             }
         }
 
-        var sequenceRanks: [ArraySlice<UInt8>: UInt32] = [:]
-        sequenceRanks.reserveCapacity(ranks.count)
-        for (token, rank) in ranks {
-            sequenceRanks[token[...]] = rank
-        }
-
         var pairRanks = Array(repeating: Self.sentinel, count: 256 * 256)
-        for (token, rank) in ranks where token.count == 2 {
-            let index = (Int(token[0]) << 8) | Int(token[1])
-            pairRanks[index] = rank
+        for tokenIndex in 0..<table.count {
+            let offset = Int(table.tokenOffsets[tokenIndex])
+            let length = Int(table.tokenOffsets[tokenIndex + 1]) - offset
+            guard length == 2 else { continue }
+            let pairIndex = (Int(table.tokenBytes[offset]) << 8) | Int(table.tokenBytes[offset + 1])
+            pairRanks[pairIndex] = table.rank(at: tokenIndex)
         }
 
-        self.ranks = sequenceRanks
+        self.ranks = table
         self.pairRanks = pairRanks
     }
-
     func encode(piece: [UInt8], sourceOffset: Int) -> [EncodedToken] {
         guard !piece.isEmpty else { return [] }
-        if let rank = ranks[piece[...]] {
+        if let rank = ranks.rank(for: piece) {
             return [EncodedToken(
                 id: rank,
                 start: sourceOffset,
@@ -126,7 +166,7 @@ struct BytePairEncoder: Sendable {
 
     func appendIDs(piece: [UInt8], to ids: inout [UInt32]) {
         guard !piece.isEmpty else { return }
-        if let rank = ranks[piece[...]] {
+        if let rank = ranks.rank(for: piece) {
             ids.append(rank)
             return
         }
@@ -135,7 +175,7 @@ struct BytePairEncoder: Sendable {
 
     func count(piece: [UInt8]) -> Int {
         guard !piece.isEmpty else { return 0 }
-        guard ranks[piece[...]] == nil else { return 1 }
+        guard ranks.rank(for: piece) == nil else { return 1 }
         return mergedStates(for: piece).tokenCount
     }
 
@@ -268,11 +308,11 @@ struct BytePairEncoder: Sendable {
         if end - start == 2 {
             return pairRanks[(Int(piece[start]) << 8) | Int(piece[start + 1])]
         }
-        return ranks[piece[start..<end]] ?? Self.sentinel
+        return ranks.rank(in: piece, range: start..<end) ?? Self.sentinel
     }
 
     private func requiredRank(of piece: [UInt8], start: Int, end: Int) -> UInt32 {
-        guard let rank = ranks[piece[start..<end]] else {
+        guard let rank = ranks.rank(in: piece, range: start..<end) else {
             preconditionFailure("O200k_base has no rank for a merged byte sequence")
         }
         return rank

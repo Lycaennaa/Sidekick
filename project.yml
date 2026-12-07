@@ -165,6 +165,7 @@ targets:
       - path: Sidekick/System/GlobalHotKey.swift
       - path: Sidekick/App/AppSettings.swift
       - path: Sidekick/App/AppSettings+Tunables.swift
+      - path: Sidekick/App/AppSettings+Clipboard.swift
       - path: Sidekick/App/ScreenshotHotKeyRecorderView.swift
       - path: Sidekick/App/AppTheme.swift
       - path: Sidekick/App/ToolsSidebarViewController.swift
