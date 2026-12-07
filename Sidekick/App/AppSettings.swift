@@ -48,6 +48,8 @@ final class AppSettings {
         static let screenshotCursorIncludedByDefault = "screenshotCursorIncludedByDefault"
         static let screenshotCopyAsOutputFormat = "screenshotCopyAsOutputFormat"
         static let screenshotSaveAndCopyShortcut = "screenshotSaveAndCopyShortcut"
+        static let musicAutoLaunchBlockingEnabled = "musicAutoLaunchBlockingEnabled"
+        static let musicAutoLaunchReplacementURL = "musicAutoLaunchReplacementURL"
         static let appearance = "appearance"
     }
 
@@ -89,7 +91,8 @@ final class AppSettings {
             Key.screenshotCopyAsOutputFormat: false,
             Key.screenshotSaveDirectoryPath: Self.defaultScreenshotSaveDirectoryURL.path,
             Key.screenshotFilenameTemplate: Self.defaultScreenshotFilenameTemplate,
-            Key.appearance: AppAppearance.system.rawValue
+            Key.appearance: AppAppearance.system.rawValue,
+            Key.musicAutoLaunchBlockingEnabled: false
         ])
 
         let storedDuration = defaults.double(forKey: Key.toastDuration)

@@ -21,6 +21,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let onPause: (TimeInterval?) -> Void
     private let onResume: () -> Void
     private let onQuit: () -> Void
+    private let musicAutoLaunchMenu: MusicAutoLaunchMenu
     private let temporaryVolumeFeature: TemporaryVolumeFeature
     private let twitchLiveItem = NSMenuItem(
         title: "Twitch Live",
@@ -112,6 +113,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             onShow: onShowMicrophoneToast
         )
         self.temporaryVolumeFeature = temporaryVolumeFeature
+        self.musicAutoLaunchMenu = MusicAutoLaunchMenu(settings: settings)
         self.twitchLiveMenu = TwitchLiveMenu()
         self.onQuit = onQuit
         super.init()
@@ -146,6 +148,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             item.state = duration.doubleValue == settings.toastDuration ? .on : .off
         }
         rebuildExcludedApplicationsMenu()
+        musicAutoLaunchMenu.refresh()
 
         let symbolName: String
         let alpha: CGFloat
@@ -377,6 +380,8 @@ extension StatusMenuController {
         microphoneToastOptionsItem.submenu = microphoneToastMenu.menu
         menu.addItem(microphoneToastOptionsItem)
         temporaryVolumeItem.submenu = temporaryVolumeFeature.menu.menu
+        menu.addItem(musicAutoLaunchMenu.blockingItem)
+        menu.addItem(musicAutoLaunchMenu.replacementItem)
         menu.addItem(temporaryVolumeItem)
         resetVolumeItem.action = #selector(resetVolume)
         resetVolumeItem.target = self

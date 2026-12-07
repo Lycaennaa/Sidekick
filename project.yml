@@ -166,6 +166,8 @@ targets:
       - path: Sidekick/App/AppSettings.swift
       - path: Sidekick/App/AppSettings+Tunables.swift
       - path: Sidekick/App/AppSettings+Clipboard.swift
+      - path: Sidekick/App/AppSettings+MusicAutoLaunch.swift
+      - path: Sidekick/MusicAutoLaunch
       - path: Sidekick/App/ScreenshotHotKeyRecorderView.swift
       - path: Sidekick/App/AppTheme.swift
       - path: Sidekick/App/ToolsSidebarViewController.swift
@@ -235,6 +237,30 @@ targets:
         CODE_SIGN_STYLE: Manual
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_NAME: "$(TARGET_NAME)"
+  musicLaunchFixture:
+    type: application
+    platform: macOS
+    productName: musicLaunchFixture
+    info:
+      path: build/generated/MusicLaunchFixtureInfo.plist
+      properties:
+        CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)"
+        LSUIElement: true
+    sources:
+      - path: TestFixtures/MusicLaunchFixture
+    configFiles:
+      Debug: Configuration/PublicTestIdentity.xcconfig
+      Release: Configuration/PublicTestIdentity.xcconfig
+    settings:
+      base:
+        CODE_SIGNING_ALLOWED: YES
+        CODE_SIGNING_REQUIRED: YES
+        CODE_SIGN_STYLE: Manual
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_EXPAND_BUILD_SETTINGS: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.sidekick.tests.MusicLaunchFixture
+        PRODUCT_NAME: musicLaunchFixture
+
   permissionsTestHost:
     type: application
     platform: macOS
@@ -286,6 +312,7 @@ schemes:
       targets:
         sidekick: all
         sidekickTests: [test]
+        musicLaunchFixture: [test]
     run:
       config: Debug
     test:
@@ -315,6 +342,7 @@ schemes:
       targets:
         sidekick: all
         sidekickTests: [test]
+        musicLaunchFixture: [test]
     test:
       config: Debug
       targets:

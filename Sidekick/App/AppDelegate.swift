@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     var microphoneToastController: MicrophoneToastController?
     var temporaryVolumeFeature: TemporaryVolumeFeature?
+    var musicAutoLaunchController: MusicAutoLaunchController?
     var statusMenuController: StatusMenuController?
     var twitchNotificationController: TwitchNotificationController?
     var toolsWindowController: ToolsWindowController?
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installTwitchController()
         installTemporaryVolumeFeature()
         installMacArtifactCleanup()
+        installMusicAutoLaunchController()
         installStatusMenu()
         installSettingsChangeHandler()
         startServices()
@@ -119,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)
         temporaryVolumeFeature?.stop()
+        musicAutoLaunchController?.stop()
         macArtifactCleanupCoordinator?.stop()
         microphoneToastController?.stop()
         clipboardUtilityImageWorker.cancelAll()
@@ -395,6 +398,16 @@ extension AppDelegate {
         )
     }
 
+    private func installMusicAutoLaunchController() {
+        musicAutoLaunchController = MusicAutoLaunchController(settings: settings) { [weak self] in
+            self?.presentUtilityToast(
+                "Couldn’t open the music replacement.",
+                style: .generic,
+                symbolName: "music.note"
+            )
+        }
+    }
+
     private func installSettingsChangeHandler() {
         settings.onChange = { [weak self] in
             guard let self else { return }
@@ -404,6 +417,7 @@ extension AppDelegate {
             self.syncMarkdownHotKey()
             self.syncClearURLsClipboardCleaner()
             self.microphoneToastController?.applySettings()
+            self.musicAutoLaunchController?.applySettings()
             self.refreshStatusMenu()
             self.toolsWindowController?.refreshSettings()
         }
@@ -439,6 +453,7 @@ extension AppDelegate {
         startScreenshotSaveAndClipboardHotKey()
         syncClearURLsClipboardCleaner()
         installWorkspaceObservers()
+        musicAutoLaunchController?.applySettings()
         clipboardToastController?.start()
         clipboardAutoImageConversionController?.start()
         if let controller = twitchNotificationController {
