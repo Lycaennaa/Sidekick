@@ -10,7 +10,7 @@ enum ToastPresentationStyle: Equatable, Sendable {
 struct ToastModel {
     let generation: UInt64
     let presentationStyle: ToastPresentationStyle
-    let summary: String
+    var summary: String
     let detail: String?
     let icon: NSImage?
     var showsImagePreview = false

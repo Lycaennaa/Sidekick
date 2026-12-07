@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var screenshotCopyToastContext: ScreenshotCopyToastContext?
     var clipboardMarkdownController: ClipboardMarkdownController?
     var clipboardClearURLsController: ClipboardClearURLsController?
+    var finderCutPasteShortcutController: FinderCutPasteShortcutController?
     var activeClipboardMutationGeneration: UInt64?
     var activeMarkdownCleaning: (generation: UInt64, trigger: MarkdownCleaningTrigger)?
     var clipboardMarkdownHotKey: GlobalHotKey?
@@ -113,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clipboardImageConversionHotKey?.stop()
         clipboardMarkdownHotKey?.stop()
         screenshotSaveAndClipboardHotKey?.stop()
+        finderCutPasteShortcutController?.stop()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -453,6 +455,7 @@ extension AppDelegate {
         startScreenshotSaveAndClipboardHotKey()
         syncClearURLsClipboardCleaner()
         installWorkspaceObservers()
+        installFinderCutPasteShortcutController()
         musicAutoLaunchController?.applySettings()
         clipboardToastController?.start()
         clipboardAutoImageConversionController?.start()

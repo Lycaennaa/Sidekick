@@ -1,14 +1,19 @@
 import AppKit
+enum ClipboardPayloadAction: Equatable, Sendable {
+    case copy
+    case cut
+}
 
 @MainActor
 enum ClipboardPayloadPresentation {
     static func toastModel(
         from classification: ClipboardPayloadClassification,
-        textMetrics: ClipboardTextMetrics? = nil
+        textMetrics: ClipboardTextMetrics? = nil,
+        action: ClipboardPayloadAction = .copy
     ) -> ToastModel {
         switch classification {
         case .files:
-            return fileToast(from: classification)
+            return fileToast(from: classification, action: action)
         case .image:
             return imageToast(from: classification)
         case .text:
@@ -20,7 +25,10 @@ enum ClipboardPayloadPresentation {
         }
     }
 
-    private static func fileToast(from classification: ClipboardPayloadClassification) -> ToastModel {
+    private static func fileToast(
+        from classification: ClipboardPayloadClassification,
+        action: ClipboardPayloadAction
+    ) -> ToastModel {
         guard case let .files(
             generation,
             firstName,
@@ -36,7 +44,8 @@ enum ClipboardPayloadPresentation {
             firstName: firstName,
             count: count,
             overflow: overflow,
-            uncertain: uncertain
+            uncertain: uncertain,
+            action: action
         )
         let icon = representativeFileURL
             .flatMap { fileURL in
@@ -119,23 +128,42 @@ enum ClipboardPayloadPresentation {
         )
     }
 
+    static func summary(
+        from classification: ClipboardPayloadClassification,
+        action: ClipboardPayloadAction,
+        fallback: String
+    ) -> String {
+        guard case let .files(_, firstName, count, overflow, uncertain, _, _) = classification else {
+            return fallback
+        }
+        return fileSummary(
+            firstName: firstName,
+            count: count,
+            overflow: overflow,
+            uncertain: uncertain,
+            action: action
+        ).0
+    }
+
     private static func fileSummary(
         firstName: String,
         count: Int,
         overflow: Bool,
-        uncertain: Bool
+        uncertain: Bool,
+        action: ClipboardPayloadAction
     ) -> (String, String?) {
         let firstName = ClipboardPayloadClassifier.normalizedPreview(firstName).nilIfEmpty ?? "file"
+        let verb = action == .cut ? "Cut" : "Copied"
         if uncertain {
-            return ("Copied \(firstName) + more", "More files not inspected")
+            return ("\(verb) \(firstName) + more", "More files not inspected")
         }
         if overflow {
-            return ("Copied \(firstName) + 9,999+ more", "10,000+ files")
+            return ("\(verb) \(firstName) + 9,999+ more", "10,000+ files")
         }
         if count == 1 {
-            return ("Copied \(firstName)", nil)
+            return ("\(verb) \(firstName)", nil)
         }
-        return ("Copied \(firstName) + \(count - 1) more", "\(count) files")
+        return ("\(verb) \(firstName) + \(count - 1) more", "\(count) files")
     }
 }
 

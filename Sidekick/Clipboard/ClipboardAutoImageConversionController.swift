@@ -18,6 +18,7 @@ final class ClipboardAutoImageConversionController: NSObject {
     private var changeObservation = ClipboardChangeObservationState()
     private var detectionTask: Task<ClipboardImageConversionCapture, Never>?
     private var detectionGeneration: UInt64?
+    private var finderFileCutCopyExpectation: (baselineChangeCount: Int, deadline: TimeInterval)?
     private var observedOutputFormat: ClipboardImageFormat?
     private var enabled = false
     private var started = false
@@ -80,6 +81,7 @@ final class ClipboardAutoImageConversionController: NSObject {
         guard enabled else { return }
 
         let changeCount = pasteboard.changeCount
+        if shouldSuppressFinderFileCutCopy(changeCount: changeCount) { return }
         let previousGeneration = changeObservation.generation
         guard let generation = changeObservation.observe(changeCount: changeCount) else {
             if changeObservation.generation != previousGeneration {
@@ -127,6 +129,49 @@ final class ClipboardAutoImageConversionController: NSObject {
     func acknowledgeConvertedChange(changeCount: Int) {
         guard pasteboard.changeCount == changeCount else { return }
         changeObservation.seed(changeCount: changeCount)
+    }
+
+    func expectFinderFileCutCopy(after baselineChangeCount: Int) {
+        guard started, enabled else { return }
+        finderFileCutCopyExpectation = (
+            baselineChangeCount: baselineChangeCount,
+            deadline: ProcessInfo.processInfo.systemUptime + 2
+        )
+    }
+
+    func acknowledgeFinderFileCut(changeCount: Int) {
+        guard pasteboard.changeCount == changeCount else { return }
+        finderFileCutCopyExpectation = nil
+        detectionTask?.cancel()
+        detectionTask = nil
+        detectionGeneration = nil
+        changeObservation.seed(changeCount: changeCount)
+    }
+
+    func cancelFinderFileCutCopy(after baselineChangeCount: Int) {
+        guard finderFileCutCopyExpectation?.baselineChangeCount == baselineChangeCount else { return }
+        finderFileCutCopyExpectation = nil
+    }
+
+    private func shouldSuppressFinderFileCutCopy(changeCount: Int) -> Bool {
+        guard let expectation = finderFileCutCopyExpectation else { return false }
+        guard ProcessInfo.processInfo.systemUptime <= expectation.deadline else {
+            finderFileCutCopyExpectation = nil
+            return false
+        }
+        guard changeCount != expectation.baselineChangeCount else { return false }
+
+        finderFileCutCopyExpectation = nil
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder",
+              pasteboard.types?.contains(.fileURL) == true else {
+            return false
+        }
+
+        detectionTask?.cancel()
+        detectionTask = nil
+        detectionGeneration = nil
+        changeObservation.seed(changeCount: changeCount)
+        return true
     }
 
     @objc private func pollTimerFired() {

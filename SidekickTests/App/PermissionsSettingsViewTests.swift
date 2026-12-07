@@ -31,16 +31,38 @@ final class PermissionsSettingsViewTests: XCTestCase {
         let notificationSettingsButton = try XCTUnwrap(
             findView(NSButton.self, identifier: "Permissions.Notifications.Settings", in: view)
         )
+        let automationStatusLabel = try XCTUnwrap(
+            findView(NSTextField.self, identifier: "Permissions.Automation.Status", in: view)
+        )
+        let accessibilityDetailLabel = try XCTUnwrap(
+            findView(NSTextField.self, identifier: "Permissions.Accessibility.Detail", in: view)
+        )
+        let automationRequestButton = try XCTUnwrap(
+            findView(NSButton.self, identifier: "Permissions.Automation.Request", in: view)
+        )
+        let automationSettingsButton = try XCTUnwrap(
+            findView(NSButton.self, identifier: "Permissions.Automation.Settings", in: view)
+        )
         XCTAssertEqual(requestScreenRecordingButton.isEnabled, !screenRecordingAllowed)
         XCTAssertFalse(requestNotificationButton.isEnabled)
         XCTAssertTrue(screenRecordingSettingsButton.isEnabled)
         XCTAssertTrue(notificationSettingsButton.isEnabled)
+        XCTAssertFalse(automationStatusLabel.stringValue.isEmpty)
+        XCTAssertTrue(
+            accessibilityDetailLabel.stringValue.contains(
+                "up to \(FinderCutPasteSelectionReader.maximumSelectedItemCount) items"
+            )
+        )
+        XCTAssertTrue(automationRequestButton.target === view)
+        XCTAssertTrue(automationSettingsButton.target === view)
         XCTAssertTrue(requestScreenRecordingButton.target === view)
         XCTAssertTrue(requestNotificationButton.target === view)
         XCTAssertTrue(requestScreenRecordingButton.superview === screenRecordingStatusLabel.superview)
         XCTAssertTrue(screenRecordingSettingsButton.superview === screenRecordingStatusLabel.superview)
         XCTAssertTrue(requestNotificationButton.superview === notificationStatusLabel.superview)
         XCTAssertTrue(notificationSettingsButton.superview === notificationStatusLabel.superview)
+        XCTAssertTrue(automationRequestButton.superview === automationStatusLabel.superview)
+        XCTAssertTrue(automationSettingsButton.superview === automationStatusLabel.superview)
     }
 
     func testOlderNotificationRefreshCannotOverwriteNewerStatus() async throws {

@@ -35,6 +35,7 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         TwitchOAuthClientID: none
         NSScreenCaptureUsageDescription: "Sidekick needs screen recording access to list and capture on-screen windows."
+        NSAppleEventsUsageDescription: "Sidekick reads Finder’s selected item URLs to confirm the files being cut before moving them."
         CFBundleURLTypes:
           - CFBundleTypeRole: Editor
             CFBundleURLName: sidekick-new-file
@@ -163,6 +164,13 @@ targets:
       - path: Sidekick/Discord
       - path: Sidekick/System/KeychainStore.swift
       - path: Sidekick/System/GlobalHotKey.swift
+      - path: Sidekick/System/FinderCutPasteShortcutPolicy.swift
+      - path: Sidekick/System/FinderCutPasteShortcutController.swift
+      - path: Sidekick/System/FinderCutPasteTransactionCoordinator.swift
+      - path: Sidekick/System/FinderCutPasteSelectionReader.swift
+      - path: Sidekick/System/FinderCutPastePendingPasteEventQueue.swift
+      - path: Sidekick/System/FinderKeyboardShortcutTranslation.swift
+      - path: Sidekick/System/FinderFocusDispositionReader.swift
       - path: Sidekick/App/AppSettings.swift
       - path: Sidekick/App/AppSettings+Tunables.swift
       - path: Sidekick/App/AppSettings+Clipboard.swift

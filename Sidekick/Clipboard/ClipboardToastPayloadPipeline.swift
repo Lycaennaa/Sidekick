@@ -10,6 +10,16 @@ final class ClipboardToastPayloadPipeline {
     typealias ObservationValidity = @MainActor @Sendable (Int) -> Bool
     typealias PayloadValidity = @MainActor @Sendable (UInt64) -> Bool
     typealias ImagePreviewHandler = @MainActor (ClipboardImagePreviewAction) -> Void
+    private struct PresentedToast {
+        var model: ToastModel
+        let changeCount: Int
+        let classification: ClipboardPayloadClassification
+    }
+
+    private struct ClipboardChangeAction {
+        let changeCount: Int
+        let action: ClipboardPayloadAction
+    }
 
     private let settings: AppSettings
     private let pasteboard: NSPasteboard
@@ -23,8 +33,8 @@ final class ClipboardToastPayloadPipeline {
     private let onImagePreview: ImagePreviewHandler?
 
     private var observationState = ClipboardToastObservationState()
-    private var currentToast: ToastModel?
-    private var currentToastChangeCount: Int?
+    private var currentToast: PresentedToast?
+    private var pendingAction: ClipboardChangeAction?
     private var currentSourceApplication: ClipboardSourceApplication?
     private var seedTask: Task<Void, Never>?
     private var payloadTask: Task<Void, Never>?
@@ -75,12 +85,26 @@ final class ClipboardToastPayloadPipeline {
     }
 
     func toastDidDismiss(generation: UInt64) {
-        guard currentToast?.generation == generation else { return }
+        guard currentToast?.model.generation == generation else { return }
         currentToast = nil
-        currentToastChangeCount = nil
         currentSourceApplication = nil
         imageWorker.cancelAll()
         cancelPendingPayloadOperation()
+    }
+
+    func markClipboardChangeAsCut(_ changeCount: Int) {
+        guard pasteboard.changeCount == changeCount else { return }
+        pendingAction = ClipboardChangeAction(changeCount: changeCount, action: .cut)
+        guard var toast = currentToast, toast.changeCount == changeCount else { return }
+
+        toast.model.summary = ClipboardPayloadPresentation.summary(
+            from: toast.classification,
+            action: .cut,
+            fallback: toast.model.summary
+        )
+        currentToast = toast
+        pendingAction = nil
+        onToastUpdate(toast.model)
     }
 
     func acknowledgeClipboardChange(
@@ -180,6 +204,9 @@ final class ClipboardToastPayloadPipeline {
         previousChangeCount: Int?,
         currentChangeCount: Int
     ) {
+        if pendingAction?.changeCount != currentChangeCount {
+            pendingAction = nil
+        }
         cancelPendingPayloadOperation()
         let items = Array(
             (pasteboard.pasteboardItems ?? []).prefix(ClipboardPayloadClassifier.maximumFileItems)
@@ -229,22 +256,21 @@ final class ClipboardToastPayloadPipeline {
 
     func prepareCurrentToastReplacement(forChangeCount changeCount: Int) -> UInt64? {
         guard let currentToast,
-              currentToastChangeCount == changeCount else {
+              currentToast.changeCount == changeCount else {
             return nil
         }
         cancelPendingPayloadOperation()
         imageWorker.cancelAll()
-        return currentToast.generation
+        return currentToast.model.generation
     }
     func hasCurrentToast(generation: UInt64) -> Bool {
-        currentToast?.generation == generation
+        currentToast?.model.generation == generation
     }
 
     func clearCurrentToast() {
         cancelPendingPayloadOperation()
         imageWorker.cancelAll()
         currentSourceApplication = nil
-        currentToastChangeCount = nil
         guard currentToast != nil else { return }
         currentToast = nil
         onToastChange(nil)
@@ -296,12 +322,12 @@ final class ClipboardToastPayloadPipeline {
         isCurrent: @escaping PayloadValidity
     ) {
         guard isCurrent(enrichment.generation),
-              let currentModel = currentToast,
-              currentModel.generation == enrichment.generation,
-              currentModel.presentationStyle == Self.toastPresentationStyle(for: enrichment.kind)
-        else {
+              var currentToast,
+              currentToast.model.generation == enrichment.generation,
+              currentToast.model.presentationStyle == Self.toastPresentationStyle(for: enrichment.kind) else {
             return
         }
+        let currentModel = currentToast.model
 
         let thumbnail = NSImage(
             cgImage: enrichment.thumbnail,
@@ -324,7 +350,8 @@ final class ClipboardToastPayloadPipeline {
                 sameLine: false
             )
         )
-        currentToast = model
+        currentToast.model = model
+        self.currentToast = currentToast
         onToastUpdate(model)
     }
 }
@@ -410,21 +437,29 @@ extension ClipboardToastPayloadPipeline {
                 tokenCount: nil
             )
         }
+        let action: ClipboardPayloadAction
+        if let pendingAction, pendingAction.changeCount == operation.changeCount {
+            action = pendingAction.action
+        } else {
+            action = .copy
+        }
         var model = ClipboardPayloadPresentation.toastModel(
             from: analysis.classification,
-            textMetrics: textMetrics
+            textMetrics: textMetrics,
+            action: action
         )
         model.footer = clipboardFooter(
             metadata: model.footer,
             sourceApplication: sourceApplication,
             sameLine: model.presentationStyle == .text
         )
+
         if let imageRequest, let onImagePreview {
             let expectedGeneration = model.generation
             let isToastCurrent: @MainActor @Sendable () -> Bool = { [weak self] in
                 guard let self else { return false }
-                return self.currentToast?.generation == expectedGeneration
-                    && self.currentToastChangeCount == operation.changeCount
+                return self.currentToast?.model.generation == expectedGeneration
+                    && self.currentToast?.changeCount == operation.changeCount
                     && self.pasteboard.changeCount == operation.changeCount
             }
             let isActionCurrent: @MainActor @Sendable () -> Bool = { [weak self] in
@@ -441,8 +476,14 @@ extension ClipboardToastPayloadPipeline {
             }
         }
         currentSourceApplication = sourceApplication
-        currentToastChangeCount = operation.changeCount
-        currentToast = model
+        currentToast = PresentedToast(
+            model: model,
+            changeCount: operation.changeCount,
+            classification: analysis.classification
+        )
+        if pendingAction?.changeCount == operation.changeCount {
+            pendingAction = nil
+        }
         onToastChange(model)
 
         if let request = imageRequest {
@@ -451,4 +492,5 @@ extension ClipboardToastPayloadPipeline {
             }
         }
     }
+
 }

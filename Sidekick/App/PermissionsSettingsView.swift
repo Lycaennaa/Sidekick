@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ApplicationServices
 import UserNotifications
 
 @MainActor
@@ -18,6 +19,17 @@ final class PermissionsSettingsView: NSView {
     )
     private let screenRecordingRequestButton = NSButton(title: "Request Access…", target: nil, action: nil)
     private let screenRecordingSettingsButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
+    private let accessibilityStatusLabel = NSTextField(labelWithString: "Checking…")
+    private let accessibilityDetailLabel = NSTextField(
+        wrappingLabelWithString: "Accessibility access is required for Finder file cut shortcuts."
+    )
+    private let accessibilitySettingsButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
+    private let finderAutomationStatusLabel = NSTextField(labelWithString: "Checking…")
+    private let finderAutomationDetailLabel = NSTextField(
+        wrappingLabelWithString: "Required to verify Finder’s selected items before moving them."
+    )
+    private let finderAutomationRequestButton = NSButton(title: "Request Access…", target: nil, action: nil)
+    private let finderAutomationSettingsButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
     private let notificationStatusLabel = NSTextField(labelWithString: "Checking…")
     private let notificationRequestButton = NSButton(title: "Request Permission…", target: nil, action: nil)
     private let notificationSettingsButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
@@ -26,6 +38,11 @@ final class PermissionsSettingsView: NSView {
     private var notificationAuthorizationStatus: UNAuthorizationStatus?
     private var notificationRequestInProgress = false
     private var notificationGeneration: UInt64 = 0
+    private var finderAutomationAuthorizationStatus: FinderCutPasteSelectionReader.AuthorizationStatus?
+    private var finderAutomationRequestTask: Task<Void, Never>?
+    private var finderAutomationRefreshTask: Task<Void, Never>?
+    private var finderAutomationRequestInProgress = false
+    private var finderAutomationGeneration: UInt64 = 0
 
     init(notificationCenterClient: TwitchNotificationCenterClient? = nil) {
         self.notificationCenterClientOverride = notificationCenterClient
@@ -34,6 +51,8 @@ final class PermissionsSettingsView: NSView {
         buildInterface()
         updateNotificationStatus()
         updateScreenRecordingStatus()
+        updateAccessibilityStatus()
+        refreshFinderAutomationStatus()
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(applicationDidBecomeActive(_:)),
@@ -45,6 +64,8 @@ final class PermissionsSettingsView: NSView {
     deinit {
         notificationRefreshTask?.cancel()
         notificationRequestTask?.cancel()
+        finderAutomationRequestTask?.cancel()
+        finderAutomationRefreshTask?.cancel()
     }
 
     @available(*, unavailable)
@@ -54,6 +75,8 @@ final class PermissionsSettingsView: NSView {
 
     func refresh() {
         updateScreenRecordingStatus()
+        updateAccessibilityStatus()
+        refreshFinderAutomationStatus()
         guard !notificationRequestInProgress else { return }
         notificationGeneration &+= 1
         let generation = notificationGeneration
@@ -86,6 +109,37 @@ final class PermissionsSettingsView: NSView {
     @objc private func openScreenRecordingSettings() {
         openSystemSettings(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+        )
+    }
+
+    @objc private func openAccessibilitySettings() {
+        openSystemSettings(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        )
+    }
+
+    @objc private func requestFinderAutomationAccess() {
+        guard !finderAutomationRequestInProgress else { return }
+        finderAutomationRefreshTask?.cancel()
+        finderAutomationGeneration &+= 1
+        let generation = finderAutomationGeneration
+        finderAutomationRequestInProgress = true
+        updateFinderAutomationStatus()
+        finderAutomationRequestTask = Task { [weak self] in
+            let status = await FinderCutPasteSelectionReader.requestAuthorization()
+            guard let self,
+                  !Task.isCancelled,
+                  self.finderAutomationGeneration == generation,
+                  self.finderAutomationRequestInProgress else { return }
+            self.finderAutomationRequestInProgress = false
+            self.finderAutomationAuthorizationStatus = status
+            self.updateFinderAutomationStatus()
+        }
+    }
+
+    @objc private func openFinderAutomationSettings() {
+        openSystemSettings(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"
         )
     }
 
@@ -145,6 +199,9 @@ final class PermissionsSettingsView: NSView {
     private func configureControls() {
         screenRecordingStatusLabel.identifier = NSUserInterfaceItemIdentifier("Permissions.ScreenRecording.Status")
         notificationStatusLabel.identifier = NSUserInterfaceItemIdentifier("Permissions.Notifications.Status")
+        accessibilityStatusLabel.identifier = NSUserInterfaceItemIdentifier("Permissions.Accessibility.Status")
+        accessibilityDetailLabel.identifier = NSUserInterfaceItemIdentifier("Permissions.Accessibility.Detail")
+        finderAutomationStatusLabel.identifier = NSUserInterfaceItemIdentifier("Permissions.Automation.Status")
         notificationErrorLabel.textColor = .systemRed
         notificationErrorLabel.isHidden = true
         systemSettingsErrorLabel.textColor = .systemRed
@@ -158,6 +215,19 @@ final class PermissionsSettingsView: NSView {
         screenRecordingSettingsButton.action = #selector(openScreenRecordingSettings)
         screenRecordingSettingsButton.bezelStyle = .rounded
         screenRecordingSettingsButton.identifier = NSUserInterfaceItemIdentifier("Permissions.ScreenRecording.Settings")
+
+        accessibilitySettingsButton.target = self
+        accessibilitySettingsButton.action = #selector(openAccessibilitySettings)
+        accessibilitySettingsButton.bezelStyle = .rounded
+        accessibilitySettingsButton.identifier = NSUserInterfaceItemIdentifier("Permissions.Accessibility.Settings")
+        finderAutomationRequestButton.target = self
+        finderAutomationRequestButton.action = #selector(requestFinderAutomationAccess)
+        finderAutomationRequestButton.bezelStyle = .rounded
+        finderAutomationRequestButton.identifier = NSUserInterfaceItemIdentifier("Permissions.Automation.Request")
+        finderAutomationSettingsButton.target = self
+        finderAutomationSettingsButton.action = #selector(openFinderAutomationSettings)
+        finderAutomationSettingsButton.bezelStyle = .rounded
+        finderAutomationSettingsButton.identifier = NSUserInterfaceItemIdentifier("Permissions.Automation.Settings")
 
         notificationRequestButton.target = self
         notificationRequestButton.action = #selector(requestNotificationPermission)
@@ -173,7 +243,7 @@ final class PermissionsSettingsView: NSView {
         let heading = NSTextField(labelWithString: "Permissions")
         heading.font = .systemFont(ofSize: 26, weight: .semibold)
         let introduction = NSTextField(
-            wrappingLabelWithString: "Sidekick needs these macOS permissions for screenshots and Twitch alerts."
+            wrappingLabelWithString: "Sidekick uses these macOS permissions for screenshots, Finder file cut shortcuts, and Twitch alerts."
         )
         let microphoneNote = NSTextField(
             wrappingLabelWithString: """
@@ -203,6 +273,18 @@ final class PermissionsSettingsView: NSView {
                 status: notificationStatusLabel,
                 buttons: [notificationRequestButton, notificationSettingsButton],
                 extraContent: notificationErrorLabel
+            ),
+            makePermissionSection(
+                title: "Accessibility",
+                detail: accessibilityDetailLabel,
+                status: accessibilityStatusLabel,
+                buttons: [accessibilitySettingsButton]
+            ),
+            makePermissionSection(
+                title: "Finder Automation",
+                detail: finderAutomationDetailLabel,
+                status: finderAutomationStatusLabel,
+                buttons: [finderAutomationRequestButton, finderAutomationSettingsButton]
             ),
             microphoneNote,
             systemSettingsErrorLabel
@@ -258,6 +340,55 @@ final class PermissionsSettingsView: NSView {
         if isAllowed {
             screenRecordingDetailLabel.stringValue = "Access is enabled for screenshot capture."
         }
+    }
+
+    private func updateAccessibilityStatus() {
+        let isAllowed = AXIsProcessTrusted()
+        accessibilityStatusLabel.stringValue = isAllowed ? "Allowed" : "Not Allowed"
+        let itemLimit = FinderCutPasteSelectionReader.maximumSelectedItemCount
+        accessibilityDetailLabel.stringValue = isAllowed
+            ? "Access is enabled for Finder file cut shortcuts, for selections of up to \(itemLimit) items."
+            : "Required for Finder file cut shortcuts, for selections of up to \(itemLimit) items. Enable Sidekick in System Settings → Privacy & Security → Accessibility."
+    }
+
+    private func refreshFinderAutomationStatus() {
+        guard !finderAutomationRequestInProgress else { return }
+        finderAutomationGeneration &+= 1
+        let generation = finderAutomationGeneration
+        finderAutomationRefreshTask?.cancel()
+        finderAutomationRefreshTask = Task { [weak self] in
+            let status = await FinderCutPasteSelectionReader.authorizationStatus()
+            guard let self,
+                  !Task.isCancelled,
+                  self.finderAutomationGeneration == generation,
+                  !self.finderAutomationRequestInProgress else { return }
+            self.finderAutomationAuthorizationStatus = status
+            self.updateFinderAutomationStatus()
+        }
+    }
+
+    private func updateFinderAutomationStatus() {
+        if finderAutomationRequestInProgress {
+            finderAutomationStatusLabel.stringValue = "Waiting for macOS…"
+            finderAutomationDetailLabel.stringValue = "Allow Sidekick to read the selected items in Finder."
+        } else {
+            switch finderAutomationAuthorizationStatus {
+            case .allowed:
+                finderAutomationStatusLabel.stringValue = "Allowed"
+                finderAutomationDetailLabel.stringValue = "Access is enabled to verify Finder’s selection before a move."
+            case .notRequested:
+                finderAutomationStatusLabel.stringValue = "Not Requested"
+                finderAutomationDetailLabel.stringValue = "Required for Finder file cut. macOS asks when you request access or first cut files."
+            case .denied:
+                finderAutomationStatusLabel.stringValue = "Not Allowed"
+                finderAutomationDetailLabel.stringValue = "Enable Sidekick in System Settings → Privacy & Security → Automation."
+            case .unavailable, nil:
+                finderAutomationStatusLabel.stringValue = "Unavailable"
+                finderAutomationDetailLabel.stringValue = "Finder Automation status could not be checked."
+            }
+        }
+        finderAutomationRequestButton.isEnabled = !finderAutomationRequestInProgress
+            && finderAutomationAuthorizationStatus != .allowed
     }
 
     private func updateNotificationStatus() {
