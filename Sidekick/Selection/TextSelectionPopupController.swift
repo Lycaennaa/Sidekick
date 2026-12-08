@@ -162,10 +162,10 @@ final class TextSelectionPopupController {
         }
 
         panel.setContentSize(contentSize)
-        let screen = selectionBounds.flatMap { screen(containing: $0) }
+        let targetScreen = selectionBounds.flatMap { screen(containing: $0) }
             ?? NSScreen.main
             ?? NSScreen.screens.first
-        guard let screen else {
+        guard let targetScreen else {
             dismiss()
             return
         }
@@ -174,10 +174,10 @@ final class TextSelectionPopupController {
             origin = anchoredOrigin(
                 above: selectionBounds,
                 panelSize: contentSize,
-                visibleFrame: screen.visibleFrame
+                visibleFrame: targetScreen.visibleFrame
             )
         } else {
-            origin = fallbackOrigin(panelSize: contentSize, visibleFrame: screen.visibleFrame)
+            origin = fallbackOrigin(panelSize: contentSize, visibleFrame: targetScreen.visibleFrame)
         }
         panel.setFrameOrigin(origin)
         panel.orderFrontRegardless()
