@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var clipboardMarkdownController: ClipboardMarkdownController?
     var clipboardClearURLsController: ClipboardClearURLsController?
     var finderCutPasteShortcutController: FinderCutPasteShortcutController?
+    var browserLinkRoutingController: BrowserLinkRoutingController?
     var activeClipboardMutationGeneration: UInt64?
     var activeMarkdownCleaning: (generation: UInt64, trigger: MarkdownCleaningTrigger)?
     var clipboardMarkdownHotKey: GlobalHotKey?
@@ -67,7 +68,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        FinderNewFileRequestHandler.handle(urls)
+        let newFileURLs = urls.filter { $0.scheme?.lowercased() == "sidekick-new-file" }
+        FinderNewFileRequestHandler.handle(newFileURLs)
+
+        let webURLs = urls.filter {
+            ["http", "https"].contains($0.scheme?.lowercased() ?? "")
+        }
+        guard !webURLs.isEmpty else { return }
+        guard let browserLinkRoutingController else {
+            let alert = NSAlert()
+            alert.messageText = "Link routing is unavailable"
+            alert.informativeText = "Sidekick could not load the bundled link-cleaning rules, so it cancelled the link."
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+            return
+        }
+        browserLinkRoutingController.handleIncoming(webURLs)
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -304,11 +321,18 @@ extension AppDelegate {
 
     private func installClearURLsController() {
         do {
+            let rules = try ClearURLsRuleSet.loadBundled()
+            let cleaner = ClearURLsURLCleaner(ruleSet: rules)
             clipboardClearURLsController = try ClipboardClearURLsController(
                 settings: settings,
+                rules: rules,
                 onResult: { [weak self] result in
                     self?.handleClearURLsResult(result)
                 }
+            )
+            browserLinkRoutingController = BrowserLinkRoutingController(
+                settings: settings,
+                cleaner: cleaner
             )
         } catch {
             presentUtilityToast(

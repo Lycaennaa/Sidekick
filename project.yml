@@ -41,6 +41,11 @@ targets:
             CFBundleURLName: sidekick-new-file
             CFBundleURLSchemes:
               - sidekick-new-file
+          - CFBundleTypeRole: Viewer
+            CFBundleURLName: Sidekick Web Links
+            CFBundleURLSchemes:
+              - http
+              - https
     sources:
       - path: Sidekick
         excludes:
@@ -177,6 +182,14 @@ targets:
       - path: Sidekick/App/AppSettings+Clipboard.swift
       - path: Sidekick/App/AppSettings+MusicAutoLaunch.swift
       - path: Sidekick/MusicAutoLaunch
+      - path: Sidekick/App/AppSettings+LinkRouting.swift
+      - path: Sidekick/App/BrowserCatalog.swift
+      - path: Sidekick/App/BrowserLinkPickerController.swift
+      - path: Sidekick/App/BrowserLinkPickerViews.swift
+      - path: Sidekick/App/BrowserLinkRoutingController.swift
+      - path: Sidekick/App/BrowserDefaultHandlerCoordinator.swift
+      - path: Sidekick/App/LinkRoutingWorkspace.swift
+      - path: Sidekick/App/LinkRoutingSettingsView.swift
       - path: Sidekick/App/ScreenshotHotKeyRecorderView.swift
       - path: Sidekick/App/AppTheme.swift
       - path: Sidekick/App/ToolsSidebarViewController.swift

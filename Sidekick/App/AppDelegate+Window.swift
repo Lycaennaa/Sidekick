@@ -22,6 +22,7 @@ extension AppDelegate {
                 self?.setScreenshotSaveAndCopyHotKeyRecording(isRecording)
             },
             clearURLsClipboardAvailable: clipboardClearURLsController != nil,
+            linkRoutingController: browserLinkRoutingController,
             microphoneToastOptionsMenu: statusMenuController.microphoneToastOptionsMenu,
             outputVolumeMenu: temporaryVolumeFeature.menu.menu,
             macArtifactCleanupStore: macArtifactCleanupStore,

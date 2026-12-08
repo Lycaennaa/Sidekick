@@ -8,6 +8,7 @@ final class ToolsContentViewController: NSViewController {
     private let onScreenshotShortcutChange: (GlobalHotKey.Shortcut) -> Bool
     private let onScreenshotShortcutRecordingChanged: (Bool) -> Void
     private let clearURLsClipboardAvailable: Bool
+    private let linkRoutingController: BrowserLinkRoutingController?
     private let microphoneToastOptionsMenu: NSMenu
     private let outputVolumeMenu: NSMenu
     private let macArtifactCleanupStore: MacArtifactCleanupStore
@@ -27,6 +28,7 @@ final class ToolsContentViewController: NSViewController {
     private weak var macCleanupView: MacArtifactCleanupSettingsView?
     private weak var tunablesView: TunablesSettingsView?
     private weak var autoQuitView: AutoQuitSettingsView?
+    private weak var linkRoutingView: LinkRoutingSettingsView?
     private(set) var selectedPage = ToolsSettingsPage.clipboard
     private var isWindowClosedForPageEviction = false
 
@@ -37,6 +39,7 @@ final class ToolsContentViewController: NSViewController {
         onScreenshotShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
         onScreenshotShortcutRecordingChanged: @escaping (Bool) -> Void,
         clearURLsClipboardAvailable: Bool,
+        linkRoutingController: BrowserLinkRoutingController? = nil,
         microphoneToastOptionsMenu: NSMenu,
         outputVolumeMenu: NSMenu,
         macArtifactCleanupStore: MacArtifactCleanupStore,
@@ -49,6 +52,7 @@ final class ToolsContentViewController: NSViewController {
         self.onScreenshotShortcutChange = onScreenshotShortcutChange
         self.onScreenshotShortcutRecordingChanged = onScreenshotShortcutRecordingChanged
         self.clearURLsClipboardAvailable = clearURLsClipboardAvailable
+        self.linkRoutingController = linkRoutingController
         self.microphoneToastOptionsMenu = microphoneToastOptionsMenu
         self.outputVolumeMenu = outputVolumeMenu
         self.macArtifactCleanupStore = macArtifactCleanupStore
@@ -93,6 +97,7 @@ final class ToolsContentViewController: NSViewController {
         audioView?.refresh()
         tunablesView?.refresh()
         autoQuitView?.refresh()
+        linkRoutingView?.refresh()
         if selectedPage == .permissions {
             permissionsView?.refresh()
         }
@@ -147,6 +152,8 @@ final class ToolsContentViewController: NSViewController {
             macCleanupView?.refresh()
         case .tunables:
             tunablesView?.refresh()
+        case .links:
+            linkRoutingView?.refresh()
         case .clipboard, .screenshots, .audio, .outputVolume, .appearance:
             break
         case .autoQuit:
@@ -233,6 +240,13 @@ final class ToolsContentViewController: NSViewController {
             let tunablesView = TunablesSettingsView(settings: settings)
             self.tunablesView = tunablesView
             content = tunablesView
+        case .links:
+            let linkRoutingView = LinkRoutingSettingsView(
+                routingController: linkRoutingController,
+                settings: settings
+            )
+            self.linkRoutingView = linkRoutingView
+            content = linkRoutingView
         }
         return Self.makeScrollablePage(content: content)
     }
