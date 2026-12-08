@@ -59,6 +59,9 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
                 followedStreams: { _ in [] },
                 sleeper: TwitchSleepClient(sleep: { _ in })
             ),
+            autoQuitController: AutoQuitController(
+                preferences: AutoQuitPreferences(defaults: defaults)
+            ),
             onScreenshotShortcutChange: { _ in true },
             onScreenshotShortcutRecordingChanged: { _ in },
             clearURLsClipboardAvailable: false,

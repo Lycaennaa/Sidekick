@@ -2,6 +2,7 @@ import AppKit
 
 enum ToolsSettingsPage: Int, CaseIterable {
     case clipboard
+    case autoQuit
     case screenshots
     case twitch
     case discord
@@ -24,6 +25,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
         case .permissions: "Permissions"
         case .macCleanup: "Mac Cleanup"
         case .tunables: "Tunables"
+        case .autoQuit: "Auto Quit"
         }
     }
 
@@ -39,6 +41,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
         case .permissions: "lock.shield"
         case .macCleanup: "trash"
         case .tunables: "slider.horizontal.3"
+        case .autoQuit: "clock.arrow.circlepath"
         }
     }
 }

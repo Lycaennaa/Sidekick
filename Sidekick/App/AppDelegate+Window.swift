@@ -1,8 +1,9 @@
 import AppKit
 
 extension AppDelegate {
-    func showTools() {
+    func showTools(page: ToolsSettingsPage? = nil) {
         guard let twitchNotificationController else { return }
+        guard let autoQuitController else { return }
         guard let statusMenuController,
               let temporaryVolumeFeature,
               let macArtifactCleanupCoordinator else {
@@ -13,6 +14,7 @@ extension AppDelegate {
         let windowController = toolsWindowController ?? ToolsWindowController(
             settings: settings,
             twitchNotificationController: twitchNotificationController,
+            autoQuitController: autoQuitController,
             onScreenshotShortcutChange: { [weak self] shortcut in
                 self?.updateScreenshotSaveAndCopyHotKey(shortcut) ?? false
             },
@@ -34,7 +36,11 @@ extension AppDelegate {
         )
         toolsWindowController = windowController
 
-        windowController.present()
+        windowController.present(page: page)
+    }
+
+    func showAutoQuitTools() {
+        showTools(page: .autoQuit)
     }
 
     func toolsWindowDidClose() {

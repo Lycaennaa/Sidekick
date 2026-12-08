@@ -16,6 +16,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let settings: AppSettings
     private let screenshotCaptureMenu: ScreenshotCaptureMenu
     private let onShowTools: () -> Void
+    private let onShowAutoQuit: () -> Void
     private let onCleanMarkdown: () -> Void
     private let onToggleTwitchNotifications: () -> Void
     private let onPause: (TimeInterval?) -> Void
@@ -90,6 +91,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         settings: AppSettings,
         clearURLsClipboardAvailable: Bool,
         onShowTools: @escaping () -> Void,
+        onShowAutoQuit: @escaping () -> Void,
         onCleanMarkdown: @escaping () -> Void,
         onCaptureScreen: @escaping () -> Void,
         onToggleTwitchNotifications: @escaping () -> Void,
@@ -104,6 +106,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         self.screenshotCaptureMenu = ScreenshotCaptureMenu(onCaptureScreen: onCaptureScreen)
         self.clearURLsClipboardAvailable = clearURLsClipboardAvailable
         self.onShowTools = onShowTools
+        self.onShowAutoQuit = onShowAutoQuit
         self.onCleanMarkdown = onCleanMarkdown
         self.onToggleTwitchNotifications = onToggleTwitchNotifications
         self.onPause = onPause
@@ -209,6 +212,13 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         statusItem.menu?.cancelTracking()
         DispatchQueue.main.async { [onShowTools] in
             onShowTools()
+        }
+    }
+
+    @objc private func showAutoQuit() {
+        statusItem.menu?.cancelTracking()
+        DispatchQueue.main.async { [onShowAutoQuit] in
+            onShowAutoQuit()
         }
     }
 
@@ -346,6 +356,14 @@ extension StatusMenuController {
         )
         showToolsItem.target = self
         menu.addItem(showToolsItem)
+
+        let autoQuitItem = NSMenuItem(
+            title: "Auto Quit…",
+            action: #selector(showAutoQuit),
+            keyEquivalent: ""
+        )
+        autoQuitItem.target = self
+        menu.addItem(autoQuitItem)
 
         screenshotCaptureMenu.add(to: menu)
 

@@ -4,6 +4,7 @@ import AppKit
 final class ToolsContentViewController: NSViewController {
     private let settings: AppSettings
     private let twitchNotificationController: TwitchNotificationController
+    private let autoQuitController: AutoQuitController
     private let onScreenshotShortcutChange: (GlobalHotKey.Shortcut) -> Bool
     private let onScreenshotShortcutRecordingChanged: (Bool) -> Void
     private let clearURLsClipboardAvailable: Bool
@@ -25,12 +26,14 @@ final class ToolsContentViewController: NSViewController {
     private weak var permissionsView: PermissionsSettingsView?
     private weak var macCleanupView: MacArtifactCleanupSettingsView?
     private weak var tunablesView: TunablesSettingsView?
+    private weak var autoQuitView: AutoQuitSettingsView?
     private(set) var selectedPage = ToolsSettingsPage.clipboard
     private var isWindowClosedForPageEviction = false
 
     init(
         settings: AppSettings,
         twitchNotificationController: TwitchNotificationController,
+        autoQuitController: AutoQuitController,
         onScreenshotShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
         onScreenshotShortcutRecordingChanged: @escaping (Bool) -> Void,
         clearURLsClipboardAvailable: Bool,
@@ -42,6 +45,7 @@ final class ToolsContentViewController: NSViewController {
     ) {
         self.settings = settings
         self.twitchNotificationController = twitchNotificationController
+        self.autoQuitController = autoQuitController
         self.onScreenshotShortcutChange = onScreenshotShortcutChange
         self.onScreenshotShortcutRecordingChanged = onScreenshotShortcutRecordingChanged
         self.clearURLsClipboardAvailable = clearURLsClipboardAvailable
@@ -88,6 +92,7 @@ final class ToolsContentViewController: NSViewController {
         twitchView?.refresh()
         audioView?.refresh()
         tunablesView?.refresh()
+        autoQuitView?.refresh()
         if selectedPage == .permissions {
             permissionsView?.refresh()
         }
@@ -104,6 +109,11 @@ final class ToolsContentViewController: NSViewController {
     func refreshTwitchView() {
         guard selectedPage == .twitch else { return }
         twitchView?.refresh()
+    }
+
+    func refreshAutoQuitView() {
+        guard selectedPage == .autoQuit else { return }
+        autoQuitView?.refresh()
     }
 
     func cancelDiscordOperationForTermination() -> Task<Void, Never>? {
@@ -139,12 +149,19 @@ final class ToolsContentViewController: NSViewController {
             tunablesView?.refresh()
         case .clipboard, .screenshots, .audio, .outputVolume, .appearance:
             break
+        case .autoQuit:
+            autoQuitView?.refresh()
+            break
         }
     }
 
     private func makePageView(for page: ToolsSettingsPage) -> NSView? {
         let content: NSView
         switch page {
+        case .autoQuit:
+            let view = AutoQuitSettingsView(controller: autoQuitController)
+            autoQuitView = view
+            content = view
         case .clipboard:
             let picker = ClipboardImageOpeningApplicationPickerView(settings: settings)
             let clipboardView = ClipboardSettingsView(

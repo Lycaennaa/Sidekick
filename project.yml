@@ -147,6 +147,7 @@ targets:
           - App/PermissionsSettingsLiveIntegrationTests.swift
           - App/MacArtifactCleanupNotifierTests.swift
           - main.swift
+      - path: Sidekick/AutoQuit
       - path: SidekickFinderShared
       - path: Sidekick/App/FinderNewFileRequestHandler.swift
       - path: SidekickFinderSyncExtension

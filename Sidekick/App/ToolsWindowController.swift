@@ -11,6 +11,7 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
     init(
         settings: AppSettings,
         twitchNotificationController: TwitchNotificationController,
+        autoQuitController: AutoQuitController,
         onScreenshotShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
         onScreenshotShortcutRecordingChanged: @escaping (Bool) -> Void,
         clearURLsClipboardAvailable: Bool,
@@ -25,6 +26,7 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
         let contentController = ToolsContentViewController(
             settings: settings,
             twitchNotificationController: twitchNotificationController,
+            autoQuitController: autoQuitController,
             onScreenshotShortcutChange: onScreenshotShortcutChange,
             onScreenshotShortcutRecordingChanged: onScreenshotShortcutRecordingChanged,
             clearURLsClipboardAvailable: clearURLsClipboardAvailable,
@@ -84,7 +86,8 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
         fatalError("init(coder:) is unavailable")
     }
 
-    func present() {
+    func present(page: ToolsSettingsPage? = nil) {
+        if let page { contentController.select(page) }
         contentController.refreshViews()
         applyAppearance()
         NSApp.activate(ignoringOtherApps: true)
@@ -105,6 +108,11 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
     func refreshTwitchView() {
         guard window?.isVisible == true else { return }
         contentController.refreshTwitchView()
+    }
+
+    func refreshAutoQuitView() {
+        guard window?.isVisible == true else { return }
+        contentController.refreshAutoQuitView()
     }
 
     func refreshAppearance() {

@@ -50,6 +50,7 @@ final class TwitchNotificationController: NSObject, UNUserNotificationCenterDele
 
     var status: Status = .disabled
     var onStateChange: (() -> Void)?
+    var onAutoQuitForceQuitCancellation: ((String) -> Void)?
     var onStreamLive: ((TwitchFollowedStream, Data?) -> Void)?
     var onTestProfile: ((TwitchProfileTestPayload) -> Void)?
     var onStreamsLiveSummary: ((Int) -> Void)?

@@ -52,10 +52,12 @@ extension AppDelegate {
 
     @objc func workspaceWillSleep(_ notification: Notification) {
         clipboardToastController?.addSuspension(.systemSleeping)
+        autoQuitController?.systemWillSleep()
     }
 
     @objc func workspaceDidWake(_ notification: Notification) {
         clipboardToastController?.removeSuspension(.systemSleeping)
+        autoQuitController?.systemDidWake()
     }
 
     @objc func sessionDidResignActive(_ notification: Notification) {

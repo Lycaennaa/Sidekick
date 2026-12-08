@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var statusMenuController: StatusMenuController?
     var twitchNotificationController: TwitchNotificationController?
     var toolsWindowController: ToolsWindowController?
+    var autoQuitController: AutoQuitController?
     var macArtifactCleanupStore = MacArtifactCleanupStore()
     var macArtifactCleanupCoordinator: MacArtifactCleanupCoordinator?
     var macArtifactCleanupEnrollmentPrompts: [String: MacArtifactCleanupPromptPanel] = [:]
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installClipboardUtilities()
         installScreenshotCapture()
         installTwitchController()
+        installAutoQuitController()
         installTemporaryVolumeFeature()
         installMacArtifactCleanup()
         installMusicAutoLaunchController()
@@ -144,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clipboardClearURLsController?.terminate()
         toastPresentationCoordinator?.hideAll()
         twitchNotificationController?.terminate()
+        autoQuitController?.stop()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -371,6 +374,7 @@ extension AppDelegate {
             settings: settings,
             clearURLsClipboardAvailable: clipboardClearURLsController != nil,
             onShowTools: { [weak self] in self?.showTools() },
+            onShowAutoQuit: { [weak self] in self?.showAutoQuitTools() },
             onCleanMarkdown: { [weak self] in self?.cleanMarkdownClipboard() },
             onCaptureScreen: { [weak self] in
                 self?.captureScreenshotToClipboard(cursorOverride: nil, mode: .copy)
