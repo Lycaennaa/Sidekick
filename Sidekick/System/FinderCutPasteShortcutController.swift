@@ -316,6 +316,8 @@ final class FinderCutPasteShortcutController {
         )
     }
 
+}
+private extension FinderCutPasteShortcutController {
     private func applyKeyUpRewrite(to event: CGEvent, keyCode: Int64) {
         guard let keyUpRewrite, keyCode == keyUpRewrite.sourceKeyCode else { return }
         if let destinationKeyCode = keyUpRewrite.destinationKeyCode {
@@ -331,119 +333,156 @@ final class FinderCutPasteShortcutController {
         }
 
         let isMouseDown = type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown
-        if transaction.hasPendingPastes, type == .keyDown {
-            let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-            let isQueuedPasteRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-                && transaction.suppressesRepeat(for: keyCode)
-            if !isQueuedPasteRepeat {
-                transaction.noteDestinationContextMayHaveChanged()
-            }
-            if !isAccessibilityTrusted(), !isFinderFrontmost {
-                clearCutIntentPreservingNativePastes()
-            }
-        }
+        updatePendingPasteDestinationContext(type: type, event: event)
         if isMouseDown {
-            if transaction.hasPendingPastes {
-                transaction.noteDestinationContextMayHaveChanged()
-            }
-            if !isAccessibilityTrusted() {
-                clearCutIntentPreservingNativePastes()
-                if keyUpRewrite == nil {
-                    setEventTapEnabled(false)
-                }
-                presentAccessibilityMessageIfNeeded()
-            }
-            return Unmanaged.passUnretained(event)
+            return handleMouseDown(event)
         }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if isFinderFrontmost, isAccessibilityTrusted(), let eventTap {
-                CGEvent.tapEnable(tap: eventTap, enable: true)
-                eventTapEnabled = true
-            }
-            return Unmanaged.passUnretained(event)
+            return handleTapDisabledEvent(event)
         }
-
         if type == .keyUp {
-            let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-            if !isAccessibilityTrusted() {
-                if transaction.hasPendingPastes {
-                    clearCutIntentPreservingNativePastes()
-                }
-                applyKeyUpRewrite(to: event, keyCode: keyCode)
-                if keyUpRewrite == nil {
-                    setEventTapEnabled(false)
-                }
-                presentAccessibilityMessageIfNeeded()
-                return Unmanaged.passUnretained(event)
-            }
-            var accessibilityBudget = FinderAccessibilityMessageBudget()
-            let processIdentifier = transaction.hasPendingPasteKeyUp(for: keyCode)
-                ? frontmostApplication()?.processIdentifier
-                : nil
-            let focusDisposition = processIdentifier.map {
-                focusDispositionReader($0, &accessibilityBudget)
-            } ?? .unknown
-            if transaction.captureKeyUp(
-                event: event,
-                keyCode: keyCode,
-                processIdentifier: processIdentifier,
-                isFinderItemFocus: focusDisposition == .other,
-                accessibilityBudget: &accessibilityBudget
-            ) {
-                return nil
-            }
-            applyKeyUpRewrite(to: event, keyCode: keyCode)
-            return Unmanaged.passUnretained(event)
+            return handleKeyUp(event)
         }
 
         guard type == .keyDown, isFinderFrontmost else {
             return Unmanaged.passUnretained(event)
         }
-        guard isAccessibilityTrusted() else {
-            let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-            let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-            let shouldSuppressRepeat = isRepeat
-                && (
-                    transaction.suppressesRepeat(for: keyCode)
-                        || keyUpRewrite?.sourceKeyCode == keyCode
-                )
+        return handleFinderKeyDown(event)
+    }
+
+    private func updatePendingPasteDestinationContext(type: CGEventType, event: CGEvent) {
+        guard transaction.hasPendingPastes, type == .keyDown else { return }
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        let isQueuedPasteRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+            && transaction.suppressesRepeat(for: keyCode)
+        if !isQueuedPasteRepeat {
+            transaction.noteDestinationContextMayHaveChanged()
+        }
+        if !isAccessibilityTrusted(), !isFinderFrontmost {
+            clearCutIntentPreservingNativePastes()
+        }
+    }
+
+    private func handleMouseDown(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+        if transaction.hasPendingPastes {
+            transaction.noteDestinationContextMayHaveChanged()
+        }
+        if !isAccessibilityTrusted() {
             clearCutIntentPreservingNativePastes()
             if keyUpRewrite == nil {
                 setEventTapEnabled(false)
             }
             presentAccessibilityMessageIfNeeded()
-            return shouldSuppressRepeat ? nil : Unmanaged.passUnretained(event)
+        }
+        return Unmanaged.passUnretained(event)
+    }
+
+    private func handleTapDisabledEvent(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+        if isFinderFrontmost, isAccessibilityTrusted(), let eventTap {
+            CGEvent.tapEnable(tap: eventTap, enable: true)
+            eventTapEnabled = true
+        }
+        return Unmanaged.passUnretained(event)
+    }
+
+    private func handleKeyUp(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        if !isAccessibilityTrusted() {
+            if transaction.hasPendingPastes {
+                clearCutIntentPreservingNativePastes()
+            }
+            applyKeyUpRewrite(to: event, keyCode: keyCode)
+            if keyUpRewrite == nil {
+                setEventTapEnabled(false)
+            }
+            presentAccessibilityMessageIfNeeded()
+            return Unmanaged.passUnretained(event)
         }
 
+        var accessibilityBudget = FinderAccessibilityMessageBudget()
+        let processIdentifier = transaction.hasPendingPasteKeyUp(for: keyCode)
+            ? frontmostApplication()?.processIdentifier
+            : nil
+        let focusDisposition = processIdentifier.map {
+            focusDispositionReader($0, &accessibilityBudget)
+        } ?? .unknown
+        if transaction.captureKeyUp(
+            event: event,
+            keyCode: keyCode,
+            processIdentifier: processIdentifier,
+            isFinderItemFocus: focusDisposition == .other,
+            accessibilityBudget: &accessibilityBudget
+        ) {
+            return nil
+        }
+        applyKeyUpRewrite(to: event, keyCode: keyCode)
+        return Unmanaged.passUnretained(event)
+    }
+
+    private func handleFinderKeyDown(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+        guard isAccessibilityTrusted() else {
+            return handleUntrustedFinderKeyDown(event)
+        }
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
-            if transaction.suppressesRepeat(for: keyCode) { return nil }
-            return keyUpRewrite?.sourceKeyCode == keyCode ? nil : Unmanaged.passUnretained(event)
+            return handleRepeatedFinderKeyDown(keyCode: keyCode, event: event)
         }
+        return handleInitialFinderKeyDown(event, keyCode: keyCode)
+    }
 
+    private func handleUntrustedFinderKeyDown(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+        let shouldSuppressRepeat = isRepeat
+            && (
+                transaction.suppressesRepeat(for: keyCode)
+                    || keyUpRewrite?.sourceKeyCode == keyCode
+            )
+        clearCutIntentPreservingNativePastes()
+        if keyUpRewrite == nil {
+            setEventTapEnabled(false)
+        }
+        presentAccessibilityMessageIfNeeded()
+        return shouldSuppressRepeat ? nil : Unmanaged.passUnretained(event)
+    }
+
+    private func handleRepeatedFinderKeyDown(keyCode: Int64, event: CGEvent) -> Unmanaged<CGEvent>? {
+        if transaction.suppressesRepeat(for: keyCode) {
+            return nil
+        }
+        return keyUpRewrite?.sourceKeyCode == keyCode
+            ? nil
+            : Unmanaged.passUnretained(event)
+    }
+
+    private func handleInitialFinderKeyDown(
+        _ event: CGEvent,
+        keyCode: Int64
+    ) -> Unmanaged<CGEvent>? {
         var accessibilityBudget = FinderAccessibilityMessageBudget()
         transaction.refreshCutIntent(isFinderActive: true, accessibilityBudget: &accessibilityBudget)
         let commandOnly = event.flags.contains(.maskCommand)
             && event.flags.intersection([.maskAlternate, .maskShift, .maskControl]).isEmpty
         let shortcutKey = FinderKeyboardShortcutTranslation.shortcutKey(for: event)
         let processIdentifier = frontmostApplication()?.processIdentifier
-        let focus: FinderCutPasteShortcutPolicy.FocusDisposition
-        if shortcutKey == .cut || shortcutKey == .paste {
-            focus = focusDispositionReader(processIdentifier, &accessibilityBudget)
-        } else {
-            focus = .other
-        }
+        let focus = focusDisposition(
+            for: shortcutKey,
+            processIdentifier: processIdentifier,
+            accessibilityBudget: &accessibilityBudget
+        )
         let copyKeyCode = shortcutKey == .cut && commandOnly && focus == .other
             ? FinderKeyboardShortcutTranslation.keyCode(for: "c")
             : nil
-        if shortcutKey == .cut, commandOnly, focus == .other, copyKeyCode == nil {
+        if shouldPassThroughCutShortcut(
+            shortcutKey: shortcutKey,
+            commandOnly: commandOnly,
+            focus: focus,
+            copyKeyCode: copyKeyCode
+        ) {
             return Unmanaged.passUnretained(event)
         }
 
-        if shortcutKey == .paste,
-           commandOnly,
-           focus == .other,
-           transaction.isWaitingForFinderCopy {
+        if isPendingPasteShortcut(shortcutKey: shortcutKey, commandOnly: commandOnly, focus: focus) {
             guard let processIdentifier,
                   transaction.capturePendingPaste(
                     event: event,
@@ -463,6 +502,51 @@ final class FinderCutPasteShortcutController {
             processIdentifier: processIdentifier,
             accessibilityBudget: &accessibilityBudget
         )
+        return applyShortcutRewrite(
+            rewrite,
+            to: event,
+            keyCode: keyCode,
+            copyKeyCode: copyKeyCode
+        )
+    }
+
+    private func focusDisposition(
+        for shortcutKey: FinderCutPasteShortcutPolicy.ShortcutKey,
+        processIdentifier: pid_t?,
+        accessibilityBudget: inout FinderAccessibilityMessageBudget
+    ) -> FinderCutPasteShortcutPolicy.FocusDisposition {
+        if shortcutKey == .cut || shortcutKey == .paste {
+            return focusDispositionReader(processIdentifier, &accessibilityBudget)
+        }
+        return .other
+    }
+
+    private func shouldPassThroughCutShortcut(
+        shortcutKey: FinderCutPasteShortcutPolicy.ShortcutKey,
+        commandOnly: Bool,
+        focus: FinderCutPasteShortcutPolicy.FocusDisposition,
+        copyKeyCode: Int64?
+    ) -> Bool {
+        shortcutKey == .cut && commandOnly && focus == .other && copyKeyCode == nil
+    }
+
+    private func isPendingPasteShortcut(
+        shortcutKey: FinderCutPasteShortcutPolicy.ShortcutKey,
+        commandOnly: Bool,
+        focus: FinderCutPasteShortcutPolicy.FocusDisposition
+    ) -> Bool {
+        shortcutKey == .paste
+            && commandOnly
+            && focus == .other
+            && transaction.isWaitingForFinderCopy
+    }
+
+    private func applyShortcutRewrite(
+        _ rewrite: FinderCutPasteShortcutPolicy.Rewrite,
+        to event: CGEvent,
+        keyCode: Int64,
+        copyKeyCode: Int64?
+    ) -> Unmanaged<CGEvent>? {
         switch rewrite {
         case .passThrough:
             return Unmanaged.passUnretained(event)

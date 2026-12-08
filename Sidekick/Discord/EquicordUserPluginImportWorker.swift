@@ -162,6 +162,20 @@ nonisolated enum EquicordUserPluginImportWorker {
             throw EquicordUserPluginStoreError.unsafePath(sourceRootURL.path)
         }
 
+        try copyContents(
+            from: sourceRootURL,
+            sourceRootDescriptor: sourceRootDescriptor,
+            rootInfo: rootInfo,
+            into: stagingDescriptor
+        )
+    }
+
+    private static func copyContents(
+        from sourceRootURL: URL,
+        sourceRootDescriptor: Int32,
+        rootInfo: stat,
+        into stagingDescriptor: Int32
+    ) throws {
         let enumerator = EquicordFileManagerUserPluginDirectoryEnumerator(fileManager: .default)
         var pending = [PendingDirectory(url: sourceRootURL, relativePath: "", depth: 0)]
         var directories = [Entry(relativePath: "", snapshot: Snapshot(rootInfo))]

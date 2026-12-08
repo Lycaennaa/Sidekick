@@ -25,7 +25,8 @@ extension AppDelegate {
             },
             onAutomationUnavailable: { [weak self] in
                 self?.presentUtilityToast(
-                    "Finder file cut needs Automation access to verify the selected items. Enable Sidekick in System Settings → Privacy & Security → Automation, then try ⌘X again.",
+                    "Finder file cut needs Automation access to verify the selected items. " +
+                        "Enable Sidekick in System Settings → Privacy & Security → Automation, then try ⌘X again.",
                     style: .text,
                     symbolName: "hand.raised"
                 )

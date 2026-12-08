@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-@testable import Sidekick
 import XCTest
 
 private actor ControlledClipboardTokenizer: ClipboardTokenCounting {

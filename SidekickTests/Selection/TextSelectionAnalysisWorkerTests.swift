@@ -1,5 +1,4 @@
 import XCTest
-@testable import Sidekick
 
 final class TextSelectionAnalysisWorkerTests: XCTestCase {
     func testMetricsScanStopsWhenCancellationIsRequested() {

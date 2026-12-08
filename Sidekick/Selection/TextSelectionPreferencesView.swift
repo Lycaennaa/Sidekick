@@ -74,7 +74,9 @@ final class TextSelectionPreferencesView: NSView {
 
     private func buildInterface() {
         let featureDescription = NSTextField(
-            wrappingLabelWithString: "After you release a text selection in another app, Sidekick shows a compact toolbar with local counts and actions like Copy, Cut, Search, or opening a selected path in Finder."
+            wrappingLabelWithString: "After you release a text selection in another app, " +
+                "Sidekick shows a compact toolbar with local counts and actions like Copy, Cut, Search, " +
+                "or opening a selected path in Finder."
         )
         featureDescription.textColor = .secondaryLabelColor
         let heading = NSTextField(labelWithString: "Selection Counts")

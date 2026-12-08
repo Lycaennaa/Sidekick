@@ -2,6 +2,17 @@ import Darwin
 import Foundation
 
 nonisolated enum EquicordUserPluginSyncWorker {
+    private struct SynchronizationContext {
+        let request: EquicordUserPluginSyncRequest
+        let destinationURL: URL
+        let parentURL: URL
+        let destinationName: String
+        let stagingName: String
+        let backupName: String
+        let parentDescriptor: Int32
+        let managedIdentity: EquicordUserPluginFileSystem.DirectoryIdentity
+    }
+
     static func synchronize(
         _ request: EquicordUserPluginSyncRequest,
         afterManagedFolderMovesToBackup: (Int32) throws -> Void = { _ in }
@@ -35,6 +46,16 @@ nonisolated enum EquicordUserPluginSyncWorker {
         )
         defer { close(stagingDescriptor) }
 
+        let context = SynchronizationContext(
+            request: request,
+            destinationURL: destinationURL,
+            parentURL: parentURL,
+            destinationName: destinationName,
+            stagingName: stagingName,
+            backupName: backupName,
+            parentDescriptor: parentDescriptor,
+            managedIdentity: managedIdentity
+        )
         var backupNeedsRestore = false
         do {
             try EquicordUserPluginImportWorker.copyFolderContents(
@@ -50,92 +71,18 @@ nonisolated enum EquicordUserPluginSyncWorker {
             }
 
             try Task.checkCancellation()
-            let currentManagedDescriptor = try EquicordUserPluginFileSystem.openDirectory(
-                named: destinationName,
-                relativeTo: parentDescriptor
+            try verifyCurrentManagedFolder(context)
+            try promoteStagedFolder(
+                context,
+                afterManagedFolderMovesToBackup: afterManagedFolderMovesToBackup,
+                backupNeedsRestore: &backupNeedsRestore
             )
-            defer { close(currentManagedDescriptor) }
-            guard try EquicordUserPluginFileSystem.directoryIdentity(of: currentManagedDescriptor) == managedIdentity else {
-                throw EquicordUserPluginStoreError.pluginManagedChanged(request.name)
-            }
-            let currentManagedHash = try EquicordUserPluginScanner.fingerprintPluginFolder(
-                directoryDescriptor: currentManagedDescriptor,
-                pathForErrors: destinationURL.path
-            )
-            guard currentManagedHash == request.expectedManagedSHA256 else {
-                throw EquicordUserPluginStoreError.pluginManagedChanged(request.name)
-            }
-
-            try EquicordUserPluginFileSystem.moveEntry(
-                named: destinationName,
-                from: parentDescriptor,
-                to: backupName,
-                in: parentDescriptor
-            )
-            backupNeedsRestore = true
-            let backupDescriptor = try EquicordUserPluginFileSystem.openDirectory(
-                named: backupName,
-                relativeTo: parentDescriptor
-            )
-            defer { close(backupDescriptor) }
-            try afterManagedFolderMovesToBackup(backupDescriptor)
-            let backupIdentity = try EquicordUserPluginFileSystem.directoryIdentity(of: backupDescriptor)
-            let backupHash = try EquicordUserPluginScanner.fingerprintPluginFolder(
-                directoryDescriptor: backupDescriptor,
-                pathForErrors: destinationURL.path
-            )
-            guard backupIdentity == managedIdentity,
-                  backupHash == request.expectedManagedSHA256 else {
-                throw EquicordUserPluginStoreError.pluginManagedChanged(request.name)
-            }
-            try EquicordUserPluginFileSystem.moveEntry(
-                named: stagingName,
-                from: parentDescriptor,
-                to: destinationName,
-                in: parentDescriptor
-            )
-            backupNeedsRestore = false
         } catch {
-            let operationError = error
-            var recoveryError: Error?
-            if backupNeedsRestore {
-                do {
-                    guard case nil = try EquicordUserPluginFileSystem.entryInfo(
-                        named: destinationName,
-                        in: parentDescriptor
-                    ) else {
-                        throw EquicordUserPluginStoreError.pluginRecoveryRequired(
-                            parentURL.appendingPathComponent(backupName).path
-                        )
-                    }
-                    try EquicordUserPluginFileSystem.moveEntry(
-                        named: backupName,
-                        from: parentDescriptor,
-                        to: destinationName,
-                        in: parentDescriptor
-                    )
-                    backupNeedsRestore = false
-                } catch {
-                    recoveryError = EquicordUserPluginStoreError.pluginRecoveryRequired(
-                        parentURL.appendingPathComponent(backupName).path
-                    )
-                }
-            }
-
-            do {
-                try EquicordUserPluginImportWorker.removeEntry(
-                    parentDescriptor: parentDescriptor,
-                    name: stagingName
-                )
-            } catch {
-                throw EquicordUserPluginStoreError.pluginSyncCleanupFailed(
-                    parentURL.appendingPathComponent(stagingName).path,
-                    operationError.localizedDescription,
-                    error.localizedDescription
-                )
-            }
-            if let recoveryError { throw recoveryError }
-            throw operationError
+            try recoverFailedSynchronization(
+                operationError: error,
+                context: context,
+                backupNeedsRestore: backupNeedsRestore
+            )
         }
 
         do {
@@ -149,5 +96,104 @@ nonisolated enum EquicordUserPluginSyncWorker {
                 parentURL.appendingPathComponent(backupName).path
             ).localizedDescription
         }
+    }
+
+    private static func verifyCurrentManagedFolder(_ context: SynchronizationContext) throws {
+        let currentManagedDescriptor = try EquicordUserPluginFileSystem.openDirectory(
+            named: context.destinationName,
+            relativeTo: context.parentDescriptor
+        )
+        defer { close(currentManagedDescriptor) }
+        guard try EquicordUserPluginFileSystem.directoryIdentity(of: currentManagedDescriptor) == context.managedIdentity else {
+            throw EquicordUserPluginStoreError.pluginManagedChanged(context.request.name)
+        }
+        let currentManagedHash = try EquicordUserPluginScanner.fingerprintPluginFolder(
+            directoryDescriptor: currentManagedDescriptor,
+            pathForErrors: context.destinationURL.path
+        )
+        guard currentManagedHash == context.request.expectedManagedSHA256 else {
+            throw EquicordUserPluginStoreError.pluginManagedChanged(context.request.name)
+        }
+    }
+
+    private static func promoteStagedFolder(
+        _ context: SynchronizationContext,
+        afterManagedFolderMovesToBackup: (Int32) throws -> Void,
+        backupNeedsRestore: inout Bool
+    ) throws {
+        try EquicordUserPluginFileSystem.moveEntry(
+            named: context.destinationName,
+            from: context.parentDescriptor,
+            to: context.backupName,
+            in: context.parentDescriptor
+        )
+        backupNeedsRestore = true
+        let backupDescriptor = try EquicordUserPluginFileSystem.openDirectory(
+            named: context.backupName,
+            relativeTo: context.parentDescriptor
+        )
+        defer { close(backupDescriptor) }
+        try afterManagedFolderMovesToBackup(backupDescriptor)
+        let backupIdentity = try EquicordUserPluginFileSystem.directoryIdentity(of: backupDescriptor)
+        let backupHash = try EquicordUserPluginScanner.fingerprintPluginFolder(
+            directoryDescriptor: backupDescriptor,
+            pathForErrors: context.destinationURL.path
+        )
+        guard backupIdentity == context.managedIdentity,
+              backupHash == context.request.expectedManagedSHA256 else {
+            throw EquicordUserPluginStoreError.pluginManagedChanged(context.request.name)
+        }
+        try EquicordUserPluginFileSystem.moveEntry(
+            named: context.stagingName,
+            from: context.parentDescriptor,
+            to: context.destinationName,
+            in: context.parentDescriptor
+        )
+        backupNeedsRestore = false
+    }
+
+    private static func recoverFailedSynchronization(
+        operationError: Error,
+        context: SynchronizationContext,
+        backupNeedsRestore: Bool
+    ) throws -> Never {
+        var recoveryError: Error?
+        if backupNeedsRestore {
+            do {
+                guard case nil = try EquicordUserPluginFileSystem.entryInfo(
+                    named: context.destinationName,
+                    in: context.parentDescriptor
+                ) else {
+                    throw EquicordUserPluginStoreError.pluginRecoveryRequired(
+                        context.parentURL.appendingPathComponent(context.backupName).path
+                    )
+                }
+                try EquicordUserPluginFileSystem.moveEntry(
+                    named: context.backupName,
+                    from: context.parentDescriptor,
+                    to: context.destinationName,
+                    in: context.parentDescriptor
+                )
+            } catch {
+                recoveryError = EquicordUserPluginStoreError.pluginRecoveryRequired(
+                    context.parentURL.appendingPathComponent(context.backupName).path
+                )
+            }
+        }
+
+        do {
+            try EquicordUserPluginImportWorker.removeEntry(
+                parentDescriptor: context.parentDescriptor,
+                name: context.stagingName
+            )
+        } catch {
+            throw EquicordUserPluginStoreError.pluginSyncCleanupFailed(
+                context.parentURL.appendingPathComponent(context.stagingName).path,
+                operationError.localizedDescription,
+                error.localizedDescription
+            )
+        }
+        if let recoveryError { throw recoveryError }
+        throw operationError
     }
 }

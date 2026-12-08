@@ -35,207 +35,6 @@ private final class TrackingDirectoryEnumerator: EquicordUserPluginDirectoryEnum
 
 @MainActor
 final class EquicordUserPluginStoreTests: XCTestCase {
-    func testImportDisableEnableAndRemoveUseRetainedSourceFolders() async throws {
-        let root = try makeTestRoot(named: "EquicordUserPluginStoreTests")
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let supportDirectory = root.appendingPathComponent("Sidekick", isDirectory: true)
-        let sourceDirectory = supportDirectory.appendingPathComponent("EquicordSource", isDirectory: true)
-        let pluginFolder = try makePlugin(
-            named: "SamplePlugin",
-            contents: "export default definePlugin({ name: \"SamplePlugin\" });",
-            in: root
-        )
-
-        let store = EquicordUserPluginStore(
-            sourceDirectoryURL: sourceDirectory,
-            supportDirectoryURL: supportDirectory
-        )
-        let imported = try await store.importPlugin(from: pluginFolder)
-        XCTAssertEqual(imported, EquicordUserPlugin(name: "SamplePlugin", isEnabled: true))
-        XCTAssertTrue(FileManager.default.fileExists(
-            atPath: sourceDirectory.appendingPathComponent("src/userplugins/SamplePlugin/index.tsx").path
-        ))
-
-        try store.setEnabled(false, for: imported)
-        let disabled = try XCTUnwrap(store.plugins().first)
-        XCTAssertEqual(disabled, EquicordUserPlugin(name: "SamplePlugin", isEnabled: false))
-        XCTAssertFalse(FileManager.default.fileExists(
-            atPath: sourceDirectory.appendingPathComponent("src/userplugins/SamplePlugin").path
-        ))
-
-        try store.setEnabled(true, for: disabled)
-        let enabled = try XCTUnwrap(store.plugins().first)
-        let enabledNames = try await store.enabledPluginNames()
-        XCTAssertEqual(enabledNames, ["SamplePlugin"])
-        XCTAssertEqual(enabled, imported)
-        try await store.remove(enabled)
-        XCTAssertTrue(try store.plugins().isEmpty)
-        XCTAssertFalse(FileManager.default.fileExists(
-            atPath: sourceDirectory.appendingPathComponent("src/userplugins/SamplePlugin").path
-        ))
-    }
-
-    func testManagedPluginListingCountsNonDirectoryEntriesTowardLimit() throws {
-        let root = try makeTestRoot(named: "EquicordUserPluginListingLimitTests")
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let directory = root.appendingPathComponent("src/userplugins", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for index in 0..<4 {
-            try Data("junk".utf8).write(to: directory.appendingPathComponent("junk-\(index).txt"))
-        }
-
-        let directoryDescriptor = try EquicordUserPluginFileSystem.openDirectory(at: directory)
-        defer { close(directoryDescriptor) }
-
-        XCTAssertThrowsError(try EquicordUserPluginFileSystem.directoryNames(
-            in: directoryDescriptor,
-            pathForErrors: directory.path,
-            maximumEntries: 3
-        )) { error in
-            guard let storeError = error as? EquicordUserPluginStoreError,
-                  case let .scanLimitExceeded(path) = storeError else {
-                XCTFail("Managed listing must count files toward its entry limit.")
-                return
-            }
-            XCTAssertEqual(path, directory.path)
-        }
-    }
-
-    func testEnabledPluginHashUsesAnAggregateByteBudgetAcrossFolders() throws {
-        let root = try makeTestRoot(named: "EquicordUserPluginAggregateHashTests")
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let managedDirectory = root.appendingPathComponent("src/userplugins", isDirectory: true)
-        _ = try makePlugin(named: "FirstPlugin", contents: "1234567", in: managedDirectory)
-        _ = try makePlugin(named: "SecondPlugin", contents: "abcdef", in: managedDirectory)
-
-        XCTAssertThrowsError(try EquicordUserPluginScanner.validatedEnabledPluginNames(
-            at: managedDirectory,
-            maximumEntries: 10,
-            maximumBytes: 10
-        )) { error in
-            guard let storeError = error as? EquicordUserPluginStoreError,
-                  case .hashLimitExceeded = storeError else {
-                XCTFail("Enabled plugin validation must enforce one aggregate byte budget.")
-                return
-            }
-        }
-    }
-
-    func testRemovalHandlesDeepManagedPluginFoldersAsynchronously() async throws {
-        let root = try makeTestRoot(named: "EquicordUserPluginDeepRemovalTests")
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let sourceDirectory = root.appendingPathComponent("EquicordSource", isDirectory: true)
-        let managedDirectory = sourceDirectory.appendingPathComponent("src/userplugins", isDirectory: true)
-        let pluginFolder = try makePlugin(
-            named: "DeepPlugin",
-            contents: "export const deep = true;",
-            in: managedDirectory
-        )
-        var nestedDirectory = pluginFolder
-        for level in 0..<20 {
-            nestedDirectory.appendPathComponent("Level" + String(level), isDirectory: true)
-            try FileManager.default.createDirectory(at: nestedDirectory, withIntermediateDirectories: true)
-        }
-        try "deep content".write(
-            to: nestedDirectory.appendingPathComponent("nested.ts"),
-            atomically: true,
-            encoding: .utf8
-        )
-        let store = EquicordUserPluginStore(
-            sourceDirectoryURL: sourceDirectory,
-            supportDirectoryURL: root.appendingPathComponent("Sidekick", isDirectory: true)
-        )
-
-        try await store.remove(EquicordUserPlugin(name: "DeepPlugin", isEnabled: true))
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: pluginFolder.path))
-        XCTAssertTrue(try store.plugins().isEmpty)
-    }
-
-    func testImportRejectsSymlinksInsidePluginSource() async throws {
-        let root = try makeTestRoot(named: "EquicordUserPluginSymlinkTests")
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let supportDirectory = root.appendingPathComponent("Sidekick", isDirectory: true)
-        let sourceDirectory = supportDirectory.appendingPathComponent("EquicordSource", isDirectory: true)
-        let pluginFolder = try makePlugin(
-            named: "UnsafePlugin",
-            contents: "export default definePlugin({ name: \"UnsafePlugin\" });",
-            in: root
-        )
-        let outsideFile = root.appendingPathComponent("outside.ts")
-        try "export const outside = true;"
-            .write(to: outsideFile, atomically: true, encoding: .utf8)
-        try FileManager.default.createSymbolicLink(
-            at: pluginFolder.appendingPathComponent("linked.ts"),
-            withDestinationURL: outsideFile
-        )
-
-        let store = EquicordUserPluginStore(
-            sourceDirectoryURL: sourceDirectory,
-            supportDirectoryURL: supportDirectory
-        )
-        do {
-            _ = try await store.importPlugin(from: pluginFolder)
-            XCTFail("A plugin containing a symlink must be rejected.")
-        } catch let storeError as EquicordUserPluginStoreError {
-            guard case EquicordUserPluginStoreError.unsafePath(_) = storeError else {
-                XCTFail("The store should report an unsafe plugin path.")
-                return
-            }
-        }
-        catch {
-            XCTFail("Expected an unsafe-path error from plugin import.")
-        }
-    }
-
-    func testManagedPluginWithSymlinkRemainsVisibleAndCanBeRemovedSafely() async throws {
-        let root = try makeTestRoot(named: "EquicordUserPluginManagedSymlinkTests")
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let supportDirectory = root.appendingPathComponent("Sidekick", isDirectory: true)
-        let sourceDirectory = supportDirectory.appendingPathComponent("EquicordSource", isDirectory: true)
-        let pluginFolder = try makePlugin(
-            named: "ManagedPlugin",
-            contents: "export default definePlugin({ name: \"ManagedPlugin\" });",
-            in: root
-        )
-        let store = EquicordUserPluginStore(
-            sourceDirectoryURL: sourceDirectory,
-            supportDirectoryURL: supportDirectory
-        )
-        let imported = try await store.importPlugin(from: pluginFolder)
-        let managedFolder = sourceDirectory
-            .appendingPathComponent("src/userplugins", isDirectory: true)
-            .appendingPathComponent(imported.name, isDirectory: true)
-        let outsideFile = root.appendingPathComponent("outside.ts")
-        try "outside data".write(to: outsideFile, atomically: true, encoding: .utf8)
-        try FileManager.default.createSymbolicLink(
-            at: managedFolder.appendingPathComponent("linked.ts"),
-            withDestinationURL: outsideFile
-        )
-
-        let listedPlugin = try XCTUnwrap(store.plugins().first)
-        XCTAssertEqual(listedPlugin.name, imported.name)
-        do {
-            _ = try await store.enabledPluginNames()
-            XCTFail("Build validation must reject symlinks inside a managed plugin.")
-        } catch let error as EquicordUserPluginStoreError {
-            guard case .unsafePath = error else {
-                XCTFail("Expected unsafePath, received \(error).")
-                return
-            }
-        }
-        try await store.remove(listedPlugin)
-
-        XCTAssertEqual(try String(contentsOf: outsideFile, encoding: .utf8), "outside data")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: managedFolder.path))
-        XCTAssertTrue(try store.plugins().isEmpty)
-    }
 
     func testImportRejectsFoldersOverTheFileCountLimitWithoutPromotion() async throws {
         let root = try makeTestRoot(named: "EquicordUserPluginImportLimitTests")
@@ -301,94 +100,6 @@ final class EquicordUserPluginStoreTests: XCTestCase {
             XCTFail("Expected cancellation to stop plugin import.")
         }
         XCTAssertTrue(try store.plugins().isEmpty)
-    }
-
-    func testSynchronizerCopiesWatchedSourceAndRemovesBackup() throws {
-        let root = try makeTestRoot(named: "EquicordUserPluginSyncSuccessTests")
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let sourceContents = "export const version = \"new\";"
-        let managedContents = "export const version = \"old\";"
-        let source = try makePlugin(named: "SamplePlugin", contents: sourceContents, in: root.appendingPathComponent("watched"))
-        let managedParent = root.appendingPathComponent("managed", isDirectory: true)
-        let destination = try makePlugin(named: "SamplePlugin", contents: managedContents, in: managedParent)
-        let request = EquicordUserPluginSyncRequest(
-            name: "SamplePlugin",
-            isEnabled: true,
-            sourceURL: source,
-            destinationURL: destination,
-            expectedSourceSHA256: try EquicordUserPluginScanner.fingerprintPluginFolder(at: source),
-            expectedManagedSHA256: try EquicordUserPluginScanner.fingerprintPluginFolder(at: destination)
-        )
-
-        let cleanupWarning = try EquicordUserPluginSynchronizer.synchronize(request)
-
-        XCTAssertNil(cleanupWarning)
-        XCTAssertEqual(
-            try String(contentsOf: destination.appendingPathComponent("index.tsx"), encoding: .utf8),
-            sourceContents
-        )
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: managedParent.path), ["SamplePlugin"])
-    }
-
-    func testSynchronizerRestoresManagedFolderEditedAfterItMovesToBackup() throws {
-        let root = try makeTestRoot(named: "EquicordUserPluginSyncBackupRaceTests")
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let sourceContents = "export const version = \"new\";"
-        let initialManagedContents = "export const version = \"old\";"
-        let editedManagedContents = "export const version = \"edited during sync\";"
-        let source = try makePlugin(
-            named: "SamplePlugin",
-            contents: sourceContents,
-            in: root.appendingPathComponent("watched")
-        )
-        let managedParent = root.appendingPathComponent("managed", isDirectory: true)
-        let destination = try makePlugin(
-            named: "SamplePlugin",
-            contents: initialManagedContents,
-            in: managedParent
-        )
-        let request = EquicordUserPluginSyncRequest(
-            name: "SamplePlugin",
-            isEnabled: true,
-            sourceURL: source,
-            destinationURL: destination,
-            expectedSourceSHA256: try EquicordUserPluginScanner.fingerprintPluginFolder(at: source),
-            expectedManagedSHA256: try EquicordUserPluginScanner.fingerprintPluginFolder(at: destination)
-        )
-
-        XCTAssertThrowsError(try EquicordUserPluginSyncWorker.synchronize(
-            request,
-            afterManagedFolderMovesToBackup: { backupDescriptor in
-                let fileDescriptor = openat(
-                    backupDescriptor,
-                    "index.tsx",
-                    O_WRONLY | O_TRUNC | O_CLOEXEC
-                )
-                guard fileDescriptor >= 0 else {
-                    throw EquicordUserPluginFileSystem.currentPOSIXError()
-                }
-                defer { close(fileDescriptor) }
-                let bytes = Array(editedManagedContents.utf8)
-                let written = bytes.withUnsafeBytes { write(fileDescriptor, $0.baseAddress, $0.count) }
-                guard written == bytes.count else {
-                    throw EquicordUserPluginFileSystem.currentPOSIXError()
-                }
-            }
-        )) { error in
-            guard let storeError = error as? EquicordUserPluginStoreError,
-                  case .pluginManagedChanged("SamplePlugin") = storeError else {
-                XCTFail("Sync must reject a managed copy edited after it moves to backup.")
-                return
-            }
-        }
-
-        XCTAssertEqual(
-            try String(contentsOf: destination.appendingPathComponent("index.tsx"), encoding: .utf8),
-            editedManagedContents
-        )
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: managedParent.path), ["SamplePlugin"])
     }
 
     func testSynchronizerRestoresManagedFolderWhenItsFingerprintChanged() throws {
@@ -681,5 +392,299 @@ final class EquicordUserPluginStoreTests: XCTestCase {
             encoding: .utf8
         )
         return plugin
+    }
+}
+
+extension EquicordUserPluginStoreTests {
+    func testImportDisableEnableAndRemoveUseRetainedSourceFolders() async throws {
+        let root = try makeTestRoot(named: "EquicordUserPluginStoreTests")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let supportDirectory = root.appendingPathComponent("Sidekick", isDirectory: true)
+        let sourceDirectory = supportDirectory.appendingPathComponent("EquicordSource", isDirectory: true)
+        let pluginFolder = try makePlugin(
+            named: "SamplePlugin",
+            contents: "export default definePlugin({ name: \"SamplePlugin\" });",
+            in: root
+        )
+
+        let store = EquicordUserPluginStore(
+            sourceDirectoryURL: sourceDirectory,
+            supportDirectoryURL: supportDirectory
+        )
+        let imported = try await store.importPlugin(from: pluginFolder)
+        XCTAssertEqual(imported, EquicordUserPlugin(name: "SamplePlugin", isEnabled: true))
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: sourceDirectory.appendingPathComponent("src/userplugins/SamplePlugin/index.tsx").path
+        ))
+
+        try store.setEnabled(false, for: imported)
+        let disabled = try XCTUnwrap(store.plugins().first)
+        XCTAssertEqual(disabled, EquicordUserPlugin(name: "SamplePlugin", isEnabled: false))
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: sourceDirectory.appendingPathComponent("src/userplugins/SamplePlugin").path
+        ))
+
+        try store.setEnabled(true, for: disabled)
+        let enabled = try XCTUnwrap(store.plugins().first)
+        let enabledNames = try await store.enabledPluginNames()
+        XCTAssertEqual(enabledNames, ["SamplePlugin"])
+        XCTAssertEqual(enabled, imported)
+        try await store.remove(enabled)
+        XCTAssertTrue(try store.plugins().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: sourceDirectory.appendingPathComponent("src/userplugins/SamplePlugin").path
+        ))
+    }
+
+    func testManagedPluginListingCountsNonDirectoryEntriesTowardLimit() throws {
+        let root = try makeTestRoot(named: "EquicordUserPluginListingLimitTests")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let directory = root.appendingPathComponent("src/userplugins", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for index in 0..<4 {
+            try Data("junk".utf8).write(to: directory.appendingPathComponent("junk-\(index).txt"))
+        }
+
+        let directoryDescriptor = try EquicordUserPluginFileSystem.openDirectory(at: directory)
+        defer { close(directoryDescriptor) }
+
+        XCTAssertThrowsError(try EquicordUserPluginFileSystem.directoryNames(
+            in: directoryDescriptor,
+            pathForErrors: directory.path,
+            maximumEntries: 3
+        )) { error in
+            guard let storeError = error as? EquicordUserPluginStoreError,
+                  case let .scanLimitExceeded(path) = storeError else {
+                XCTFail("Managed listing must count files toward its entry limit.")
+                return
+            }
+            XCTAssertEqual(path, directory.path)
+        }
+    }
+
+    func testEnabledPluginHashUsesAnAggregateByteBudgetAcrossFolders() throws {
+        let root = try makeTestRoot(named: "EquicordUserPluginAggregateHashTests")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let managedDirectory = root.appendingPathComponent("src/userplugins", isDirectory: true)
+        _ = try makePlugin(named: "FirstPlugin", contents: "1234567", in: managedDirectory)
+        _ = try makePlugin(named: "SecondPlugin", contents: "abcdef", in: managedDirectory)
+
+        XCTAssertThrowsError(try EquicordUserPluginScanner.validatedEnabledPluginNames(
+            at: managedDirectory,
+            maximumEntries: 10,
+            maximumBytes: 10
+        )) { error in
+            guard let storeError = error as? EquicordUserPluginStoreError,
+                  case .hashLimitExceeded = storeError else {
+                XCTFail("Enabled plugin validation must enforce one aggregate byte budget.")
+                return
+            }
+        }
+    }
+
+    func testRemovalHandlesDeepManagedPluginFoldersAsynchronously() async throws {
+        let root = try makeTestRoot(named: "EquicordUserPluginDeepRemovalTests")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let sourceDirectory = root.appendingPathComponent("EquicordSource", isDirectory: true)
+        let managedDirectory = sourceDirectory.appendingPathComponent("src/userplugins", isDirectory: true)
+        let pluginFolder = try makePlugin(
+            named: "DeepPlugin",
+            contents: "export const deep = true;",
+            in: managedDirectory
+        )
+        var nestedDirectory = pluginFolder
+        for level in 0..<20 {
+            nestedDirectory.appendPathComponent("Level" + String(level), isDirectory: true)
+            try FileManager.default.createDirectory(at: nestedDirectory, withIntermediateDirectories: true)
+        }
+        try "deep content".write(
+            to: nestedDirectory.appendingPathComponent("nested.ts"),
+            atomically: true,
+            encoding: .utf8
+        )
+        let store = EquicordUserPluginStore(
+            sourceDirectoryURL: sourceDirectory,
+            supportDirectoryURL: root.appendingPathComponent("Sidekick", isDirectory: true)
+        )
+
+        try await store.remove(EquicordUserPlugin(name: "DeepPlugin", isEnabled: true))
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pluginFolder.path))
+        XCTAssertTrue(try store.plugins().isEmpty)
+    }
+
+    func testImportRejectsSymlinksInsidePluginSource() async throws {
+        let root = try makeTestRoot(named: "EquicordUserPluginSymlinkTests")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let supportDirectory = root.appendingPathComponent("Sidekick", isDirectory: true)
+        let sourceDirectory = supportDirectory.appendingPathComponent("EquicordSource", isDirectory: true)
+        let pluginFolder = try makePlugin(
+            named: "UnsafePlugin",
+            contents: "export default definePlugin({ name: \"UnsafePlugin\" });",
+            in: root
+        )
+        let outsideFile = root.appendingPathComponent("outside.ts")
+        try "export const outside = true;"
+            .write(to: outsideFile, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(
+            at: pluginFolder.appendingPathComponent("linked.ts"),
+            withDestinationURL: outsideFile
+        )
+
+        let store = EquicordUserPluginStore(
+            sourceDirectoryURL: sourceDirectory,
+            supportDirectoryURL: supportDirectory
+        )
+        do {
+            _ = try await store.importPlugin(from: pluginFolder)
+            XCTFail("A plugin containing a symlink must be rejected.")
+        } catch let storeError as EquicordUserPluginStoreError {
+            guard case EquicordUserPluginStoreError.unsafePath(_) = storeError else {
+                XCTFail("The store should report an unsafe plugin path.")
+                return
+            }
+        }
+        catch {
+            XCTFail("Expected an unsafe-path error from plugin import.")
+        }
+    }
+
+    func testManagedPluginWithSymlinkRemainsVisibleAndCanBeRemovedSafely() async throws {
+        let root = try makeTestRoot(named: "EquicordUserPluginManagedSymlinkTests")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let supportDirectory = root.appendingPathComponent("Sidekick", isDirectory: true)
+        let sourceDirectory = supportDirectory.appendingPathComponent("EquicordSource", isDirectory: true)
+        let pluginFolder = try makePlugin(
+            named: "ManagedPlugin",
+            contents: "export default definePlugin({ name: \"ManagedPlugin\" });",
+            in: root
+        )
+        let store = EquicordUserPluginStore(
+            sourceDirectoryURL: sourceDirectory,
+            supportDirectoryURL: supportDirectory
+        )
+        let imported = try await store.importPlugin(from: pluginFolder)
+        let managedFolder = sourceDirectory
+            .appendingPathComponent("src/userplugins", isDirectory: true)
+            .appendingPathComponent(imported.name, isDirectory: true)
+        let outsideFile = root.appendingPathComponent("outside.ts")
+        try "outside data".write(to: outsideFile, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(
+            at: managedFolder.appendingPathComponent("linked.ts"),
+            withDestinationURL: outsideFile
+        )
+
+        let listedPlugin = try XCTUnwrap(store.plugins().first)
+        XCTAssertEqual(listedPlugin.name, imported.name)
+        do {
+            _ = try await store.enabledPluginNames()
+            XCTFail("Build validation must reject symlinks inside a managed plugin.")
+        } catch let error as EquicordUserPluginStoreError {
+            guard case .unsafePath = error else {
+                XCTFail("Expected unsafePath, received \(error).")
+                return
+            }
+        }
+        try await store.remove(listedPlugin)
+
+        XCTAssertEqual(try String(contentsOf: outsideFile, encoding: .utf8), "outside data")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: managedFolder.path))
+        XCTAssertTrue(try store.plugins().isEmpty)
+    }
+}
+
+extension EquicordUserPluginStoreTests {
+    func testSynchronizerCopiesWatchedSourceAndRemovesBackup() throws {
+        let root = try makeTestRoot(named: "EquicordUserPluginSyncSuccessTests")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let sourceContents = "export const version = \"new\";"
+        let managedContents = "export const version = \"old\";"
+        let source = try makePlugin(named: "SamplePlugin", contents: sourceContents, in: root.appendingPathComponent("watched"))
+        let managedParent = root.appendingPathComponent("managed", isDirectory: true)
+        let destination = try makePlugin(named: "SamplePlugin", contents: managedContents, in: managedParent)
+        let request = EquicordUserPluginSyncRequest(
+            name: "SamplePlugin",
+            isEnabled: true,
+            sourceURL: source,
+            destinationURL: destination,
+            expectedSourceSHA256: try EquicordUserPluginScanner.fingerprintPluginFolder(at: source),
+            expectedManagedSHA256: try EquicordUserPluginScanner.fingerprintPluginFolder(at: destination)
+        )
+
+        let cleanupWarning = try EquicordUserPluginSynchronizer.synchronize(request)
+
+        XCTAssertNil(cleanupWarning)
+        XCTAssertEqual(
+            try String(contentsOf: destination.appendingPathComponent("index.tsx"), encoding: .utf8),
+            sourceContents
+        )
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: managedParent.path), ["SamplePlugin"])
+    }
+
+    func testSynchronizerRestoresManagedFolderEditedAfterItMovesToBackup() throws {
+        let root = try makeTestRoot(named: "EquicordUserPluginSyncBackupRaceTests")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let sourceContents = "export const version = \"new\";"
+        let initialManagedContents = "export const version = \"old\";"
+        let editedManagedContents = "export const version = \"edited during sync\";"
+        let source = try makePlugin(
+            named: "SamplePlugin",
+            contents: sourceContents,
+            in: root.appendingPathComponent("watched")
+        )
+        let managedParent = root.appendingPathComponent("managed", isDirectory: true)
+        let destination = try makePlugin(
+            named: "SamplePlugin",
+            contents: initialManagedContents,
+            in: managedParent
+        )
+        let request = EquicordUserPluginSyncRequest(
+            name: "SamplePlugin",
+            isEnabled: true,
+            sourceURL: source,
+            destinationURL: destination,
+            expectedSourceSHA256: try EquicordUserPluginScanner.fingerprintPluginFolder(at: source),
+            expectedManagedSHA256: try EquicordUserPluginScanner.fingerprintPluginFolder(at: destination)
+        )
+
+        XCTAssertThrowsError(try EquicordUserPluginSyncWorker.synchronize(
+            request,
+            afterManagedFolderMovesToBackup: { backupDescriptor in
+                let fileDescriptor = openat(
+                    backupDescriptor,
+                    "index.tsx",
+                    O_WRONLY | O_TRUNC | O_CLOEXEC
+                )
+                guard fileDescriptor >= 0 else {
+                    throw EquicordUserPluginFileSystem.currentPOSIXError()
+                }
+                defer { close(fileDescriptor) }
+                let bytes = Array(editedManagedContents.utf8)
+                let written = bytes.withUnsafeBytes { write(fileDescriptor, $0.baseAddress, $0.count) }
+                guard written == bytes.count else {
+                    throw EquicordUserPluginFileSystem.currentPOSIXError()
+                }
+            }
+        )) { error in
+            guard let storeError = error as? EquicordUserPluginStoreError,
+                  case .pluginManagedChanged("SamplePlugin") = storeError else {
+                XCTFail("Sync must reject a managed copy edited after it moves to backup.")
+                return
+            }
+        }
+
+        XCTAssertEqual(
+            try String(contentsOf: destination.appendingPathComponent("index.tsx"), encoding: .utf8),
+            editedManagedContents
+        )
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: managedParent.path), ["SamplePlugin"])
     }
 }

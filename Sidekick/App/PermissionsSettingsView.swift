@@ -354,7 +354,9 @@ final class PermissionsSettingsView: NSView {
         accessibilityRequestButton.isEnabled = !isAllowed
         accessibilityDetailLabel.stringValue = isAllowed
             ? "Access is enabled for selected text and Finder file cut shortcuts, for selections of up to \(itemLimit) items."
-            : "Required to read selected text in other apps and use Finder file cut shortcuts, for selections of up to \(itemLimit) items. Enable Sidekick in System Settings → Privacy & Security → Accessibility."
+            : "Required to read selected text in other apps and use Finder file cut shortcuts, " +
+                "for selections of up to \(itemLimit) items. " +
+                "Enable Sidekick in System Settings → Privacy & Security → Accessibility."
     }
 
     private func refreshFinderAutomationStatus() {
