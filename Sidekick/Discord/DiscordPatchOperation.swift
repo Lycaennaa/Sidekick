@@ -14,6 +14,11 @@ nonisolated final class DiscordPatchOperation: @unchecked Sendable {
         return true
     }
 
+    var isCommitAdmitted: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return commitAdmitted
+    }
     func admitCommit() throws {
         lock.lock()
         defer { lock.unlock() }

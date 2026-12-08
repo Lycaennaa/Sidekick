@@ -3,25 +3,90 @@ import AppKit
 @MainActor
 final class DiscordInstallerView: NSView {
     private let coordinator = DiscordInstallerCoordinator()
+    private lazy var sourceControls = DiscordInstallerSourceControls(
+        coordinator: coordinator,
+        onAutomaticDevReinstall: { [weak self] in
+            guard let self else { return false }
+            return try await self.userPluginLifecycle.automaticallyReinstallDevelopmentIfInstalled()
+        },
+        runTrackedSynchronization: { [weak self] operation in
+            guard let self else { throw CancellationError() }
+            return try await self.userPluginLifecycle.runTrackedSynchronization(operation)
+        },
+        runTrackedImport: { [weak self] sourceURL in
+            guard let self else { throw CancellationError() }
+            return try await self.userPluginLifecycle.runTrackedImport {
+                try await self.coordinator.importUserPlugin(from: sourceURL)
+            }
+        },
+        runTrackedRemoval: { [weak self] plugin in
+            guard let self else { throw CancellationError() }
+            try await self.userPluginLifecycle.runTrackedRemoval(of: plugin) {
+                try await self.coordinator.removeUserPlugin(plugin)
+            }
+        },
+        onPullLatestSource: { [weak self] in self?.pullLatestSource() },
+        onStatusMessage: { [weak self] in self?.statusLabel.stringValue = $0 }
+    )
     private let targetLabel = NSTextField(wrappingLabelWithString: "No Discord-compatible app selected.")
     private let statusLabel = NSTextField(wrappingLabelWithString: "Choose a Discord-compatible app.")
     private let appPicker = DiscordTargetPickerView()
     private let installButton = NSButton(title: "Install Equicord", target: nil, action: nil)
     private let restoreButton = NSButton(title: "Restore Discord", target: nil, action: nil)
-    private let sourceBuildButton = NSButton(title: "Install Dev Version from Source", target: nil, action: nil)
-    private let openSourceButton = NSButton(title: "Open Source Folder", target: nil, action: nil)
+    private let buildChannelPicker = NSSegmentedControl(
+        labels: ["Release", "Dev"],
+        trackingMode: .selectOne,
+        target: nil,
+        action: nil
+    )
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
 
     private var selectedTarget: DiscordInstallTarget? { appPicker.selectedTarget }
-    private var activeTask: Task<Void, Never>?
-    private var isBusy = false
+    private var selectedBuildChannel: EquicordBuildChannel {
+        buildChannelPicker.selectedSegment == 1 ? .development : .release
+    }
+    private let operationOwner = DiscordInstallerTaskOwner()
+    private lazy var userPluginLifecycle = DiscordInstallerUserPluginLifecycle(
+        taskOwner: operationOwner,
+        isShuttingDown: { [weak self] in self?.isShuttingDown ?? true },
+        selectedTarget: { [weak self] in self?.selectedTarget },
+        canReinstallDevelopment: { [weak self] target in
+            guard let self,
+                  DiscordAppPatcher.state(for: target) == .installed,
+                  self.coordinator.installationRecord(for: target)?.channel == .development else {
+                return false
+            }
+            return true
+        },
+        onStatus: { [weak self] in self?.statusLabel.stringValue = $0 },
+        clearCompletionStatus: { [weak self] in self?.operationCompletionStatus = nil },
+        onError: { [weak self] error in self?.finishOperation(error: error) },
+        performDevelopmentInstall: { [weak self] target in
+            guard let self else { return CancellationError() }
+            return await self.performInstall(
+                target: target,
+                channel: .development,
+                successMessage: "Equicord Dev was automatically rebuilt after watched userplugin changes.",
+                cancellationMessage: "Automatic Dev reinstall was cancelled."
+            )
+        }
+    )
+    private var operationCompletionStatus: String?
+    private var isBusy: Bool { operationOwner.isBusy }
     private var isShuttingDown = false
+    private var canChooseBuildChannel = false
+    private var buildChannelTargetURL: URL?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        operationOwner.onStateChange = { [weak self] in self?.operationDidChangeState() }
         buildView()
-        appPicker.onSelectionChanged = { [weak self] in self?.refreshState() }
+        appPicker.onSelectionChanged = { [weak self] in
+            self?.selectInstalledBuildChannelForSelection()
+            self?.refreshState()
+        }
         appPicker.onError = { [weak self] error in self?.showError(error) }
+        selectInstalledBuildChannelForSelection()
         refreshState()
     }
 
@@ -34,17 +99,18 @@ final class DiscordInstallerView: NSView {
         appPicker.refresh()
     }
     var hasActiveOperation: Bool {
-        activeTask != nil
+        operationOwner.isBusy
     }
     var onOperationFinished: (() -> Void)?
 
-    func cancelForApplicationTermination() -> Task<Void, Never>? {
+    func cancelForApplicationTermination() -> Task<Error?, Never>? {
         isShuttingDown = true
         updateControls()
-        guard let activeTask else { return nil }
-        activeTask.cancel()
-        coordinator.cancelActiveOperation()
-        return activeTask
+        guard let termination = operationOwner.prepareForTermination() else { return nil }
+        if termination.shouldCancelCoordinatorOperation {
+            coordinator.cancelActiveOperation()
+        }
+        return termination.task
     }
 
     private func buildView() {
@@ -53,9 +119,8 @@ final class DiscordInstallerView: NSView {
         title.alignment = .left
 
         let explanation = NSTextField(wrappingLabelWithString: """
-            Install the prebuilt release by default, or build Equicord's dev mode from a shallow source checkout.
-            Source and dependencies stay in Application Support so you can edit and rebuild later.
-            Source builds require Git, Node.js 22 or newer, and pnpm 12.8.1.
+            Choose Release for the prebuilt bundle or Dev to build from retained source.
+            Dev source and dependencies stay in Application Support for editing and rebuilds.
             """)
         explanation.textColor = .secondaryLabelColor
         explanation.alignment = .left
@@ -64,30 +129,34 @@ final class DiscordInstallerView: NSView {
         statusLabel.alignment = .left
         statusLabel.textColor = .secondaryLabelColor
 
-        openSourceButton.target = self
-        openSourceButton.action = #selector(openEquicordSource)
-        sourceBuildButton.target = self
-        sourceBuildButton.action = #selector(buildDevFromSource)
-        installButton.target = self
-        installButton.action = #selector(installEquicord)
-        restoreButton.target = self
-        restoreButton.action = #selector(restoreDiscord)
-        cancelButton.target = self
-        cancelButton.action = #selector(cancelDownload)
-        cancelButton.isHidden = true
+        buildChannelPicker.selectedSegment = 0
+        buildChannelPicker.segmentStyle = .rounded
+        buildChannelPicker.setWidth(82, forSegment: 0)
+        buildChannelPicker.setWidth(82, forSegment: 1)
+        buildChannelPicker.target = self
+        buildChannelPicker.action = #selector(selectBuildChannel)
 
-        let sourceRow = NSStackView(views: [appPicker, openSourceButton])
-        let installRow = NSStackView(views: [installButton, sourceBuildButton])
+        configureButtonActions()
+        let sourceRow = NSStackView(views: [appPicker, sourceControls.openSourceButton, sourceControls.openLogButton])
+        let sourceUpdateRow = sourceControls.updateAndManagerRow
+        let buildRow = NSStackView(views: [
+            NSTextField(labelWithString: "Build:"),
+            buildChannelPicker
+        ])
         let restoreRow = NSStackView(views: [restoreButton, cancelButton])
-        for row in [sourceRow, installRow, restoreRow] {
+        for row in [sourceRow, sourceUpdateRow, restoreRow] {
             row.orientation = .horizontal
             row.alignment = .centerY
             row.distribution = .fillEqually
             row.spacing = 8
         }
+        buildRow.orientation = .horizontal
+        buildRow.alignment = .centerY
+        buildRow.spacing = 8
 
         let stack = NSStackView(views: [
-            title, explanation, targetLabel, sourceRow, installRow, restoreRow, statusLabel
+            title, explanation, targetLabel, sourceRow, sourceUpdateRow, buildRow,
+            installButton, restoreRow, statusLabel
         ])
         stack.orientation = .vertical
         configureSettingsPageStack(stack)
@@ -102,73 +171,97 @@ final class DiscordInstallerView: NSView {
         ])
     }
 
+    private func configureButtonActions() {
+        installButton.target = self
+        installButton.action = #selector(installEquicord)
+        restoreButton.target = self
+        restoreButton.action = #selector(restoreDiscord)
+        cancelButton.target = self
+        cancelButton.action = #selector(cancelDownload)
+        cancelButton.isHidden = true
+    }
     @objc private func installEquicord() {
         guard !isShuttingDown, let selectedTarget else { return }
         if DiscordAppPatcher.state(for: selectedTarget) == .backupNameRepairRequired {
             guard confirmBackupNameRepair() else { return }
-            isBusy = true
-            updateControls()
-            statusLabel.stringValue = "Repairing Equicord's original archive path…"
-
             let coordinator = self.coordinator
-            activeTask = Task { [weak self, coordinator] in
+            _ = startTrackedOperation(status: "Repairing Equicord's original archive path…") { [weak self, coordinator] in
                 do {
                     try await coordinator.repairBackupName(target: selectedTarget)
                     self?.finishOperation(message: "Equicord is repaired. Relaunch Discord to load it.")
+                    return nil
                 } catch {
                     self?.finishOperation(error: error)
+                    return error
                 }
             }
             return
         }
 
-        guard confirmInstall() else { return }
-        isBusy = true
-        updateControls()
-        statusLabel.stringValue = "Downloading and validating the official Equicord release…"
+        installSelectedBuild(channel: selectedBuildChannel, target: selectedTarget)
+    }
 
-        let coordinator = self.coordinator
-        activeTask = Task { [weak self, coordinator] in
+    private func installSelectedBuild(channel: EquicordBuildChannel, target: DiscordInstallTarget) {
+        let confirmed: Bool
+        let installedChannel = DiscordAppPatcher.state(for: target) == .installed
+            ? coordinator.installationRecord(for: target)?.channel
+            : nil
+        switch channel {
+        case .release:
             do {
-                let version = try await coordinator.install(target: selectedTarget)
-                self?.finishOperation(message: "Equicord \(version) installed. Relaunch Discord to load it.")
-            } catch is CancellationError {
-                self?.finishOperation(message: "Installation cancelled; Discord was not patched.")
+                let userPluginNames = try coordinator.retainedUserPluginNames()
+                confirmed = DiscordInstallerDialogs.confirmInstall(
+                    target: target,
+                    userPluginNames: userPluginNames,
+                    installedChannel: installedChannel
+                )
             } catch {
-                self?.finishOperation(error: error)
+                showError(error)
+                return
             }
+        case .development:
+            confirmed = DiscordInstallerDialogs.confirmSourceBuild(
+                target: target,
+                installedChannel: installedChannel
+            )
+        }
+        guard confirmed else { return }
+
+        let status = channel == .release
+            ? "Downloading and validating the official Equicord release…"
+            : "Preparing Equicord source build…"
+        _ = startTrackedOperation(status: status) { [weak self] in
+            guard let self else { return nil }
+            return await self.performInstall(target: target, channel: channel)
         }
     }
 
-    @objc private func buildDevFromSource() {
-        guard !isShuttingDown, let selectedTarget, confirmSourceBuild() else { return }
-        isBusy = true
-        updateControls()
-        statusLabel.stringValue = "Preparing Equicord source build…"
+    @objc private func selectBuildChannel() {
+        guard !isBusy, !isShuttingDown else { return }
+        refreshState()
+    }
 
+
+    @objc private func pullLatestSource() {
+        guard !isShuttingDown, coordinator.hasRetainedSource, DiscordInstallerDialogs.confirmSourcePull() else { return }
         let coordinator = self.coordinator
-        activeTask = Task { [weak self, coordinator] in
+        _ = startTrackedOperation(status: "Updating retained Equicord source…") { [weak self, coordinator] in
             do {
-                let version = try await coordinator.buildDevFromSource(target: selectedTarget) { [weak self] stage in
+                let revision = try await coordinator.pullLatestSource { [weak self] stage in
                     self?.statusLabel.stringValue = stage
                 }
-                self?.finishOperation(message: """
-                    Equicord dev version \(version) installed.
-                    Source remains at \(coordinator.sourceDirectoryURL.path). Edit it and build again when ready.
-                    """)
-            } catch is CancellationError {
-                self?.finishOperation(message: "Source build cancelled. The retained checkout is available for retry.")
+                let date = DateFormatter.localizedString(
+                    from: revision.date,
+                    dateStyle: .medium,
+                    timeStyle: .short
+                )
+                let message = "Source updated to \(revision.commit.prefix(12)) (\(date))."
+                self?.finishOperation(message: message + " Choose Dev and install to build it.")
+                return nil
             } catch {
                 self?.finishOperation(error: error)
+                return error
             }
-        }
-    }
-
-    @objc private func openEquicordSource() {
-        guard !isShuttingDown, coordinator.hasRetainedSource else { return }
-        guard NSWorkspace.shared.open(coordinator.sourceDirectoryURL) else {
-            statusLabel.stringValue = "Could not open the retained Equicord source folder."
-            return
         }
     }
 
@@ -176,46 +269,106 @@ final class DiscordInstallerView: NSView {
         guard !isShuttingDown, let selectedTarget else { return }
         let cleanupOnly = DiscordAppPatcher.state(for: selectedTarget) == .restoredCleanupRequired
         guard confirmRestore(cleanupOnly: cleanupOnly) else { return }
-        isBusy = true
-        updateControls()
-        statusLabel.stringValue = cleanupOnly ? "Finishing Equicord cleanup…" : "Restoring the saved Discord archive…"
-
         let coordinator = self.coordinator
-        activeTask = Task { [weak self, coordinator] in
+        _ = startTrackedOperation(
+            status: cleanupOnly ? "Finishing Equicord cleanup…" : "Restoring the saved Discord archive…"
+        ) { [weak self, coordinator] in
             do {
                 try await coordinator.uninstall(target: selectedTarget)
                 self?.finishOperation(message: cleanupOnly
                     ? "Equicord cleanup completed."
                     : "Discord restored. The saved Equicord payload was removed.")
+                return nil
             } catch {
                 self?.finishOperation(error: error)
+                return error
             }
         }
     }
 
     @objc private func cancelDownload() {
-        activeTask?.cancel()
+        guard operationOwner.canCancel else { return }
+        operationOwner.cancel()
         coordinator.cancelActiveOperation()
         statusLabel.stringValue = "Cancelling the current operation…"
     }
 
-    private func finishOperation(message: String) {
-        isBusy = false
-        activeTask = nil
-        refreshState()
-        statusLabel.stringValue = message
-        onOperationFinished?()
+    private func finishOperation(message: String?) {
+        operationCompletionStatus = message
     }
 
     private func finishOperation(error: Error) {
-        isBusy = false
-        activeTask = nil
+        operationCompletionStatus = error.localizedDescription
+    }
+
+    private func operationDidChangeState() {
+        guard !operationOwner.isBusy else {
+            updateControls()
+            return
+        }
         refreshState()
-        statusLabel.stringValue = error.localizedDescription
+        if let operationCompletionStatus {
+            statusLabel.stringValue = operationCompletionStatus
+            self.operationCompletionStatus = nil
+        }
         onOperationFinished?()
     }
 
+    private func startTrackedOperation(
+        status: String,
+        terminationBehavior: DiscordInstallerTaskOwner.TerminationBehavior = .cancel,
+        operation: @escaping @MainActor () async -> Error?
+    ) -> Task<Error?, Never> {
+        operationCompletionStatus = nil
+        statusLabel.stringValue = status
+        return operationOwner.start(
+            terminationBehavior: terminationBehavior,
+            operation: operation
+        )
+    }
+
+    private func performInstall(
+        target: DiscordInstallTarget,
+        channel: EquicordBuildChannel,
+        successMessage: String? = nil,
+        cancellationMessage: String? = nil
+    ) async -> Error? {
+        let useCorepackPnpm = channel == .development && coordinator.canUseCorepackPnpm
+        do {
+            _ = try await coordinator.install(
+                target: target,
+                channel: channel,
+                useCorepackPnpm: useCorepackPnpm
+            ) { [weak self] stage in
+                self?.statusLabel.stringValue = stage
+            }
+            finishOperation(message: successMessage)
+            return nil
+        } catch is CancellationError {
+            let message = cancellationMessage ?? (channel == .release
+                ? "Installation cancelled; Discord was not patched."
+                : "Source build cancelled. The retained checkout is available for retry.")
+            finishOperation(message: message)
+            return CancellationError()
+        } catch {
+            finishOperation(error: error)
+            return error
+        }
+    }
+
+
+    private func selectInstalledBuildChannelForSelection() {
+        guard let target = selectedTarget else {
+            buildChannelTargetURL = nil
+            return
+        }
+        guard buildChannelTargetURL != target.applicationURL else { return }
+        buildChannelTargetURL = target.applicationURL
+        buildChannelPicker.selectedSegment = coordinator.installationRecord(for: target)?.channel == .development ? 1 : 0
+    }
+
     private func refreshState() {
+        canChooseBuildChannel = false
         if let selectedTarget {
             targetLabel.stringValue = """
                 Selected: \(selectedTarget.displayName)
@@ -224,53 +377,53 @@ final class DiscordInstallerView: NSView {
             restoreButton.title = selectedTarget.channel == DiscordInstallTarget.Channel.custom
                 ? "Restore App"
                 : "Restore Discord"
-            sourceBuildButton.title = coordinator.hasRetainedSource
-                ? "Rebuild Dev Version from Source"
-                : "Install Dev Version from Source"
             switch DiscordAppPatcher.state(for: selectedTarget) {
             case .ready:
-                statusLabel.stringValue = "Ready. The prebuilt release is the default; a source dev build is optional."
-                installButton.title = "Install Equicord"
+                canChooseBuildChannel = true
+                statusLabel.stringValue = selectedBuildChannel == .release
+                    ? "Ready to install the latest prebuilt release."
+                    : "Ready to build the development version from retained source."
+                installButton.title = DiscordInstallerDialogs.actionButtonTitle(
+                    for: selectedBuildChannel,
+                    installedChannel: nil
+                )
                 installButton.isEnabled = !isBusy
-                sourceBuildButton.isEnabled = !isBusy
                 restoreButton.isEnabled = false
             case .installed:
-                statusLabel.stringValue = "Equicord is installed. Update the release or " +
-                    "rebuild dev mode from retained source."
-                installButton.title = "Update Equicord"
+                canChooseBuildChannel = true
+                let installationRecord = coordinator.installationRecord(for: selectedTarget)
+                statusLabel.stringValue = installationRecord
+                    .map { DiscordInstallerDialogs.installedStatus($0) }
+                    ?? "Equicord is installed, but its build is unknown. The selected channel will be installed when you continue."
+                installButton.title = DiscordInstallerDialogs.actionButtonTitle(
+                    for: selectedBuildChannel,
+                    installedChannel: installationRecord?.channel
+                )
                 installButton.isEnabled = !isBusy
-                sourceBuildButton.isEnabled = !isBusy
                 restoreButton.isEnabled = !isBusy
             case .backupNameRepairRequired:
                 statusLabel.stringValue = "Repair the selected app's original archive path so Equicord can load."
                 installButton.title = "Repair Equicord"
                 installButton.isEnabled = !isBusy
-                sourceBuildButton.isEnabled = false
                 restoreButton.isEnabled = !isBusy
-
             case .restoredCleanupRequired:
                 statusLabel.stringValue = "Discord is restored. Retry to remove Equicord's remaining backup files."
                 installButton.isEnabled = false
-                sourceBuildButton.isEnabled = false
                 restoreButton.title = "Finish Cleanup"
                 restoreButton.isEnabled = !isBusy
-
             case .repairRequired:
                 statusLabel.stringValue = "Install state is incomplete. Inspect saved files; no action is available."
                 installButton.isEnabled = false
-                sourceBuildButton.isEnabled = false
                 restoreButton.isEnabled = false
             case .anotherModificationDetected:
                 statusLabel.stringValue = "Another app mod or backup is present. Restore the selected app first."
                 installButton.isEnabled = false
-                sourceBuildButton.isEnabled = false
                 restoreButton.isEnabled = false
             }
         } else {
             targetLabel.stringValue = "No Discord-compatible app selected."
             statusLabel.stringValue = "Select an installed Discord app or choose another app bundle."
             installButton.isEnabled = false
-            sourceBuildButton.isEnabled = false
             restoreButton.isEnabled = false
         }
         updateControls()
@@ -279,68 +432,20 @@ final class DiscordInstallerView: NSView {
     private func updateControls() {
         let canOperate = !isBusy && !isShuttingDown
         appPicker.isEnabled = canOperate
-        openSourceButton.isEnabled = coordinator.hasRetainedSource && canOperate
+        buildChannelPicker.isEnabled = canOperate && canChooseBuildChannel
+        sourceControls.isEnabled = canOperate
         if !canOperate {
             installButton.isEnabled = false
-            sourceBuildButton.isEnabled = false
             restoreButton.isEnabled = false
         }
         cancelButton.isHidden = !isBusy
-        cancelButton.isEnabled = isBusy && !isShuttingDown
+        cancelButton.isEnabled = operationOwner.canCancel && !isShuttingDown
     }
 
-    private func confirmInstall() -> Bool {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = selectedTarget?.channel == DiscordInstallTarget.Channel.custom
-            ? "Install Equicord in this app?"
-            : "Install Equicord into Discord?"
-        let customWarning = selectedTarget?.channel == DiscordInstallTarget.Channel.custom
-            ? "This selected custom app is not an official Discord channel and may be incompatible.\n"
-            : ""
-        alert.informativeText = """
-            \(customWarning)This downloads and runs Equicord with the selected app's permissions.
-            It replaces app.asar after saving a backup.
-            It may invalidate Discord's signature, be overwritten by updates, violate its terms, or affect your account.
-            Discord must be fully quit. Equicord is not affiliated with Discord or Sidekick.
-            Use normal Quit to cancel; Force Quit may require manual archive recovery.
-            Equicord is GPL-3.0-or-later. Review https://github.com/Equicord/Equicord/blob/main/LICENSE before installing.
-            Sidekick does not bundle Equicord and does not verify an upstream signature or digest.
-            """
-        alert.addButton(withTitle: "Install Equicord")
-        alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn
-    }
+}
+private extension DiscordInstallerView {
 
-    private func confirmSourceBuild() -> Bool {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = selectedTarget?.channel == DiscordInstallTarget.Channel.custom
-            ? "Install Equicord Dev in this app?"
-            : "Install Equicord Dev Version from Source?"
-        let customWarning = selectedTarget?.channel == DiscordInstallTarget.Channel.custom
-            ? "This selected custom app is not an official Discord channel and may be incompatible.\n"
-            : ""
-        alert.informativeText = """
-            \(customWarning)Sidekick shallow-clones Equicord main and installs locked pnpm dependencies.
-            Dependency installs reuse cached packages where possible.
-            `pnpm build --dev` includes dev-target plugins that run inside Discord.
-            Requires Git, Node.js 22 or newer, and pnpm 12.8.1.
-            The dev build defaults UserpluginInstaller on for first launch.
-            Existing preferences and explicit source opt-outs are respected.
-            It installs unmoderated userplugins that run with Discord's permissions.
-            Only install them from developers you trust.
-            Source, dependencies, and the built archive remain in Application Support for future edits.
-            Build scripts run unsandboxed with your permissions; review the source and lockfile first.
-            Use normal Quit to cancel; Force Quit may leave Git or pnpm processes running.
-            Equicord is GPL-3.0-or-later. Client mods may violate Discord's terms or affect your account.
-            """
-        alert.addButton(withTitle: "Install Dev Version from Source")
-        alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    private func confirmBackupNameRepair() -> Bool {
+    func confirmBackupNameRepair() -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Repair the Equicord install?"
@@ -354,7 +459,7 @@ final class DiscordInstallerView: NSView {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    private func confirmRestore(cleanupOnly: Bool) -> Bool {
+    func confirmRestore(cleanupOnly: Bool) -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
         if cleanupOnly {
@@ -376,7 +481,7 @@ final class DiscordInstallerView: NSView {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    private func showError(_ error: Error) {
+    func showError(_ error: Error) {
         let alert = NSAlert(error: error)
         alert.runModal()
     }

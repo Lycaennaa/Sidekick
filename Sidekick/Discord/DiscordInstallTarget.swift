@@ -60,6 +60,9 @@ nonisolated struct DiscordInstallTarget: Hashable, Sendable {
     nonisolated var backupURL: URL { resourcesURL.appendingPathComponent("_app.asar") }
     nonisolated var legacyBackupURL: URL { resourcesURL.appendingPathComponent("app.asar.sidekick-original") }
     nonisolated var payloadURL: URL { resourcesURL.appendingPathComponent("sidekick-equicord.asar") }
+    nonisolated var installationMetadataURL: URL {
+        resourcesURL.appendingPathComponent("sidekick-equicord-installation.json")
+    }
     nonisolated var restoreMarkerURL: URL { resourcesURL.appendingPathComponent("sidekick-restore.pending") }
     nonisolated var foreignBackupURLs: [URL] {
         ["app.asar.backup", "app.asar.original"].map {

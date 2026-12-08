@@ -2,8 +2,14 @@ import Foundation
 
 enum DiscordTestFixture {
     static func temporaryDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Sidekick-Discord-\(UUID().uuidString)", isDirectory: true)
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let directory = projectRoot.appendingPathComponent(
+            "build/TestArtifacts/DiscordFixture-\(UUID().uuidString)",
+            isDirectory: true
+        )
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
     }

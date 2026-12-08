@@ -138,20 +138,33 @@ final class DiscordInstallerCoordinatorTests: XCTestCase {
     func testCancellationAfterCommitAdmissionLetsPatchFinish() async throws {
         let root = try DiscordTestFixture.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
-
         let originalArchive = try EquicordAsarArchive.makeArchive(files: [
             "index.js": Data("module.exports = 'stock';".utf8)
         ])
         let target = try DiscordTestFixture.makeApplication(at: root, originalArchive: originalArchive)
-        let artifact = try DiscordTestFixture.makeArtifact(in: root)
+        let fixtureArtifact = try DiscordTestFixture.makeArtifact(in: root)
+        let releasePublishedAt = Date(timeIntervalSince1970: 1_782_000_000)
+        let expectedDigest = String(repeating: "b", count: 64)
+        let artifact = try EquicordReleaseArtifact(
+            fileURL: fixtureArtifact.fileURL,
+            version: fixtureArtifact.version,
+            lifetime: fixtureArtifact.lifetime,
+            releasePublishedAt: releasePublishedAt,
+            verifiedSHA256: expectedDigest,
+            attestationStatus: .verified
+        )
         let gate = PatchExecutionGate()
+        let suiteName = "DiscordInstallerCoordinatorTests.\(UUID().uuidString)"
+        let userDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { userDefaults.removePersistentDomain(forName: suiteName) }
         let coordinator = DiscordInstallerCoordinator(
             downloadLatest: { artifact },
             applyPatch: { target, artifact, operation in
                 try operation.admitCommit()
                 gate.pause()
                 try DiscordAppPatcher.install(target: target, artifact: artifact, operation: operation)
-            }
+            },
+            userDefaults: userDefaults
         )
 
         let install = Task { try await coordinator.install(target: target) }
@@ -167,6 +180,18 @@ final class DiscordInstallerCoordinatorTests: XCTestCase {
         XCTAssertEqual(installedVersion, artifact.version)
         XCTAssertEqual(DiscordAppPatcher.state(for: target), .installed)
         XCTAssertNotEqual(try Data(contentsOf: target.appArchiveURL), originalArchive)
+        let record = try XCTUnwrap(coordinator.installationRecord(for: target))
+        XCTAssertEqual(record.channel, .release)
+        XCTAssertEqual(record.version, artifact.version)
+        XCTAssertNotNil(record.installedAt)
+        XCTAssertEqual(record.releasePublishedAt, releasePublishedAt)
+        XCTAssertEqual(record.verifiedSHA256, expectedDigest)
+        XCTAssertEqual(record.attestationStatus, .verified)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.installationMetadataURL.path))
+        userDefaults.removePersistentDomain(forName: suiteName)
+        let recoveredRecord = try XCTUnwrap(coordinator.installationRecord(for: target))
+        XCTAssertEqual(recoveredRecord.channel, .release)
+        XCTAssertEqual(recoveredRecord.version, artifact.version)
     }
 
     func testRemovedCustomTargetBeforeRefreshStartsNoDownloadOrBuild() async throws {
@@ -193,7 +218,7 @@ final class DiscordInstallerCoordinatorTests: XCTestCase {
             ),
             runCommand: { _, _, _, _ in
                 await commandCounter.increment()
-                return 1
+                return EquicordSourceCommandResult(status: 1, output: "fake failure")
             }
         )
         let coordinator = DiscordInstallerCoordinator(
@@ -213,7 +238,7 @@ final class DiscordInstallerCoordinatorTests: XCTestCase {
         }
 
         do {
-            _ = try await coordinator.buildDevFromSource(target: target) { _ in }
+            _ = try await coordinator.install(target: target, channel: .development) { _ in }
             XCTFail("A missing custom app must be rejected before source build.")
         } catch DiscordAppPatcherError.applicationChanged {
         } catch {
@@ -224,6 +249,59 @@ final class DiscordInstallerCoordinatorTests: XCTestCase {
         let sourceCommands = await commandCounter.count()
         XCTAssertEqual(downloads, 0)
         XCTAssertEqual(sourceCommands, 0)
+    }
+
+    func testWatchedUserPluginRootLimitIsAppliedWhenLoadingAndAdding() throws {
+        let root = try makeLocalTestRoot(named: "WatchedUserPluginRootLimitTests")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let watchedFolders = try (0...EquicordUserPluginScanner.maximumWatchedRoots).map { index in
+            let folder = root.appendingPathComponent("Watch-\(String(format: "%02d", index))", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            return folder
+        }
+        let additionalFolder = try XCTUnwrap(watchedFolders.last)
+        let suiteName = "EquicordWatchFolders-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(watchedFolders.map(\.path), forKey: DiscordInstallerCoordinator.userPluginWatchFoldersKey)
+        let coordinator = DiscordInstallerCoordinator(
+            sourceBuilder: EquicordSourceBuilder(supportDirectory: root.appendingPathComponent("Support")),
+            userDefaults: defaults
+        )
+
+        XCTAssertEqual(
+            coordinator.watchedUserPluginFolders().count,
+            EquicordUserPluginScanner.maximumWatchedRoots
+        )
+        XCTAssertThrowsError(try coordinator.addWatchedUserPluginFolder(additionalFolder)) { error in
+            guard let coordinatorError = error as? DiscordInstallerCoordinatorError,
+                  case let .watchedFolderLimitReached(limit) = coordinatorError else {
+                XCTFail("Adding a folder at the limit should report the folder limit.")
+                return
+            }
+            XCTAssertEqual(limit, EquicordUserPluginScanner.maximumWatchedRoots)
+        }
+
+        coordinator.removeWatchedUserPluginFolder(watchedFolders[0])
+        try coordinator.addWatchedUserPluginFolder(additionalFolder)
+        let paths = coordinator.watchedUserPluginFolders().map(\.path)
+        XCTAssertEqual(paths.count, EquicordUserPluginScanner.maximumWatchedRoots)
+        XCTAssertTrue(paths.contains(additionalFolder.path))
+        XCTAssertFalse(paths.contains(watchedFolders[0].path))
+    }
+
+    private func makeLocalTestRoot(named name: String) throws -> URL {
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let root = projectRoot.appendingPathComponent(
+            "build/TestArtifacts/\(name)-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
     }
 
 }

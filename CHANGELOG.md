@@ -6,6 +6,8 @@ User-visible changes are listed here. No public release tag exists yet.
 
 ### Added
 
+- Separate Equicord Release/Dev selection from install/update, record installed build details and dates, verify GitHub SHA-256 release digests and published SLSA provenance, capture bounded build logs, check toolchain versions, and add a fast-forward-only source update action.
+- Manage local Dev userplugins in Sidekick: import directly or watch folders for recursive plugin detection, inspect/copy paths and SHA-256 fingerprints, compare watched sources with managed copies, enable or disable plugins for builds, and remove them. After a 500 ms quiet period, changed same-name sources update an existing managed copy; enabled changes automatically rebuild/reinstall only an already installed Dev build on the selected app. Conflicting sources are skipped, managed edits are overwritten, and new plugins still require confirmation. Discovery and hashing are bounded. Disabled source stays outside the retained checkout; Equicord's UserpluginInstaller default is left unchanged.
 - Select WebP or AVIF for clipboard conversions and screenshot output when the OS provides an AVIF encoder.
 - Add screenshot filename-template tags for individual date/time components, window titles, and the clipboard image-conversion random string.
 - Save screenshot filename templates as they are edited.

@@ -1,55 +1,19 @@
 import Foundation
 
-struct EquicordSourceTools: Sendable {
-    let git: URL
-    let node: URL
-    let pnpm: URL
-}
-
-enum EquicordSourceBuildError: LocalizedError {
-    case missingTool(String)
-    case invalidCheckout
-    case sourceDestinationExists
-    case userPluginInstallerMissing
-    case sourcePluginChanged
-    case commandFailed(String, Int32)
-    case buildOutputUnavailable
-    case cleanupFailed(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .missingTool(let tool):
-            "Install Git, Node.js 22 or newer, and pnpm 12.8.1, then restart Sidekick. Missing: \(tool)."
-        case .invalidCheckout:
-            "The retained Equicord source is not a recognized upstream checkout. It was left untouched."
-        case .sourceDestinationExists:
-            "The Equicord source folder appeared during cloning. No existing files were overwritten."
-        case .userPluginInstallerMissing:
-            "The retained checkout has no supported UserpluginInstaller dev plugin source."
-        case .sourcePluginChanged:
-            "The UserpluginInstaller source changed during preparation. No source edit was written."
-        case .commandFailed(let command, let status):
-            "\(command) failed with exit status \(status). " +
-                "Open the retained source folder and run the command in Terminal to inspect details."
-        case .buildOutputUnavailable:
-            "The source build did not produce a regular dist/desktop.asar archive."
-        case .cleanupFailed(let path):
-            "Sidekick could not clean up its temporary clone at \(path)."
-        }
-    }
-}
-
 @MainActor
 final class EquicordSourceBuilder {
-    typealias RunCommand = @MainActor @Sendable (URL, [String], URL, UInt64) async throws -> Int32
+    typealias RunCommand = EquicordSourceRunCommand
 
     private let fileManager: FileManager
     private let commandRunner: EquicordSourceCommandRunner
     private let executeCommand: RunCommand
     private let supportDirectoryURL: URL
+    private let userPluginStore: EquicordUserPluginStore
     private var operationGeneration: UInt64 = 0
+    private var sourceOperationActive = false
 
     let sourceDirectoryURL: URL
+    let commandLogURL: URL
 
     init(
         supportDirectory: URL? = nil,
@@ -64,7 +28,13 @@ final class EquicordSourceBuilder {
         let sidekickSupport = supportDirectory
             ?? applicationSupport.appendingPathComponent("Sidekick", isDirectory: true)
         supportDirectoryURL = sidekickSupport
-        sourceDirectoryURL = sidekickSupport.appendingPathComponent("EquicordSource", isDirectory: true)
+        let sourceDirectory = sidekickSupport.appendingPathComponent("EquicordSource", isDirectory: true)
+        sourceDirectoryURL = sourceDirectory
+        commandLogURL = sidekickSupport.appendingPathComponent("EquicordSource.log")
+        userPluginStore = EquicordUserPluginStore(
+            sourceDirectoryURL: sourceDirectory,
+            supportDirectoryURL: sidekickSupport
+        )
 
         let commandRunner = EquicordSourceCommandRunner()
         self.commandRunner = commandRunner
@@ -89,6 +59,124 @@ final class EquicordSourceBuilder {
         fileManager.fileExists(atPath: sourceDirectoryURL.appendingPathComponent("package.json").path)
     }
 
+    var hasCommandLog: Bool {
+        fileManager.fileExists(atPath: commandLogURL.path)
+    }
+
+    var canUseCorepackPnpm: Bool {
+        if let injectedTools { return injectedTools.corepack != nil }
+        return (try? resolveExecutable(named: "corepack")) != nil
+    }
+
+    func retainedUserPluginNames() throws -> [String] {
+        try requireSourceIdle()
+        do {
+            return try userPluginStore.enabledPluginNamesForWarning()
+        } catch EquicordUserPluginStoreError.unsafePath(_) {
+            throw EquicordSourceBuildError.unsafeUserPluginDirectory
+        } catch is POSIXError {
+            throw EquicordSourceBuildError.unsafeUserPluginDirectory
+        }
+    }
+
+    func userPlugins() throws -> [EquicordUserPlugin] {
+        try requireSourceIdle()
+        return try userPluginStore.plugins()
+    }
+
+    func userPluginFolderURL(for plugin: EquicordUserPlugin) throws -> URL {
+        try requireSourceIdle()
+        return try userPluginStore.folderURL(for: plugin)
+    }
+
+    func scanUserPlugins(
+        in roots: [URL],
+        managedFolders: [EquicordUserPluginManagedFolder]
+    ) async throws -> EquicordUserPluginScanResult {
+        let scanTask = Task.detached(priority: .utility) {
+            try EquicordUserPluginScanner.scan(in: roots, managedFolders: managedFolders)
+        }
+        return try await withTaskCancellationHandler {
+            try await scanTask.value
+        } onCancel: {
+            scanTask.cancel()
+        }
+    }
+
+    func synchronizeUserPlugins(
+        _ selections: [EquicordUserPluginSyncSelection]
+    ) async throws -> [EquicordUserPluginSyncOutcome] {
+        try requireSourceIdle()
+        let requests = try selections.map { selection -> EquicordUserPluginSyncRequest in
+            guard selection.plugin.name.caseInsensitiveCompare(selection.candidate.name) == .orderedSame else {
+                throw EquicordUserPluginStoreError.pluginNameMismatch(selection.plugin.name)
+            }
+            return EquicordUserPluginSyncRequest(
+                name: selection.plugin.name,
+                isEnabled: selection.plugin.isEnabled,
+                sourceURL: selection.candidate.sourceURL,
+                destinationURL: try userPluginStore.folderURL(for: selection.plugin),
+                expectedSourceSHA256: selection.candidate.sha256,
+                expectedManagedSHA256: selection.expectedManagedSHA256
+            )
+        }
+        guard !requests.isEmpty else { return [] }
+
+        sourceOperationActive = true
+        defer { sourceOperationActive = false }
+        operationGeneration &+= 1
+        let generation = operationGeneration
+        let syncTask = Task.detached(priority: .utility) {
+            requests.map { request in
+                do {
+                    let warning = try EquicordUserPluginSynchronizer.synchronize(request)
+                    return EquicordUserPluginSyncOutcome(
+                        name: request.name,
+                        isEnabled: request.isEnabled,
+                        sha256: request.expectedSourceSHA256,
+                        completion: .synchronized(cleanupWarning: warning)
+                    )
+                } catch {
+                    return EquicordUserPluginSyncOutcome(
+                        name: request.name,
+                        isEnabled: request.isEnabled,
+                        sha256: request.expectedSourceSHA256,
+                        completion: .failed(error.localizedDescription)
+                    )
+            }
+        }
+        }
+        let outcomes = await syncTask.value
+        guard generation == operationGeneration, sourceOperationActive else {
+            throw CancellationError()
+        }
+        return outcomes
+    }
+
+    @discardableResult
+    func importUserPlugin(from sourceURL: URL) async throws -> EquicordUserPlugin {
+        try requireSourceIdle()
+        return try await userPluginStore.importPlugin(from: sourceURL)
+    }
+
+    func setUserPluginEnabled(_ isEnabled: Bool, for plugin: EquicordUserPlugin) throws {
+        try requireSourceIdle()
+        try userPluginStore.setEnabled(isEnabled, for: plugin)
+    }
+
+    func removeUserPlugin(_ plugin: EquicordUserPlugin) async throws {
+        try requireSourceIdle()
+        sourceOperationActive = true
+        defer { sourceOperationActive = false }
+        try await userPluginStore.remove(plugin)
+    }
+
+    private func requireSourceIdle() throws {
+        guard !sourceOperationActive else {
+            throw EquicordSourceBuildError.sourceOperationInProgress
+        }
+    }
+
     func cancel() {
         let cancelledGeneration = operationGeneration
         operationGeneration &+= 1
@@ -96,57 +184,131 @@ final class EquicordSourceBuilder {
         Task { await commandRunner.cancelCurrent(operationGeneration: cancelledGeneration) }
     }
 
-    func build(progress: @escaping (String) -> Void) async throws -> EquicordReleaseArtifact {
+    func build(
+        useCorepackPnpm: Bool = false,
+        progress: @escaping (String) -> Void
+    ) async throws -> EquicordReleaseArtifact {
+        guard !sourceOperationActive else {
+            throw EquicordSourceBuildError.sourceOperationInProgress
+        }
+        sourceOperationActive = true
+        defer { sourceOperationActive = false }
         operationGeneration &+= 1
         let generation = operationGeneration
         try fileManager.createDirectory(at: supportDirectoryURL, withIntermediateDirectories: true)
+        let session = makeCommandSession(generation: generation)
+        try session.beginCommandLog("Equicord development build")
         let tools = try injectedTools ?? resolveTools()
-        progress("Checking Node.js…")
-        try await runCommand(tools.node, ["--version"], supportDirectoryURL, generation: generation)
+        progress("Checking Git and Node.js versions…")
+        try await session.checkGitAndNodeVersions(tools)
 
         if !hasSource {
-            try await cloneSource(using: tools.git, generation: generation, progress: progress)
+            try await cloneSource(using: tools.git, session: session, progress: progress)
         }
-        let version = try validateCheckout(at: sourceDirectoryURL)
-        let userPluginInstallerEnabled = try enableUserPluginInstallerByDefault()
-        progress(userPluginInstallerEnabled
-            ? "UserpluginInstaller is default-enabled for new profiles."
-            : "The retained source defines its own UserpluginInstaller default.")
+        let package = try validateCheckout(at: sourceDirectoryURL)
+        try session.checkGeneration()
+        let packageManagerExecutable: URL
+        let packageManagerArguments: [String]
+        let packageManagerCheckDirectory: URL
+        if useCorepackPnpm {
+            guard let corepack = tools.corepack else {
+                throw EquicordSourceBuildError.missingTool("Corepack")
+            }
+            packageManagerExecutable = corepack
+            packageManagerArguments = ["pnpm"]
+            packageManagerCheckDirectory = sourceDirectoryURL
+        } else {
+            packageManagerExecutable = tools.pnpm
+            packageManagerArguments = []
+            packageManagerCheckDirectory = supportDirectoryURL
+        }
+        progress(useCorepackPnpm
+            ? "Selecting Equicord’s pinned pnpm with Corepack…"
+            : "Checking the pinned pnpm version…")
+        try await session.checkPnpmVersion(
+            packageManagerExecutable,
+            required: package.pnpmVersion,
+            arguments: packageManagerArguments,
+            directory: packageManagerCheckDirectory
+        )
+        try session.checkGeneration()
+        _ = try await userPluginStore.enabledPluginNames()
+        progress("Building from enabled Sidekick-managed userplugins without editing Equicord source defaults.")
 
         progress("Installing locked dependencies from cache where possible…")
-        try await runCommand(
-            tools.pnpm,
-            ["install", "--frozen-lockfile", "--prefer-offline"],
-            sourceDirectoryURL,
-            generation: generation
+        _ = try await session.runCommand(
+            packageManagerExecutable,
+            packageManagerArguments + ["install", "--frozen-lockfile", "--prefer-offline"],
+            sourceDirectoryURL
         )
+        try session.checkGeneration()
 
         let archiveURL = sourceDirectoryURL.appendingPathComponent("dist/desktop.asar")
         try removeGeneratedArchive(at: archiveURL)
         progress("Building Equicord development bundle…")
-        try await runCommand(
-            tools.pnpm,
-            ["build", "--dev"],
-            sourceDirectoryURL,
-            generation: generation
+        _ = try await session.runCommand(
+            packageManagerExecutable,
+            packageManagerArguments + ["build", "--dev"],
+            sourceDirectoryURL
         )
-        try checkGeneration(generation)
+        try session.checkGeneration()
 
         guard let values = try? archiveURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
               values.isRegularFile == true,
               values.isSymbolicLink != true else {
             throw EquicordSourceBuildError.buildOutputUnavailable
         }
+        let revision = try await session.sourceRevision(using: tools.git)
+        try session.checkGeneration()
         return try EquicordReleaseArtifact(
             fileURL: archiveURL,
-            version: "dev-\(version)",
-            lifetime: .retainedSource
+            version: "dev-\(package.version)",
+            lifetime: .retainedSource,
+            sourceCommit: revision.commit,
+            sourceCommitDate: revision.date
         )
+    }
+
+    func pullLatestSource(progress: @escaping (String) -> Void) async throws -> EquicordSourceRevision {
+        guard !sourceOperationActive else {
+            throw EquicordSourceBuildError.sourceOperationInProgress
+        }
+        sourceOperationActive = true
+        defer { sourceOperationActive = false }
+        operationGeneration &+= 1
+        let generation = operationGeneration
+        try fileManager.createDirectory(at: supportDirectoryURL, withIntermediateDirectories: true)
+        let session = makeCommandSession(generation: generation)
+        try session.beginCommandLog("Equicord source update")
+        guard hasSource else { throw EquicordSourceBuildError.sourceUnavailable }
+        let tools = try injectedTools ?? resolveTools()
+        _ = try validateCheckout(at: sourceDirectoryURL)
+        progress("Checking Git version…")
+        try await session.checkGitVersion(tools.git)
+        let remote = try await session.runCommand(
+            tools.git,
+            ["remote", "get-url", "origin"],
+            sourceDirectoryURL
+        )
+        guard EquicordSourceCommandSession.isOfficialEquicordRemote(remote.output) else {
+            throw EquicordSourceBuildError.unsafeRemote
+        }
+        progress("Fast-forwarding Equicord main…")
+        _ = try await session.runCommand(
+            tools.git,
+            ["pull", "--ff-only", "origin", "main"],
+            sourceDirectoryURL
+        )
+        try session.checkGeneration()
+        _ = try validateCheckout(at: sourceDirectoryURL)
+        let revision = try await session.sourceRevision(using: tools.git)
+        try session.checkGeneration()
+        return revision
     }
 
     private func cloneSource(
         using git: URL,
-        generation: UInt64,
+        session: EquicordSourceCommandSession,
         progress: (String) -> Void
     ) async throws {
         try fileManager.createDirectory(at: supportDirectoryURL, withIntermediateDirectories: true)
@@ -157,16 +319,17 @@ final class EquicordSourceBuilder {
 
         do {
             progress("Cloning Equicord main (shallow checkout)…")
-            try await runCommand(
+            _ = try await session.runCommand(
                 git,
                 ["clone", "--depth", "1", "--single-branch", "--branch", "main", "https://github.com/Equicord/Equicord.git", stagingURL.path],
-                supportDirectoryURL,
-                generation: generation
+                supportDirectoryURL
             )
+            try session.checkGeneration()
             _ = try validateCheckout(at: stagingURL)
             guard !fileManager.fileExists(atPath: sourceDirectoryURL.path) else {
                 throw EquicordSourceBuildError.sourceDestinationExists
             }
+            try session.checkGeneration()
             try fileManager.moveItem(at: stagingURL, to: sourceDirectoryURL)
         } catch {
             do {
@@ -178,35 +341,18 @@ final class EquicordSourceBuilder {
         }
     }
 
-    private func runCommand(
-        _ executable: URL,
-        _ arguments: [String],
-        _ directory: URL,
-        generation: UInt64
-    ) async throws {
-        try checkGeneration(generation)
-        let status: Int32
-        do {
-            status = try await executeCommand(executable, arguments, directory, generation)
-        } catch {
-            try checkGeneration(generation)
-            throw error
-        }
-        try checkGeneration(generation)
-        guard status == 0 else {
-            throw EquicordSourceBuildError.commandFailed(
-                "\(executable.lastPathComponent) \(arguments.joined(separator: " "))",
-                status
-            )
-        }
+    private func makeCommandSession(generation: UInt64) -> EquicordSourceCommandSession {
+        EquicordSourceCommandSession(
+            executeCommand: executeCommand,
+            generation: generation,
+            currentGeneration: { [weak self] in self?.operationGeneration ?? 0 },
+            supportDirectoryURL: supportDirectoryURL,
+            sourceDirectoryURL: sourceDirectoryURL,
+            commandLogURL: commandLogURL
+        )
     }
 
-    private func checkGeneration(_ expected: UInt64) throws {
-        try Task.checkCancellation()
-        guard expected == operationGeneration else { throw CancellationError() }
-    }
-
-    private func validateCheckout(at directory: URL) throws -> String {
+    private func validateCheckout(at directory: URL) throws -> (version: String, pnpmVersion: String) {
         let gitDirectory = directory.appendingPathComponent(".git", isDirectory: true)
         let packageURL = directory.appendingPathComponent("package.json")
         guard fileManager.fileExists(atPath: gitDirectory.path),
@@ -215,71 +361,28 @@ final class EquicordSourceBuilder {
               package["name"] as? String == "equicord",
               let repository = package["repository"] as? [String: Any],
               repository["url"] as? String == "git+https://github.com/Equicord/Equicord.git",
-              let version = package["version"] as? String else {
+              let version = package["version"] as? String,
+              let packageManager = package["packageManager"] as? String,
+              packageManager.hasPrefix("pnpm@"),
+              let pnpmVersion = packageManager.dropFirst("pnpm@".count).split(separator: "+").first else {
             throw EquicordSourceBuildError.invalidCheckout
         }
-        return version
+        return (version, String(pnpmVersion))
     }
 
-    private func enableUserPluginInstallerByDefault() throws -> Bool {
-        let pluginURL = sourceDirectoryURL.appendingPathComponent(
-            "src/equicordplugins/userpluginInstaller.dev/index.tsx"
-        )
-        guard let original = try? String(contentsOf: pluginURL, encoding: .utf8),
-              let declaration = original.range(of: "name: \"UserpluginInstaller\",") else {
-            throw EquicordSourceBuildError.userPluginInstallerMissing
-        }
-
-        let pluginRange = original.startIndex..<declaration.lowerBound
-        guard let pluginStart = original.range(
-            of: "definePlugin({",
-            options: .backwards,
-            range: pluginRange
-        )?.lowerBound else {
-            throw EquicordSourceBuildError.userPluginInstallerMissing
-        }
-        let pluginRemainder = declaration.upperBound..<original.endIndex
-        guard let pluginEnd = original.range(of: "\n});", range: pluginRemainder)?.lowerBound else {
-            throw EquicordSourceBuildError.userPluginInstallerMissing
-        }
-        let pluginDeclaration = pluginStart..<pluginEnd
-        let nameLineStart = original[..<declaration.lowerBound].lastIndex(of: "\n")
-            .map { original.index(after: $0) } ?? pluginStart
-        let nameIndentation = original[nameLineStart..<declaration.lowerBound]
-            .prefix { $0 == " " || $0 == "\t" }
-        let propertyPrefix = "\n\(nameIndentation)enabledByDefault"
-        var searchRange = pluginDeclaration
-        while let defaultSetting = original.range(of: propertyPrefix, range: searchRange) {
-            let property = original[defaultSetting.upperBound..<pluginEnd].drop(while: \.isWhitespace)
-            if property.first == ":" {
-                return property.dropFirst().drop(while: \.isWhitespace).hasPrefix("true")
-            }
-            searchRange = defaultSetting.upperBound..<pluginEnd
-        }
-
-        var updated = original
-        updated.replaceSubrange(
-            declaration,
-            with: "name: \"UserpluginInstaller\",\n\(nameIndentation)enabledByDefault: true,"
-        )
-        guard (try? String(contentsOf: pluginURL, encoding: .utf8)) == original else {
-            throw EquicordSourceBuildError.sourcePluginChanged
-        }
-        try updated.write(to: pluginURL, atomically: true, encoding: .utf8)
-        return true
-    }
 
     private func resolveTools() throws -> EquicordSourceTools {
         EquicordSourceTools(
             git: try resolveExecutable(named: "git"),
             node: try resolveExecutable(named: "node"),
-            pnpm: try resolveExecutable(named: "pnpm")
+            pnpm: try resolveExecutable(named: "pnpm"),
+            corepack: try? resolveExecutable(named: "corepack")
         )
     }
 
     private func resolveExecutable(named name: String) throws -> URL {
         var directories = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        directories.append(contentsOf: ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"])
+        directories.append(contentsOf: EquicordSourceTools.fallbackSearchDirectories)
         for directory in directories {
             let candidate = URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent(name)
             if fileManager.isExecutableFile(atPath: candidate.path) { return candidate }

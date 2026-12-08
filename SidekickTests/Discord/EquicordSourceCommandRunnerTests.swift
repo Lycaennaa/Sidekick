@@ -4,7 +4,65 @@ import XCTest
 
 @MainActor
 final class EquicordSourceCommandRunnerTests: XCTestCase {
-    func testCancellationTerminatesDescendantsBeforeReturning() async throws {
+    func testPnpmShebangFindsNodeInResolvedToolSearchPath() async throws {
+        let root = try DiscordTestFixture.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let binDirectory = root.appendingPathComponent("bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: binDirectory, withIntermediateDirectories: true)
+        let nodeURL = binDirectory.appendingPathComponent("node")
+        try FileManager.default.createSymbolicLink(
+            at: nodeURL,
+            withDestinationURL: URL(fileURLWithPath: "/bin/sh")
+        )
+        let pnpmURL = binDirectory.appendingPathComponent("pnpm")
+        try "#!/usr/bin/env node\nexit 0\n".write(to: pnpmURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: pnpmURL.path)
+
+        let runner = EquicordSourceCommandRunner(
+            inheritedEnvironment: ["PATH": "/usr/bin:/bin"],
+            additionalSearchDirectories: [binDirectory.path]
+        )
+        let result = try await runner.run(
+            executable: pnpmURL,
+            arguments: [],
+            directory: root,
+            operationGeneration: 1
+        )
+
+        XCTAssertEqual(result.status, 0)
+        XCTAssertEqual(result.output, "")
+    }
+
+    func testCapturesCombinedOutputAndExitStatus() async throws {
+        let root = try DiscordTestFixture.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let result = try await EquicordSourceCommandRunner().run(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", "printf stdout-message; printf stderr-message >&2; exit 7"],
+            directory: root,
+            operationGeneration: 1
+        )
+        XCTAssertEqual(result.status, 7)
+        XCTAssertTrue(result.output.contains("stdout-message"))
+        XCTAssertTrue(result.output.contains("stderr-message"))
+    }
+
+    func testCommandOutputRetainsOnlyBoundedTail() async throws {
+        let root = try DiscordTestFixture.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = #"i=0; while [ "$i" -lt 10000 ]; do printf abcdefghij; i=$((i + 1)); done"#
+        let result = try await EquicordSourceCommandRunner().run(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", script],
+            directory: root,
+            operationGeneration: 1
+        )
+        XCTAssertEqual(result.status, 0)
+        XCTAssertEqual(result.output.utf8.count, 64 * 1024)
+        XCTAssertFalse(result.output.hasPrefix("abcdefghij"))
+    }
+
+    func testTaskCancellationTerminatesDescendantsBeforeReturning() async throws {
         let root = try DiscordTestFixture.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let startedPipe = root.appendingPathComponent("child-started")
@@ -53,15 +111,19 @@ final class EquicordSourceCommandRunnerTests: XCTestCase {
             return
         }
 
-        await runner.cancelCurrent(operationGeneration: 1)
+        operation.cancel()
+        do {
+            _ = try await operation.value
+            XCTFail("A cancelled command task must throw after its process group exits.")
+        } catch is CancellationError {
+        }
+
         let childResult = kill(childPID, 0)
         let childError = errno
         XCTAssertEqual(childResult, -1)
         XCTAssertEqual(childError, ESRCH)
         let releaseMessage = "continue\n"
         _ = releaseMessage.withCString { write(releaseDescriptor, $0, releaseMessage.utf8.count) }
-        _ = try await operation.value
-
         XCTAssertFalse(FileManager.default.fileExists(atPath: lateWrite.path))
     }
 
@@ -90,6 +152,6 @@ final class EquicordSourceCommandRunnerTests: XCTestCase {
             directory: root,
             operationGeneration: 2
         )
-        XCTAssertEqual(status, 0)
+        XCTAssertEqual(status.status, 0)
     }
 }

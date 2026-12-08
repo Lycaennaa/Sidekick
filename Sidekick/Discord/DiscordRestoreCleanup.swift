@@ -187,7 +187,7 @@ enum DiscordRestoreCleanup {
     }
 
     private nonisolated static func sidecarURLs(for target: DiscordInstallTarget) -> [URL] {
-        [target.payloadURL, target.backupURL, target.legacyBackupURL]
+        [target.payloadURL, target.installationMetadataURL, target.backupURL, target.legacyBackupURL]
     }
 
     private nonisolated static func backupURL(_ backup: Backup, for target: DiscordInstallTarget) -> URL {

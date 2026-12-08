@@ -121,7 +121,7 @@ final class ToolsContentViewController: NSViewController {
         autoQuitView?.refresh()
     }
 
-    func cancelDiscordOperationForTermination() -> Task<Void, Never>? {
+    func cancelDiscordOperationForTermination() -> Task<Error?, Never>? {
         discordInstallerView?.cancelForApplicationTermination()
     }
 

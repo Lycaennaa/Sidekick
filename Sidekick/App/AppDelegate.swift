@@ -117,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if waitForScreenshot, let captureTask {
                 await captureTask.value
             }
-            await discordTask?.value
+            _ = await discordTask?.value
             guard let self else {
                 sender.reply(toApplicationShouldTerminate: true)
                 return

@@ -103,7 +103,7 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
         applyAppearance()
     }
 
-    func cancelDiscordOperationForTermination() -> Task<Void, Never>? {
+    func cancelDiscordOperationForTermination() -> Task<Error?, Never>? {
         contentController.cancelDiscordOperationForTermination()
     }
 
