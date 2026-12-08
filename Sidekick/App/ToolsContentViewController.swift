@@ -25,6 +25,7 @@ final class ToolsContentViewController: NSViewController {
     private weak var outputVolumeView: OutputVolumeSettingsView?
     private weak var appearanceView: AppearanceSettingsView?
     private weak var permissionsView: PermissionsSettingsView?
+    private weak var selectionPreferencesView: TextSelectionPreferencesView?
     private weak var macCleanupView: MacArtifactCleanupSettingsView?
     private weak var tunablesView: TunablesSettingsView?
     private weak var autoQuitView: AutoQuitSettingsView?
@@ -83,10 +84,20 @@ final class ToolsContentViewController: NSViewController {
     }
 
     func refreshViews() {
+        let pagesWereEvicted = isWindowClosedForPageEviction
         isWindowClosedForPageEviction = false
         pageHost?.select(selectedPage)
         refreshSettings()
-        refreshSelectedPage()
+        if pagesWereEvicted {
+            switch selectedPage {
+            case .selection:
+                selectionPreferencesView?.refreshRunningApplications()
+            case .discord:
+                discordInstallerView?.refresh()
+            default:
+                break
+            }
+        }
     }
 
     func refreshSettings() {
@@ -100,6 +111,9 @@ final class ToolsContentViewController: NSViewController {
         linkRoutingView?.refresh()
         if selectedPage == .permissions {
             permissionsView?.refresh()
+        }
+        if selectedPage == .selection {
+            selectionPreferencesView?.refresh()
         }
         if selectedPage == .macCleanup {
             macCleanupView?.refresh()
@@ -148,6 +162,9 @@ final class ToolsContentViewController: NSViewController {
             discordInstallerView?.refresh()
         case .permissions:
             permissionsView?.refresh()
+        case .selection:
+            selectionPreferencesView?.refresh()
+            selectionPreferencesView?.refreshRunningApplications()
         case .macCleanup:
             macCleanupView?.refresh()
         case .tunables:
@@ -224,6 +241,10 @@ final class ToolsContentViewController: NSViewController {
             let appearanceView = AppearanceSettingsView(settings: settings)
             self.appearanceView = appearanceView
             content = appearanceView
+        case .selection:
+            let selectionPreferencesView = TextSelectionPreferencesView(settings: settings)
+            self.selectionPreferencesView = selectionPreferencesView
+            content = selectionPreferencesView
         case .permissions:
             let permissionsView = PermissionsSettingsView()
             self.permissionsView = permissionsView

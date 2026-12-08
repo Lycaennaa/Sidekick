@@ -2,10 +2,13 @@ import XCTest
 
 @MainActor
 final class ClipboardTokenizerBootstrapTests: XCTestCase {
-    func testTokenizerLoadsOnceForTokenPairAndReloadsAfterward() async throws {
+    func testPreloadLoadsEncoderAndReusesItForRequests() async throws {
         let loader = ControlledTokenizerLoader(encoder: try makeTestO200kBase())
         await loader.state.release()
         let tokenizer = ClipboardTokenizer(loader: loader)
+        try await tokenizer.preload()
+        let loadCountAfterPreload = await loader.state.loadCount
+        XCTAssertEqual(loadCountAfterPreload, 1)
 
         let pair = try await tokenizer.countTokens(in: "hello", and: "world")
         XCTAssertEqual(pair.first, 5)
@@ -16,7 +19,7 @@ final class ClipboardTokenizerBootstrapTests: XCTestCase {
         let nextCount = try await tokenizer.countTokens(in: "hello")
         XCTAssertEqual(nextCount, 5)
         let loadCountAfterNextRequest = await loader.state.loadCount
-        XCTAssertEqual(loadCountAfterNextRequest, 2)
+        XCTAssertEqual(loadCountAfterNextRequest, 1)
         await tokenizer.shutdown()
     }
 

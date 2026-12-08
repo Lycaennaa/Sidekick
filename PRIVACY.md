@@ -1,6 +1,6 @@
 # Privacy Notice
 
-Last updated: 2026-03-06
+Last updated: 2026-12-07
 
 Sidekick processes clipboard, screenshot, and microphone-activity data locally. It has no analytics or built-in GitHub release updater. Optional Twitch setup and notifications contact Twitch.
 
@@ -21,6 +21,10 @@ Clipboard data may include copied text, image data, file URLs and bounded file c
 When requested by the user, Sidekick captures a display or window and copies the selected image or pixel values to the macOS pasteboard. It does not save a separate screenshot file.
 
 Excluding an application suppresses clipboard-toast presentation; it does not necessarily disable manual utilities such as image conversion to WebP or AVIF or Markdown cleaning.
+
+## Text selection
+
+When Accessibility access is granted, Sidekick checks the frontmost app after a left mouse or trackpad button is released and reads its selected text through macOS Accessibility. Sidekick processes that text locally to show word, non-whitespace character, and O200k token counts. Capturing and counting leave the pasteboard unchanged and do not save selection text. Clicking Copy or Cut explicitly places the text on the pasteboard; Cut also attempts to delete it from the source app. Clicking Search sends the selected text to the configured search engine as a query, which opens in the default browser. The active selection snapshot is cleared when the popup is dismissed; a token count already underway may finish locally before releasing its temporary input. If macOS does not provide selection bounds, Sidekick shows the popup near the top center of the screen. Denying or revoking Accessibility access disables selection capture. Apps in the selection exclusion list are skipped before their selected text is read.
 
 ## Microphone data
 

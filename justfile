@@ -25,21 +25,23 @@ release_products := derived_data + "/Build/Products/Release"
 
 @build: generate-project
     if command -v distill >/dev/null 2>&1; then distill xcode build -- -project Sidekick.xcodeproj -scheme sidekick -configuration Debug -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=-; else xcodebuild -project Sidekick.xcodeproj -scheme sidekick -configuration Debug -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- build; fi
+    sh scripts/sign-local-app.sh "{{derived_data}}/Build/Products/Debug/Sidekick.app"
 
 @run: build
     open "$(python3 -c 'import sys; from pathlib import Path; apps = list(Path(sys.argv[1]).glob("*.app")); assert len(apps) == 1, "Expected one app"; print(apps[0])' "{{derived_data}}/Build/Products/Debug")"
 
 @build-release: generate-project
     if command -v distill >/dev/null 2>&1; then distill xcode build -- -project Sidekick.xcodeproj -scheme sidekick -configuration Release -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=-; else xcodebuild -project Sidekick.xcodeproj -scheme sidekick -configuration Release -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- build; fi
+    sh scripts/sign-local-app.sh "{{release_products}}/Sidekick.app"
 
-@build-release-open: generate-project
-    if command -v distill >/dev/null 2>&1; then distill xcode build --open -- -project Sidekick.xcodeproj -scheme sidekick -configuration Release -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=-; else xcodebuild -project Sidekick.xcodeproj -scheme sidekick -configuration Release -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- build && open "$(python3 -c 'import sys; from pathlib import Path; apps = list(Path(sys.argv[1]).glob("*.app")); assert len(apps) == 1, "Expected one app"; print(apps[0])' "{{release_products}}")"; fi
+@build-release-open: build-release
+    open "{{release_products}}/Sidekick.app"
 
-@build-release-move: generate-project
-    if command -v distill >/dev/null 2>&1; then distill xcode build --mv -- -project Sidekick.xcodeproj -scheme sidekick -configuration Release -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=-; else xcodebuild -project Sidekick.xcodeproj -scheme sidekick -configuration Release -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- build && app_path="$(python3 -c 'import sys; from pathlib import Path; apps = list(Path(sys.argv[1]).glob("*.app")); assert len(apps) == 1, "Expected one app"; print(apps[0])' "{{release_products}}")" && destination="/Applications/$(basename "$app_path")" && sh scripts/replace-release-app.sh "$app_path" "$destination"; fi
+@build-release-move: build-release
+    app_path="$(python3 -c 'import sys; from pathlib import Path; apps = list(Path(sys.argv[1]).glob("*.app")); assert len(apps) == 1, "Expected one app"; print(apps[0])' "{{release_products}}")" && destination="/Applications/$(basename "$app_path")" && sh scripts/replace-release-app.sh "$app_path" "$destination"
 
-@build-release-omv: generate-project
-    if command -v distill >/dev/null 2>&1; then distill xcode build --omv -- -project Sidekick.xcodeproj -scheme sidekick -configuration Release -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=-; else xcodebuild -project Sidekick.xcodeproj -scheme sidekick -configuration Release -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- build && app_path="$(python3 -c 'import sys; from pathlib import Path; apps = list(Path(sys.argv[1]).glob("*.app")); assert len(apps) == 1, "Expected one app"; print(apps[0])' "{{release_products}}")" && destination="/Applications/$(basename "$app_path")" && sh scripts/replace-release-app.sh "$app_path" "$destination" && open "$destination"; fi
+@build-release-omv: build-release
+    app_path="$(python3 -c 'import sys; from pathlib import Path; apps = list(Path(sys.argv[1]).glob("*.app")); assert len(apps) == 1, "Expected one app"; print(apps[0])' "{{release_products}}")" && destination="/Applications/$(basename "$app_path")" && sh scripts/replace-release-app.sh "$app_path" "$destination" && open "$destination"
 
 @test-release-app-replacement:
     sh scripts/test-release-app-replacement.sh

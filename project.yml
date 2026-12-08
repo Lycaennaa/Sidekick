@@ -196,6 +196,8 @@ targets:
       - path: Sidekick/App/AudioSettingsView.swift
       - path: Sidekick/App/ToolsContentViewController.swift
       - path: Sidekick/App/PermissionsSettingsView.swift
+      - path: Sidekick/App/AppSettings+TextSelection.swift
+      - path: Sidekick/Selection
       - path: Sidekick/App/ToolsSettingsPageHost.swift
       - path: Sidekick/App/ClipboardSettingsView.swift
       - path: Sidekick/App/ScreenshotSettingsView.swift

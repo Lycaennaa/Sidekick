@@ -18,6 +18,11 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         XCTAssertEqual(ToolsSettingsPage.twitch.title, "Twitch")
         XCTAssertEqual(ToolsSettingsPage.tunables.title, "Tunables")
         XCTAssertEqual(ToolsSettingsPage.permissions.title, "Permissions")
+        XCTAssertEqual(ToolsSettingsPage.selection.title, "Selection")
+        XCTAssertEqual(
+            ToolsSettingsPage.allCases.map(\.rawValue),
+            Array(0..<ToolsSettingsPage.allCases.count)
+        )
 
         for page in ToolsSettingsPage.allCases {
             tableView.selectRowIndexes(IndexSet(integer: page.rawValue), byExtendingSelection: false)
@@ -41,6 +46,74 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         pageHost.select(.clipboard)
         XCTAssertEqual(createdPages, ToolsSettingsPage.allCases + [.clipboard])
     }
+    func testSelectingSelectionPageShowsSelectionControls() throws {
+        let suiteName = "SelectionSettingsPageTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = AppSettings(defaults: defaults)
+        let store = MacArtifactCleanupStore(
+            defaults: defaults,
+            volumeIdentityAt: { _ in nil },
+            folderEnrollmentSupported: { _, _ in false }
+        )
+        let controller = ToolsContentViewController(
+            settings: settings,
+            twitchNotificationController: makeController(
+                settings: settings,
+                authenticate: { _ in throw CancellationError() },
+                followedStreams: { _ in [] },
+                sleeper: TwitchSleepClient(sleep: { _ in })
+            ),
+            autoQuitController: AutoQuitController(
+                preferences: AutoQuitPreferences(defaults: defaults)
+            ),
+            onScreenshotShortcutChange: { _ in true },
+            onScreenshotShortcutRecordingChanged: { _ in },
+            clearURLsClipboardAvailable: false,
+            microphoneToastOptionsMenu: NSMenu(),
+            outputVolumeMenu: NSMenu(),
+            macArtifactCleanupStore: store,
+            macArtifactCleanupCoordinator: MacArtifactCleanupCoordinator(store: store),
+            onCaptureScreenshot: {}
+        )
+
+        controller.loadViewIfNeeded()
+        controller.select(.selection)
+        controller.view.layoutSubtreeIfNeeded()
+
+        let selectionPage = try XCTUnwrap(
+            controller.view.subviews.first(where: { $0.identifier?.rawValue == "Selection" })
+        )
+        XCTAssertNotNil(findTextField("Selection Counts", in: selectionPage))
+        let rootStack = try XCTUnwrap(findView(NSStackView.self, in: selectionPage))
+        let nestedStacks = rootStack.arrangedSubviews.compactMap { $0 as? NSStackView }
+        let actionStack = try XCTUnwrap(
+            nestedStacks.first { $0.identifier?.rawValue == "TextSelection.ActionPreferences" }
+        )
+        let applicationStack = try XCTUnwrap(
+            nestedStacks.first { $0.identifier?.rawValue == "TextSelection.RunningApplications" }
+        )
+        let originalActionRows = actionStack.arrangedSubviews.map { ObjectIdentifier($0) }
+        let originalApplications = applicationStack.arrangedSubviews.map { ObjectIdentifier($0) }
+
+        controller.refreshViews()
+
+        XCTAssertEqual(actionStack.arrangedSubviews.map { ObjectIdentifier($0) }, originalActionRows)
+        XCTAssertEqual(applicationStack.arrangedSubviews.map { ObjectIdentifier($0) }, originalApplications)
+
+        controller.releasePagesForWindowClose()
+        controller.refreshViews()
+        let reopenedSelectionPage = try XCTUnwrap(
+            controller.view.subviews.first { $0.identifier?.rawValue == "Selection" }
+        )
+        let reopenedRootStack = try XCTUnwrap(findView(NSStackView.self, in: reopenedSelectionPage))
+        let reopenedNestedStacks = reopenedRootStack.arrangedSubviews.compactMap { $0 as? NSStackView }
+        let reopenedApplicationStack = try XCTUnwrap(
+            reopenedNestedStacks.first { $0.identifier?.rawValue == "TextSelection.RunningApplications" }
+        )
+        XCTAssertFalse(reopenedApplicationStack.arrangedSubviews.isEmpty)
+    }
+
     func testClosingToolsWindowReleasesScreenshotSaveSettingsView() throws {
         let suiteName = "ToolsWindowCloseTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

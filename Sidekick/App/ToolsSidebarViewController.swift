@@ -13,6 +13,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
     case macCleanup
     case tunables
     case links
+    case selection = 12
 
     var title: String {
         switch self {
@@ -28,6 +29,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
         case .tunables: "Tunables"
         case .autoQuit: "Auto Quit"
         case .links: "Links"
+        case .selection: "Selection"
         }
     }
 
@@ -45,6 +47,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
         case .tunables: "slider.horizontal.3"
         case .autoQuit: "clock.arrow.circlepath"
         case .links: "link"
+        case .selection: "text.cursor"
         }
     }
 }

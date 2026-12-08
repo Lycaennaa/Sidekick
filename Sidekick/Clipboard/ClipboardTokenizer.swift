@@ -5,6 +5,10 @@ nonisolated protocol ClipboardTokenizerLoading: AnyObject, Sendable {
     func load() async throws -> O200kBase
 }
 
+protocol ClipboardTokenCounting: Sendable {
+    func countTokens(in text: String) async throws -> Int
+}
+
 nonisolated final class ClipboardTokenizerLoader: ClipboardTokenizerLoading, Sendable {
     func load() async throws -> O200kBase {
         try Task.checkCancellation()
@@ -20,7 +24,7 @@ nonisolated final class ClipboardTokenizerLoader: ClipboardTokenizerLoading, Sen
     }
 }
 
-actor ClipboardTokenizer {
+actor ClipboardTokenizer: ClipboardTokenCounting {
 
     private let loader: any ClipboardTokenizerLoading
     private var encoder: O200kBase?
@@ -30,6 +34,9 @@ actor ClipboardTokenizer {
 
     init(loader: any ClipboardTokenizerLoading = ClipboardTokenizerLoader()) {
         self.loader = loader
+    }
+    func preload() async throws {
+        _ = try await loadEncoder()
     }
 
 
@@ -41,7 +48,6 @@ actor ClipboardTokenizer {
         in text: String,
         isCurrent: @Sendable () -> Bool
     ) async throws -> Int {
-        defer { encoder = nil }
         try checkCancellation(isCurrent)
         let encoder = try await loadEncoder()
         try checkCancellation(isCurrent)
@@ -55,7 +61,6 @@ actor ClipboardTokenizer {
         and secondText: String,
         isCurrent: @Sendable () -> Bool = { true }
     ) async throws -> (first: Int, second: Int) {
-        defer { encoder = nil }
         try checkCancellation(isCurrent)
         let encoder = try await loadEncoder()
         try checkCancellation(isCurrent)

@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var activeMarkdownCleaning: (generation: UInt64, trigger: MarkdownCleaningTrigger)?
     var clipboardMarkdownHotKey: GlobalHotKey?
     var clipboardTokenizer: ClipboardTokenizer?
+    var textSelectionController: TextSelectionController?
     var toastPresentationCoordinator: ToastPresentationCoordinator?
 
     var microphoneToastController: MicrophoneToastController?
@@ -54,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeSystemAppearanceChanges()
         installApplicationMenu()
         installClipboardFoundation()
+        installTextSelectionController()
         installClipboardToastController()
         installClipboardUtilities()
         installScreenshotCapture()
@@ -89,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         twitchNotificationController?.retryAuthorizationIfNeeded()
+        textSelectionController?.refreshAccessibilityAuthorization()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -139,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
         stopGlobalHotKeys()
+        textSelectionController?.stop()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)
         temporaryVolumeFeature?.stop()
@@ -182,6 +186,12 @@ extension AppDelegate {
 
         let clipboardTokenizer = ClipboardTokenizer()
         self.clipboardTokenizer = clipboardTokenizer
+        if settings.selectionTokenCountsEnabled || settings.clipboardTokenCountsEnabled {
+            Task(priority: .utility) {
+                // If warm-up fails, token requests can still retry lazily.
+                try? await clipboardTokenizer.preload()
+            }
+        }
 
         clipboardImagePreviewOpener = ClipboardImagePreviewOpener(
             settings: settings,
@@ -442,6 +452,7 @@ extension AppDelegate {
         settings.onChange = { [weak self] in
             guard let self else { return }
             self.clipboardToastController?.applySettings()
+            self.textSelectionController?.applySettings()
             self.clipboardAutoImageConversionController?.applySettings()
             self.syncImageConversionHotKey()
             self.syncMarkdownHotKey()
@@ -500,5 +511,15 @@ extension AppDelegate {
             settings: settings
         )
         microphoneToastController?.start()
+    }
+}
+extension AppDelegate {
+    private func installTextSelectionController() {
+        guard let clipboardTokenizer else {
+            preconditionFailure("Clipboard tokenizer must be installed before text selection")
+        }
+        let controller = TextSelectionController(settings: settings, tokenizer: clipboardTokenizer)
+        textSelectionController = controller
+        controller.start()
     }
 }

@@ -21,8 +21,9 @@ final class PermissionsSettingsView: NSView {
     private let screenRecordingSettingsButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
     private let accessibilityStatusLabel = NSTextField(labelWithString: "Checking…")
     private let accessibilityDetailLabel = NSTextField(
-        wrappingLabelWithString: "Accessibility access is required for Finder file cut shortcuts."
+        wrappingLabelWithString: "Accessibility access is required for selected text and Finder file cut shortcuts."
     )
+    private let accessibilityRequestButton = NSButton(title: "Request Access…", target: nil, action: nil)
     private let accessibilitySettingsButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
     private let finderAutomationStatusLabel = NSTextField(labelWithString: "Checking…")
     private let finderAutomationDetailLabel = NSTextField(
@@ -114,7 +115,7 @@ final class PermissionsSettingsView: NSView {
 
     @objc private func openAccessibilitySettings() {
         openSystemSettings(
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
         )
     }
 
@@ -216,6 +217,10 @@ final class PermissionsSettingsView: NSView {
         screenRecordingSettingsButton.bezelStyle = .rounded
         screenRecordingSettingsButton.identifier = NSUserInterfaceItemIdentifier("Permissions.ScreenRecording.Settings")
 
+        accessibilityRequestButton.target = self
+        accessibilityRequestButton.action = #selector(requestAccessibilityPermission)
+        accessibilityRequestButton.bezelStyle = .rounded
+        accessibilityRequestButton.identifier = NSUserInterfaceItemIdentifier("Permissions.Accessibility.Request")
         accessibilitySettingsButton.target = self
         accessibilitySettingsButton.action = #selector(openAccessibilitySettings)
         accessibilitySettingsButton.bezelStyle = .rounded
@@ -243,7 +248,7 @@ final class PermissionsSettingsView: NSView {
         let heading = NSTextField(labelWithString: "Permissions")
         heading.font = .systemFont(ofSize: 26, weight: .semibold)
         let introduction = NSTextField(
-            wrappingLabelWithString: "Sidekick uses these macOS permissions for screenshots, Finder file cut shortcuts, and Twitch alerts."
+            wrappingLabelWithString: "Sidekick uses these macOS permissions for screenshots, selected text, Finder file cut shortcuts, and Twitch alerts."
         )
         let microphoneNote = NSTextField(
             wrappingLabelWithString: """
@@ -278,7 +283,7 @@ final class PermissionsSettingsView: NSView {
                 title: "Accessibility",
                 detail: accessibilityDetailLabel,
                 status: accessibilityStatusLabel,
-                buttons: [accessibilitySettingsButton]
+                buttons: [accessibilityRequestButton, accessibilitySettingsButton]
             ),
             makePermissionSection(
                 title: "Finder Automation",
@@ -343,12 +348,13 @@ final class PermissionsSettingsView: NSView {
     }
 
     private func updateAccessibilityStatus() {
-        let isAllowed = AXIsProcessTrusted()
-        accessibilityStatusLabel.stringValue = isAllowed ? "Allowed" : "Not Allowed"
+        let isAllowed = CrossAppTextSelectionReader().isAccessibilityTrusted
         let itemLimit = FinderCutPasteSelectionReader.maximumSelectedItemCount
+        accessibilityStatusLabel.stringValue = isAllowed ? "Allowed" : "Not Allowed"
+        accessibilityRequestButton.isEnabled = !isAllowed
         accessibilityDetailLabel.stringValue = isAllowed
-            ? "Access is enabled for Finder file cut shortcuts, for selections of up to \(itemLimit) items."
-            : "Required for Finder file cut shortcuts, for selections of up to \(itemLimit) items. Enable Sidekick in System Settings → Privacy & Security → Accessibility."
+            ? "Access is enabled for selected text and Finder file cut shortcuts, for selections of up to \(itemLimit) items."
+            : "Required to read selected text in other apps and use Finder file cut shortcuts, for selections of up to \(itemLimit) items. Enable Sidekick in System Settings → Privacy & Security → Accessibility."
     }
 
     private func refreshFinderAutomationStatus() {
@@ -426,5 +432,11 @@ final class PermissionsSettingsView: NSView {
         @unknown default:
             "Unknown"
         }
+    }
+}
+extension PermissionsSettingsView {
+    @objc private func requestAccessibilityPermission() {
+        _ = CrossAppTextSelectionReader.requestAccessibilityPermissionPrompt()
+        updateAccessibilityStatus()
     }
 }
