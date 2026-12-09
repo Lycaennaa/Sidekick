@@ -181,8 +181,13 @@ final class BrowserDefaultHandlerCoordinator {
                 )
                 return
             }
+            let resolvedHandlerURL = self.workspace.defaultApplicationURL(forScheme: scheme)
+            if let resolvedHandlerURL,
+               Self.sameApplicationURL(resolvedHandlerURL, self.workspace.sidekickApplicationURL) {
+                self.schemesChangedByEnableOperation.insert(scheme)
+            }
             if error == nil,
-               let resolvedHandlerURL = self.workspace.defaultApplicationURL(forScheme: scheme),
+               let resolvedHandlerURL,
                self.isOtherSidekickCopy(at: resolvedHandlerURL) {
                 self.beginRestoreAfterEnableFailure(
                     operationID: id,
