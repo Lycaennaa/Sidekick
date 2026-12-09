@@ -8,6 +8,7 @@ final class PermissionsSettingsViewTests: XCTestCase {
     func testPermissionPageExposesLiveScreenStatusAndRequestActions() throws {
         _ = NSApplication.shared
         let screenRecordingAllowed = CGPreflightScreenCaptureAccess()
+        let inputMonitoringAllowed = CGPreflightListenEventAccess()
         let view = PermissionsSettingsView()
 
         let screenRecordingStatusLabel = try XCTUnwrap(
@@ -16,8 +17,23 @@ final class PermissionsSettingsViewTests: XCTestCase {
         let notificationStatusLabel = try XCTUnwrap(
             findView(NSTextField.self, identifier: "Permissions.Notifications.Status", in: view)
         )
+
+        let inputMonitoringStatusLabel = try XCTUnwrap(
+            findView(NSTextField.self, identifier: "Permissions.InputMonitoring.Status", in: view)
+        )
+        let notificationDetailLabel = try XCTUnwrap(
+            findView(NSTextField.self, identifier: "Permissions.Notifications.Detail", in: view)
+        )
+        let inputMonitoringDetailLabel = try XCTUnwrap(
+            findView(NSTextField.self, identifier: "Permissions.InputMonitoring.Detail", in: view)
+        )
         XCTAssertEqual(screenRecordingStatusLabel.stringValue, screenRecordingAllowed ? "Allowed" : "Not Allowed")
         XCTAssertEqual(notificationStatusLabel.stringValue, "Checking…")
+        XCTAssertEqual(inputMonitoringStatusLabel.stringValue, inputMonitoringAllowed ? "Allowed" : "Not Allowed")
+        XCTAssertTrue(notificationDetailLabel.stringValue.contains("Twitch alerts"))
+        XCTAssertTrue(notificationDetailLabel.stringValue.contains("Auto Quit"))
+        XCTAssertTrue(notificationDetailLabel.stringValue.contains("cleanup notifications"))
+        XCTAssertTrue(inputMonitoringDetailLabel.stringValue.contains("Auto Quit"))
 
         let requestScreenRecordingButton = try XCTUnwrap(
             findView(NSButton.self, identifier: "Permissions.ScreenRecording.Request", in: view)
@@ -25,11 +41,19 @@ final class PermissionsSettingsViewTests: XCTestCase {
         let requestNotificationButton = try XCTUnwrap(
             findView(NSButton.self, identifier: "Permissions.Notifications.Request", in: view)
         )
+
+        let inputMonitoringRequestButton = try XCTUnwrap(
+            findView(NSButton.self, identifier: "Permissions.InputMonitoring.Request", in: view)
+        )
         let screenRecordingSettingsButton = try XCTUnwrap(
             findView(NSButton.self, identifier: "Permissions.ScreenRecording.Settings", in: view)
         )
         let notificationSettingsButton = try XCTUnwrap(
             findView(NSButton.self, identifier: "Permissions.Notifications.Settings", in: view)
+        )
+
+        let inputMonitoringSettingsButton = try XCTUnwrap(
+            findView(NSButton.self, identifier: "Permissions.InputMonitoring.Settings", in: view)
         )
         let automationStatusLabel = try XCTUnwrap(
             findView(NSTextField.self, identifier: "Permissions.Automation.Status", in: view)
@@ -45,8 +69,10 @@ final class PermissionsSettingsViewTests: XCTestCase {
         )
         XCTAssertEqual(requestScreenRecordingButton.isEnabled, !screenRecordingAllowed)
         XCTAssertFalse(requestNotificationButton.isEnabled)
+        XCTAssertEqual(inputMonitoringRequestButton.isEnabled, !inputMonitoringAllowed)
         XCTAssertTrue(screenRecordingSettingsButton.isEnabled)
         XCTAssertTrue(notificationSettingsButton.isEnabled)
+        XCTAssertTrue(inputMonitoringSettingsButton.isEnabled)
         XCTAssertFalse(automationStatusLabel.stringValue.isEmpty)
         XCTAssertTrue(
             accessibilityDetailLabel.stringValue.contains(
@@ -57,12 +83,16 @@ final class PermissionsSettingsViewTests: XCTestCase {
         XCTAssertTrue(automationSettingsButton.target === view)
         XCTAssertTrue(requestScreenRecordingButton.target === view)
         XCTAssertTrue(requestNotificationButton.target === view)
+        XCTAssertTrue(inputMonitoringRequestButton.target === view)
+        XCTAssertTrue(inputMonitoringSettingsButton.target === view)
         XCTAssertTrue(requestScreenRecordingButton.superview === screenRecordingStatusLabel.superview)
         XCTAssertTrue(screenRecordingSettingsButton.superview === screenRecordingStatusLabel.superview)
         XCTAssertTrue(requestNotificationButton.superview === notificationStatusLabel.superview)
         XCTAssertTrue(notificationSettingsButton.superview === notificationStatusLabel.superview)
         XCTAssertTrue(automationRequestButton.superview === automationStatusLabel.superview)
         XCTAssertTrue(automationSettingsButton.superview === automationStatusLabel.superview)
+        XCTAssertTrue(inputMonitoringRequestButton.superview === inputMonitoringStatusLabel.superview)
+        XCTAssertTrue(inputMonitoringSettingsButton.superview === inputMonitoringStatusLabel.superview)
     }
 
     func testOlderNotificationRefreshCannotOverwriteNewerStatus() async throws {

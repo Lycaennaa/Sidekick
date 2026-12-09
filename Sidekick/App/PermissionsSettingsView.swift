@@ -25,6 +25,15 @@ final class PermissionsSettingsView: NSView {
     )
     private let accessibilityRequestButton = NSButton(title: "Request Access…", target: nil, action: nil)
     private let accessibilitySettingsButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
+    private let inputMonitoringStatusLabel = NSTextField(labelWithString: "Checking…")
+    private let inputMonitoringDetailLabel = NSTextField(
+        wrappingLabelWithString: "Required for Auto Quit to detect inactivity."
+    )
+    private let inputMonitoringRequestButton = NSButton(title: "Request Access…", target: nil, action: nil)
+    private let inputMonitoringSettingsButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
+    private let notificationDetailLabel = NSTextField(
+        wrappingLabelWithString: "Used for Twitch alerts, Auto Quit notices, and cleanup notifications. Manage this in System Settings."
+    )
     private let finderAutomationStatusLabel = NSTextField(labelWithString: "Checking…")
     private let finderAutomationDetailLabel = NSTextField(
         wrappingLabelWithString: "Required to verify Finder’s selected items before moving them."
@@ -53,6 +62,7 @@ final class PermissionsSettingsView: NSView {
         updateNotificationStatus()
         updateScreenRecordingStatus()
         updateAccessibilityStatus()
+        updateInputMonitoringStatus()
         refreshFinderAutomationStatus()
         NotificationCenter.default.addObserver(
             self,
@@ -77,6 +87,7 @@ final class PermissionsSettingsView: NSView {
     func refresh() {
         updateScreenRecordingStatus()
         updateAccessibilityStatus()
+        updateInputMonitoringStatus()
         refreshFinderAutomationStatus()
         guard !notificationRequestInProgress else { return }
         notificationGeneration &+= 1
@@ -116,6 +127,17 @@ final class PermissionsSettingsView: NSView {
     @objc private func openAccessibilitySettings() {
         openSystemSettings(
             "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
+        )
+    }
+
+    @objc private func requestInputMonitoringAccess() {
+        _ = CGRequestListenEventAccess()
+        updateInputMonitoringStatus()
+    }
+
+    @objc private func openInputMonitoringSettings() {
+        openSystemSettings(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
         )
     }
 
@@ -202,6 +224,9 @@ final class PermissionsSettingsView: NSView {
         notificationStatusLabel.identifier = NSUserInterfaceItemIdentifier("Permissions.Notifications.Status")
         accessibilityStatusLabel.identifier = NSUserInterfaceItemIdentifier("Permissions.Accessibility.Status")
         accessibilityDetailLabel.identifier = NSUserInterfaceItemIdentifier("Permissions.Accessibility.Detail")
+        inputMonitoringStatusLabel.identifier = NSUserInterfaceItemIdentifier("Permissions.InputMonitoring.Status")
+        inputMonitoringDetailLabel.identifier = NSUserInterfaceItemIdentifier("Permissions.InputMonitoring.Detail")
+        notificationDetailLabel.identifier = NSUserInterfaceItemIdentifier("Permissions.Notifications.Detail")
         finderAutomationStatusLabel.identifier = NSUserInterfaceItemIdentifier("Permissions.Automation.Status")
         notificationErrorLabel.textColor = .systemRed
         notificationErrorLabel.isHidden = true
@@ -225,6 +250,14 @@ final class PermissionsSettingsView: NSView {
         accessibilitySettingsButton.action = #selector(openAccessibilitySettings)
         accessibilitySettingsButton.bezelStyle = .rounded
         accessibilitySettingsButton.identifier = NSUserInterfaceItemIdentifier("Permissions.Accessibility.Settings")
+        inputMonitoringRequestButton.target = self
+        inputMonitoringRequestButton.action = #selector(requestInputMonitoringAccess)
+        inputMonitoringRequestButton.bezelStyle = .rounded
+        inputMonitoringRequestButton.identifier = NSUserInterfaceItemIdentifier("Permissions.InputMonitoring.Request")
+        inputMonitoringSettingsButton.target = self
+        inputMonitoringSettingsButton.action = #selector(openInputMonitoringSettings)
+        inputMonitoringSettingsButton.bezelStyle = .rounded
+        inputMonitoringSettingsButton.identifier = NSUserInterfaceItemIdentifier("Permissions.InputMonitoring.Settings")
         finderAutomationRequestButton.target = self
         finderAutomationRequestButton.action = #selector(requestFinderAutomationAccess)
         finderAutomationRequestButton.bezelStyle = .rounded
@@ -248,7 +281,8 @@ final class PermissionsSettingsView: NSView {
         let heading = NSTextField(labelWithString: "Permissions")
         heading.font = .systemFont(ofSize: 26, weight: .semibold)
         let introduction = NSTextField(
-            wrappingLabelWithString: "Sidekick uses these macOS permissions for screenshots, selected text, Finder file cut shortcuts, and Twitch alerts."
+            wrappingLabelWithString: "Sidekick uses these macOS permissions for screenshots, selected text, Auto Quit idle monitoring, " +
+                "Finder file cut shortcuts, and notifications."
         )
         let microphoneNote = NSTextField(
             wrappingLabelWithString: """
@@ -272,9 +306,7 @@ final class PermissionsSettingsView: NSView {
             separator,
             makePermissionSection(
                 title: "Notifications",
-                detail: NSTextField(
-                    wrappingLabelWithString: "Used for Twitch alerts. Manage this in System Settings."
-                ),
+                detail: notificationDetailLabel,
                 status: notificationStatusLabel,
                 buttons: [notificationRequestButton, notificationSettingsButton],
                 extraContent: notificationErrorLabel
@@ -284,6 +316,13 @@ final class PermissionsSettingsView: NSView {
                 detail: accessibilityDetailLabel,
                 status: accessibilityStatusLabel,
                 buttons: [accessibilityRequestButton, accessibilitySettingsButton]
+            ),
+
+            makePermissionSection(
+                title: "Input Monitoring",
+                detail: inputMonitoringDetailLabel,
+                status: inputMonitoringStatusLabel,
+                buttons: [inputMonitoringRequestButton, inputMonitoringSettingsButton]
             ),
             makePermissionSection(
                 title: "Finder Automation",
@@ -345,6 +384,15 @@ final class PermissionsSettingsView: NSView {
         if isAllowed {
             screenRecordingDetailLabel.stringValue = "Access is enabled for screenshot capture."
         }
+    }
+
+    private func updateInputMonitoringStatus() {
+        let isAllowed = CGPreflightListenEventAccess()
+        inputMonitoringStatusLabel.stringValue = isAllowed ? "Allowed" : "Not Allowed"
+        inputMonitoringRequestButton.isEnabled = !isAllowed
+        inputMonitoringDetailLabel.stringValue = isAllowed
+            ? "Access is enabled for Auto Quit idle monitoring."
+            : "Required for Auto Quit to detect inactivity. Enable Sidekick in System Settings → Privacy & Security → Input Monitoring."
     }
 
     private func updateAccessibilityStatus() {
