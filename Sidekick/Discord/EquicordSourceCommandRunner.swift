@@ -200,7 +200,9 @@ actor EquicordSourceCommandRunner {
         let writeCloseResult = posix_spawn_file_actions_addclose(&actions, outputWrite)
         let results = [directoryResult, stdoutResult, stderrResult, readCloseResult, writeCloseResult]
         guard results.allSatisfy({ $0 == 0 }) else {
-            let code = results.compactMap { $0 }.first(where: { $0 != 0 })
+            let code: Int32 = results.compactMap(\.self)
+                .compactMap(\.self)
+                .first(where: { $0 != 0 })
                 ?? POSIXErrorCode.EIO.rawValue
             posix_spawn_file_actions_destroy(&actions)
             throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
