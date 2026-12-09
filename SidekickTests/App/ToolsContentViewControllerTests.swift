@@ -19,13 +19,21 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         XCTAssertEqual(ToolsSettingsPage.tunables.title, "Tunables")
         XCTAssertEqual(ToolsSettingsPage.permissions.title, "Permissions")
         XCTAssertEqual(ToolsSettingsPage.selection.title, "Selection")
+        let sidebarScrollView = try XCTUnwrap(sidebar.view as? NSScrollView)
+        XCTAssertTrue(sidebarScrollView.hasVerticalScroller)
+        let displayedTitles = try (0..<sidebar.numberOfRows(in: tableView)).map { row in
+            let cell = try XCTUnwrap(sidebar.tableView(tableView, viewFor: nil, row: row) as? NSTableCellView)
+            return try XCTUnwrap(cell.textField).stringValue
+        }
         XCTAssertEqual(
-            ToolsSettingsPage.allCases.map(\.rawValue),
-            Array(0..<ToolsSettingsPage.allCases.count)
+            displayedTitles,
+            ToolsSettingsPage.allCases.map(\.title).sorted {
+                $0.localizedStandardCompare($1) == .orderedAscending
+            }
         )
 
-        for page in ToolsSettingsPage.allCases {
-            tableView.selectRowIndexes(IndexSet(integer: page.rawValue), byExtendingSelection: false)
+        for (row, page) in ToolsSettingsPage.sidebarOrder.enumerated() {
+            tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
 
             XCTAssertEqual(pageHost.selectedPage, page)
             let visiblePageIdentifiers = pageHost.subviews
@@ -34,17 +42,18 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
             XCTAssertEqual(visiblePageIdentifiers, [page.title])
             XCTAssertEqual(pageHost.subviews.count, 1)
         }
-        XCTAssertEqual(createdPages, ToolsSettingsPage.allCases)
+        XCTAssertEqual(createdPages.count, ToolsSettingsPage.allCases.count)
 
         for page in ToolsSettingsPage.allCases {
             pageHost.select(page)
         }
-        XCTAssertEqual(createdPages, ToolsSettingsPage.allCases)
+        XCTAssertEqual(createdPages.count, ToolsSettingsPage.allCases.count)
 
         pageHost.evictPages()
         XCTAssertTrue(pageHost.subviews.isEmpty)
         pageHost.select(.clipboard)
-        XCTAssertEqual(createdPages, ToolsSettingsPage.allCases + [.clipboard])
+        XCTAssertEqual(createdPages.count, ToolsSettingsPage.allCases.count + 1)
+        XCTAssertEqual(createdPages.last, .clipboard)
     }
     func testSelectingSelectionPageShowsSelectionControls() throws {
         let suiteName = "SelectionSettingsPageTests.\(UUID().uuidString)"

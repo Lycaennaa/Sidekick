@@ -13,7 +13,11 @@ enum ToolsSettingsPage: Int, CaseIterable {
     case macCleanup
     case tunables
     case links
-    case selection = 12
+    case selection
+
+    static let sidebarOrder = allCases.sorted {
+        $0.title.localizedStandardCompare($1.title) == .orderedAscending
+    }
 
     var title: String {
         switch self {
@@ -64,7 +68,7 @@ final class ToolsSidebarViewController: NSViewController, NSTableViewDataSource,
     override func loadView() {
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false
-        scrollView.hasVerticalScroller = false
+        scrollView.hasVerticalScroller = true
 
         tableView.style = .sourceList
         tableView.headerView = nil
@@ -80,13 +84,15 @@ final class ToolsSidebarViewController: NSViewController, NSTableViewDataSource,
             x: 0,
             y: 0,
             width: 220,
-            height: CGFloat(ToolsSettingsPage.allCases.count) * 40
+            height: CGFloat(ToolsSettingsPage.sidebarOrder.count) * 40
         )
         tableView.autoresizingMask = [.width]
         tableView.addTableColumn(NSTableColumn(identifier: Self.columnIdentifier))
         scrollView.documentView = tableView
         view = scrollView
-        tableView.selectRowIndexes(IndexSet(integer: ToolsSettingsPage.clipboard.rawValue), byExtendingSelection: false)
+        if let initialRow = ToolsSettingsPage.sidebarOrder.firstIndex(of: .clipboard) {
+            tableView.selectRowIndexes(IndexSet(integer: initialRow), byExtendingSelection: false)
+        }
     }
 
     override func viewDidLoad() {
@@ -109,11 +115,12 @@ final class ToolsSidebarViewController: NSViewController, NSTableViewDataSource,
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
-        ToolsSettingsPage.allCases.count
+        ToolsSettingsPage.sidebarOrder.count
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard let page = ToolsSettingsPage(rawValue: row) else { return nil }
+        guard ToolsSettingsPage.sidebarOrder.indices.contains(row) else { return nil }
+        let page = ToolsSettingsPage.sidebarOrder[row]
         let cell = tableView.makeView(withIdentifier: Self.cellIdentifier, owner: self) as? NSTableCellView
             ?? makeCell()
         cell.textField?.stringValue = page.title
@@ -125,7 +132,8 @@ final class ToolsSidebarViewController: NSViewController, NSTableViewDataSource,
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard let page = ToolsSettingsPage(rawValue: tableView.selectedRow) else { return }
+        guard ToolsSettingsPage.sidebarOrder.indices.contains(tableView.selectedRow) else { return }
+        let page = ToolsSettingsPage.sidebarOrder[tableView.selectedRow]
         onSelection?(page)
     }
 
