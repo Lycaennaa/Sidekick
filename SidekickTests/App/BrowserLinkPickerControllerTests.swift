@@ -53,17 +53,37 @@ final class BrowserLinkPickerControllerTests: XCTestCase {
             privateArguments: ["--incognito"]
         )
         let link = try XCTUnwrap(URL(string: "https://example.com/timeout"))
+        let timeout = ControlledPickerTimeout()
         var completionWasCalled = false
         var selection: [BrowserDestination]?
-        let picker = BrowserLinkPickerController(links: [link], applications: [brave]) {
+        var completionContinuation: CheckedContinuation<Void, Never>?
+        let picker = BrowserLinkPickerController(
+            links: [link],
+            applications: [brave],
+            waitForDismissalTimeout: { nanoseconds in
+                try await timeout.wait(nanoseconds: nanoseconds)
+            }
+        ) {
             completionWasCalled = true
             selection = $0
+            completionContinuation?.resume()
+            completionContinuation = nil
         }
 
         picker.showWindow(nil)
         let window = try XCTUnwrap(picker.window)
         XCTAssertTrue(window.isVisible)
-        try await Task.sleep(nanoseconds: 5_200_000_000)
+        let scheduledTimeout = await timeout.waitUntilScheduled()
+        XCTAssertEqual(scheduledTimeout, 5_000_000_000)
+
+        timeout.fire()
+        await withCheckedContinuation { continuation in
+            if completionWasCalled {
+                continuation.resume()
+            } else {
+                completionContinuation = continuation
+            }
+        }
 
         XCTAssertFalse(window.isVisible)
         XCTAssertTrue(completionWasCalled)
@@ -129,5 +149,36 @@ final class BrowserLinkPickerControllerTests: XCTestCase {
             result.append(contentsOf: textFields(in: subview))
         }
         return result
+    }
+}
+
+@MainActor
+private final class ControlledPickerTimeout {
+    private var requestedNanoseconds: UInt64?
+    private var requestContinuation: CheckedContinuation<UInt64, Never>?
+    private var timeoutContinuation: CheckedContinuation<Void, Never>?
+
+    func wait(nanoseconds: UInt64) async throws {
+        requestedNanoseconds = nanoseconds
+        requestContinuation?.resume(returning: nanoseconds)
+        requestContinuation = nil
+        await withCheckedContinuation { continuation in
+            timeoutContinuation = continuation
+        }
+    }
+
+    func waitUntilScheduled() async -> UInt64 {
+        if let requestedNanoseconds {
+            return requestedNanoseconds
+        }
+        return await withCheckedContinuation { continuation in
+            requestContinuation = continuation
+        }
+    }
+
+    func fire() {
+        guard let timeoutContinuation else { return }
+        self.timeoutContinuation = nil
+        timeoutContinuation.resume()
     }
 }

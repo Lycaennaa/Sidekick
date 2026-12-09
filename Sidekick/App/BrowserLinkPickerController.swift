@@ -72,6 +72,7 @@ final class BrowserLinkPickerController: NSWindowController, NSWindowDelegate {
     private var activeLinkIndex = 0
     private var onCompletion: (([BrowserDestination]?) -> Void)?
     private var didComplete = false
+    private let waitForDismissalTimeout: @MainActor (UInt64) async throws -> Void
 
     private let linkPositionLabel = NSTextField(labelWithString: "")
     private let activeLinkLabel = NSTextField(wrappingLabelWithString: "")
@@ -85,6 +86,9 @@ final class BrowserLinkPickerController: NSWindowController, NSWindowDelegate {
     init(
         links: [URL],
         applications: [BrowserApplication],
+        waitForDismissalTimeout: @escaping @MainActor (UInt64) async throws -> Void = {
+            try await Task.sleep(nanoseconds: $0)
+        },
         onCompletion: @escaping ([BrowserDestination]?) -> Void
     ) {
         self.links = links
@@ -92,6 +96,7 @@ final class BrowserLinkPickerController: NSWindowController, NSWindowDelegate {
         destinationChoices = applications.flatMap(\.destinations)
         selections = Array(repeating: nil, count: links.count)
         self.onCompletion = onCompletion
+        self.waitForDismissalTimeout = waitForDismissalTimeout
 
         let cursor = NSEvent.mouseLocation
         let pointerScreen = NSScreen.screens.first(where: { $0.frame.contains(cursor) }) ?? NSScreen.main
@@ -437,8 +442,9 @@ final class BrowserLinkPickerController: NSWindowController, NSWindowDelegate {
 
     private func resetDismissalTimeout() {
         dismissalTask?.cancel()
+        let waitForDismissalTimeout = self.waitForDismissalTimeout
         dismissalTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.dismissalTimeoutNanoseconds)
+            try? await waitForDismissalTimeout(Self.dismissalTimeoutNanoseconds)
             guard !Task.isCancelled, let self else { return }
             self.finish(with: nil)
         }

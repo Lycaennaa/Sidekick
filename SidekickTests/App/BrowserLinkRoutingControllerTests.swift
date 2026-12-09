@@ -200,7 +200,7 @@ final class BrowserLinkRoutingControllerTests: XCTestCase {
         defer { setup.defaults.removePersistentDomain(forName: setup.suiteName) }
         let workspace = FakeLinkRoutingWorkspace()
         let previousBrowser = URL(fileURLWithPath: "/Applications/Previous Browser.app", isDirectory: true)
-        let otherSidekickCopy = URL(fileURLWithPath: "/Applications/Sidekick.app", isDirectory: true)
+        let otherSidekickCopy = URL(fileURLWithPath: "/Applications/Sidekick Other Copy.app", isDirectory: true)
         workspace.defaultApplications = ["http": previousBrowser, "https": previousBrowser]
         workspace.bundleIdentifiersByPath[workspace.sidekickApplicationURL.path] = "com.example.sidekick"
         workspace.bundleIdentifiersByPath[otherSidekickCopy.path] = "com.example.sidekick"

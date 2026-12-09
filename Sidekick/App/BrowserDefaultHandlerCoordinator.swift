@@ -181,6 +181,22 @@ final class BrowserDefaultHandlerCoordinator {
                 )
                 return
             }
+            if error == nil,
+               let resolvedHandlerURL = self.workspace.defaultApplicationURL(forScheme: scheme),
+               self.isOtherSidekickCopy(at: resolvedHandlerURL) {
+                self.beginRestoreAfterEnableFailure(
+                    operationID: id,
+                    message: self.defaultChangeFailureMessage(for: scheme, error: nil)
+                )
+                return
+            }
+            guard self.enableDefaultsMatchOperation else {
+                self.beginRestoreAfterEnableFailure(
+                    operationID: id,
+                    message: "A newer default browser choice was preserved."
+                )
+                return
+            }
             guard error == nil, self.isSidekickDefault(for: scheme) else {
                 let reason = self.defaultChangeFailureMessage(for: scheme, error: error)
                 self.beginRestoreAfterEnableFailure(operationID: id, message: reason)
@@ -202,14 +218,7 @@ final class BrowserDefaultHandlerCoordinator {
         let currentHandlerURL = workspace.defaultApplicationURL(forScheme: scheme)
         if let currentHandlerURL {
             let currentPath = currentHandlerURL.path
-            let currentBundleIdentifier = workspace.bundleIdentifier(forApplicationAt: currentHandlerURL)
-            let sidekickBundleIdentifier = workspace.bundleIdentifier(
-                forApplicationAt: workspace.sidekickApplicationURL
-            )
-            if !Self.sameApplicationURL(currentHandlerURL, workspace.sidekickApplicationURL),
-               let currentBundleIdentifier,
-               let sidekickBundleIdentifier,
-               currentBundleIdentifier.caseInsensitiveCompare(sidekickBundleIdentifier) == .orderedSame {
+            if isOtherSidekickCopy(at: currentHandlerURL) {
                 return "macOS resolved the \(scheme.uppercased()) handler to another Sidekick copy at " +
                     "\(currentPath), while this running copy is at \(applicationPath). Both copies use the " +
                     "same bundle identifier, which macOS uses to identify URL handlers. Install and launch " +
@@ -223,6 +232,17 @@ final class BrowserDefaultHandlerCoordinator {
         return "macOS returned no error, but no current handler could be resolved for " +
             "\(scheme.uppercased()). Sidekick is at \(applicationPath). Check System Settings > " +
             "Desktop & Dock > Default web browser, then retry."
+    }
+
+    private func isOtherSidekickCopy(at applicationURL: URL) -> Bool {
+        guard !Self.sameApplicationURL(applicationURL, workspace.sidekickApplicationURL),
+              let currentBundleIdentifier = workspace.bundleIdentifier(forApplicationAt: applicationURL),
+              let sidekickBundleIdentifier = workspace.bundleIdentifier(
+                forApplicationAt: workspace.sidekickApplicationURL
+              ) else {
+            return false
+        }
+        return currentBundleIdentifier.caseInsensitiveCompare(sidekickBundleIdentifier) == .orderedSame
     }
 
     private func beginRestoreAfterEnableFailure(operationID id: UUID, message: String) {
