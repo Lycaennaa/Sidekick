@@ -33,6 +33,7 @@ final class TemporaryVolumeMenu: NSObject, NSMenuDelegate {
         }
     }
 
+    private let isEnabled: () -> Bool
     private let devices: () -> [AudioOutputDevice]
     private let isActive: (AudioDeviceID) -> Bool
     private let isPending: (AudioDeviceID) -> Bool
@@ -41,6 +42,7 @@ final class TemporaryVolumeMenu: NSObject, NSMenuDelegate {
     private let onRestore: (AudioDeviceID) -> Void
 
     init(
+        isEnabled: @escaping () -> Bool,
         devices: @escaping () -> [AudioOutputDevice],
         isActive: @escaping (AudioDeviceID) -> Bool,
         isPending: @escaping (AudioDeviceID) -> Bool,
@@ -48,6 +50,7 @@ final class TemporaryVolumeMenu: NSObject, NSMenuDelegate {
         onSchedule: @escaping (AudioDeviceID, TimeInterval, TimeInterval) -> Void,
         onRestore: @escaping (AudioDeviceID) -> Void
     ) {
+        self.isEnabled = isEnabled
         self.devices = devices
         self.isActive = isActive
         self.isPending = isPending
@@ -67,6 +70,12 @@ final class TemporaryVolumeMenu: NSObject, NSMenuDelegate {
 
     func refresh() {
         menu.removeAllItems()
+        guard isEnabled() else {
+            let item = NSMenuItem(title: "Temporary volume controls are off", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+            return
+        }
         let outputDevices = devices()
         guard !outputDevices.isEmpty else {
             let item = NSMenuItem(title: "No Output Devices", action: nil, keyEquivalent: "")
@@ -99,12 +108,12 @@ final class TemporaryVolumeMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func mute(_ sender: NSMenuItem) {
-        guard let selection = sender.representedObject as? Selection else { return }
+        guard isEnabled(), let selection = sender.representedObject as? Selection else { return }
         onMute(selection.deviceID, selection.interval)
     }
 
     @objc private func showDurationDialog(_ sender: NSMenuItem) {
-        guard let selection = sender.representedObject as? DialogSelection else { return }
+        guard isEnabled(), let selection = sender.representedObject as? DialogSelection else { return }
         menu.cancelTracking()
 
         let startField = NSTextField(string: "0")
@@ -158,7 +167,7 @@ final class TemporaryVolumeMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func restore(_ sender: NSMenuItem) {
-        guard let deviceID = sender.representedObject as? AudioDeviceID else { return }
+        guard isEnabled(), let deviceID = sender.representedObject as? AudioDeviceID else { return }
         onRestore(deviceID)
     }
 

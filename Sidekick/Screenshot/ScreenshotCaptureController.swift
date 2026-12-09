@@ -221,7 +221,7 @@ final class ScreenshotCaptureController {
         cursorOverride: Bool? = nil,
         mode: ScreenshotCaptureMode = .copy
     ) async {
-        guard activeRequestID == nil else { return }
+        guard settings.screenshotCaptureEnabled, activeRequestID == nil else { return }
         let showsCursor = cursorOverride ?? settings.screenshotCursorIncludedByDefault
         let request = RequestState(
             id: UUID(),
@@ -231,7 +231,7 @@ final class ScreenshotCaptureController {
             saveDirectory: settings.screenshotSaveDirectoryURL,
             filenameTemplate: settings.screenshotFilenameTemplate,
             screenshotCopyAsOutputFormat:
-                settings.screenshotCopyAsOutputFormat && !settings.automaticImageConversionEnabled,
+                settings.screenshotCopyAsOutputFormat && !settings.automaticClipboardImageConversionAvailable,
             imageFormat: settings.imageOutputFormat,
             screenshotImageQuality: settings.screenshotImageQuality,
             showsCursor: showsCursor
@@ -253,6 +253,10 @@ final class ScreenshotCaptureController {
         do {
             let screenshot = try await capture(showsCursor)
             guard activeRequestID == requestID else { return nil }
+            guard settings.screenshotCaptureEnabled else {
+                activeRequestID = nil
+                return nil
+            }
             guard !Task.isCancelled else {
                 activeRequestID = nil
                 return nil
@@ -330,8 +334,16 @@ final class ScreenshotCaptureController {
         }
     }
 
+    func isRequestCurrent(_ request: RequestState) -> Bool {
+        activeRequestID == request.id && settings.screenshotCaptureEnabled
+    }
+
     private func validateClipboardRequest(_ request: RequestState) -> Bool {
         guard activeRequestID == request.id else { return false }
+        guard settings.screenshotCaptureEnabled else {
+            activeRequestID = nil
+            return false
+        }
         guard !Task.isCancelled else {
             activeRequestID = nil
             return false
@@ -349,6 +361,10 @@ final class ScreenshotCaptureController {
         request: RequestState
     ) async -> Data? {
         guard activeRequestID == request.id else { return nil }
+        guard settings.screenshotCaptureEnabled else {
+            activeRequestID = nil
+            return nil
+        }
         guard !Task.isCancelled else {
             activeRequestID = nil
             return nil
@@ -380,6 +396,10 @@ final class ScreenshotCaptureController {
     private func finishFailedScreenshotPreparation(for request: RequestState) -> Data? {
         guard pendingSaveRequestID == request.id else { return nil }
         pendingSaveRequestID = nil
+        guard settings.screenshotCaptureEnabled else {
+            activeRequestID = nil
+            return nil
+        }
         guard activeRequestID == request.id else { return nil }
         guard !Task.isCancelled else {
             activeRequestID = nil
@@ -399,6 +419,12 @@ final class ScreenshotCaptureController {
     ) -> Data? {
         guard pendingSaveRequestID == request.id else {
             ScreenshotSaveService.discard(prepared)
+            return nil
+        }
+        guard settings.screenshotCaptureEnabled else {
+            ScreenshotSaveService.discard(prepared)
+            pendingSaveRequestID = nil
+            if activeRequestID == request.id { activeRequestID = nil }
             return nil
         }
         guard activeRequestID == request.id,
@@ -425,8 +451,12 @@ final class ScreenshotCaptureController {
         }
     }
 
-    func terminate() {
+    func cancelActiveRequest() {
         activeRequestID = nil
+    }
+
+    func terminate() {
+        cancelActiveRequest()
     }
 
 }

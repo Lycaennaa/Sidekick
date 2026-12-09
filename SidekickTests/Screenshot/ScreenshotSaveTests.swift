@@ -347,6 +347,51 @@ final class ScreenshotSaveTests: XCTestCase {
         XCTAssertEqual(pasteboard.writeCount, 0)
     }
 
+    func testDisablingScreenshotCaptureDuringSavePreparationDiscardsStagedFile() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let configuration = try makeSettings(directory: directory, template: "Screenshot")
+        defer { configuration.defaults.removePersistentDomain(forName: configuration.suiteName) }
+        let image = try XCTUnwrap(ScreenshotCaptureTestSupport.makePixelImage())
+        let screenshot = ScreenshotCaptureTestSupport.capturedScreenshot(from: image)
+        let pasteboard = ScreenshotCaptureTestSupport.ScreenshotRacePasteboard(value: "preserve")
+        let gate = SavePreparationGate()
+        let controller = ScreenshotCaptureController(
+            pasteboard: pasteboard,
+            settings: configuration.settings,
+            capture: { _ in screenshot },
+            select: { _, _ in .selected(image) },
+            onCopied: { XCTFail("Disabled screenshot capture reported a copy") },
+            onFailure: { XCTFail("Disabled screenshot capture reported a failure: \($0)") },
+            onSavedAndCopied: { _ in XCTFail("Disabled screenshot capture reported a saved copy") },
+            prepareSave: { data, saveDirectory, baseName, format, quality in
+                let prepared = try ScreenshotSaveService.prepare(
+                    pngData: data,
+                    directory: saveDirectory,
+                    baseName: baseName,
+                    format: format,
+                    quality: quality,
+                    isCancelled: { false }
+                )
+                return await gate.suspend(prepared)
+            }
+        )
+        let operation = Task { @MainActor in
+            await controller.copyActiveDisplayToClipboard(mode: .saveAndCopy)
+        }
+
+        await gate.waitUntilStarted()
+        XCTAssertTrue(controller.hasPendingSavePreparation)
+        configuration.settings.screenshotCaptureEnabled = false
+        gate.resume()
+        await operation.value
+
+        XCTAssertFalse(controller.hasPendingSavePreparation)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+        XCTAssertEqual(pasteboard.value, "preserve")
+        XCTAssertEqual(pasteboard.writeCount, 0)
+    }
+
     @MainActor
     private final class SavePreparationGate {
         private var hasStarted = false

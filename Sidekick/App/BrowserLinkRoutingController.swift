@@ -34,12 +34,18 @@ final class BrowserLinkRoutingController {
 
     var isEnabling: Bool { defaultHandlerCoordinator.isEnabling }
 
-    var isRoutingEnabled: Bool { defaultHandlerCoordinator.isRoutingEnabled }
+    var isRoutingEnabled: Bool { settings.linkRoutingAvailable }
 
     var statusDescription: String { defaultHandlerCoordinator.statusDescription }
 
     func setEnabled(_ enabled: Bool) {
+        guard !enabled || settings.routingFeaturesEnabled else { return }
         defaultHandlerCoordinator.setEnabled(enabled)
+    }
+    func syncFeatureAvailability() {
+        guard !settings.routingFeaturesEnabled else { return }
+        pendingPickerBatches.removeAll()
+        pickerController?.cancel()
     }
 
     func handleIncoming(_ urls: [URL]) {
@@ -50,7 +56,7 @@ final class BrowserLinkRoutingController {
 
         var pickerURLs: [URL] = []
         for url in webURLs {
-            let cleanedURL = clean(url)
+            let cleanedURL = settings.routingFeaturesEnabled ? clean(url) : url
             let scheme = cleanedURL.scheme?.lowercased() ?? ""
 
             if isRoutingEnabled, defaultHandlerCoordinator.isSidekickDefault(for: scheme) {

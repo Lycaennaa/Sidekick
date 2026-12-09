@@ -14,6 +14,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
     case tunables
     case links
     case selection
+    case features
 
     static let sidebarOrder = allCases.sorted {
         $0.title.localizedStandardCompare($1.title) == .orderedAscending
@@ -32,8 +33,9 @@ enum ToolsSettingsPage: Int, CaseIterable {
         case .macCleanup: "Mac Cleanup"
         case .tunables: "Tunables"
         case .autoQuit: "Auto Quit"
-        case .links: "Links"
+        case .links: "Link Routing"
         case .selection: "Selection"
+        case .features: "Features"
         }
     }
 
@@ -52,6 +54,32 @@ enum ToolsSettingsPage: Int, CaseIterable {
         case .autoQuit: "clock.arrow.circlepath"
         case .links: "link"
         case .selection: "text.cursor"
+        case .features: "switch.2"
+        }
+    }
+    @MainActor
+    func isAvailable(in settings: AppSettings) -> Bool {
+        switch self {
+        case .clipboard:
+            settings.clipboardFeaturesEnabled
+        case .autoQuit:
+            settings.automationFeaturesEnabled
+        case .links:
+            settings.routingFeaturesEnabled
+        case .screenshots:
+            settings.screenshotCaptureEnabled
+        case .twitch, .audio:
+            settings.notificationFeaturesEnabled
+        case .discord:
+            settings.discordToolsEnabled
+        case .outputVolume:
+            settings.temporaryVolumeControlsEnabled
+        case .macCleanup:
+            settings.macArtifactCleanupEnabled
+        case .selection:
+            settings.textSelectionEnabled
+        case .appearance, .permissions, .tunables, .features:
+            true
         }
     }
 }
@@ -63,7 +91,21 @@ final class ToolsSidebarViewController: NSViewController, NSTableViewDataSource,
 
     var onSelection: ((ToolsSettingsPage) -> Void)?
 
+    private let settings: AppSettings
     private let tableView = NSTableView()
+    private var visiblePages: [ToolsSettingsPage] {
+        ToolsSettingsPage.sidebarOrder.filter { $0.isAvailable(in: settings) }
+    }
+
+    init(settings: AppSettings) {
+        self.settings = settings
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is unavailable")
+    }
 
     override func loadView() {
         let scrollView = NSScrollView()
@@ -84,15 +126,19 @@ final class ToolsSidebarViewController: NSViewController, NSTableViewDataSource,
             x: 0,
             y: 0,
             width: 220,
-            height: CGFloat(ToolsSettingsPage.sidebarOrder.count) * 40
+            height: CGFloat(visiblePages.count) * 40
         )
         tableView.autoresizingMask = [.width]
         tableView.addTableColumn(NSTableColumn(identifier: Self.columnIdentifier))
         scrollView.documentView = tableView
         view = scrollView
-        if let initialRow = ToolsSettingsPage.sidebarOrder.firstIndex(of: .clipboard) {
+        if let initialRow = visiblePages.firstIndex(of: initialPage) {
             tableView.selectRowIndexes(IndexSet(integer: initialRow), byExtendingSelection: false)
         }
+    }
+
+    private var initialPage: ToolsSettingsPage {
+        ToolsSettingsPage.clipboard.isAvailable(in: settings) ? .clipboard : .features
     }
 
     override func viewDidLoad() {
@@ -114,13 +160,30 @@ final class ToolsSidebarViewController: NSViewController, NSTableViewDataSource,
         }
     }
 
+    func refreshAvailability(selectedPage: ToolsSettingsPage) {
+        guard isViewLoaded else { return }
+        tableView.reloadData()
+        var frame = tableView.frame
+        frame.size.height = CGFloat(visiblePages.count) * 40
+        tableView.frame = frame
+        select(selectedPage.isAvailable(in: settings) ? selectedPage : .features)
+    }
+
+    func select(_ page: ToolsSettingsPage) {
+        guard isViewLoaded,
+              let row = visiblePages.firstIndex(of: page) else {
+            return
+        }
+        tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    }
+
     func numberOfRows(in tableView: NSTableView) -> Int {
-        ToolsSettingsPage.sidebarOrder.count
+        visiblePages.count
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard ToolsSettingsPage.sidebarOrder.indices.contains(row) else { return nil }
-        let page = ToolsSettingsPage.sidebarOrder[row]
+        guard visiblePages.indices.contains(row) else { return nil }
+        let page = visiblePages[row]
         let cell = tableView.makeView(withIdentifier: Self.cellIdentifier, owner: self) as? NSTableCellView
             ?? makeCell()
         cell.textField?.stringValue = page.title
@@ -132,9 +195,8 @@ final class ToolsSidebarViewController: NSViewController, NSTableViewDataSource,
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard ToolsSettingsPage.sidebarOrder.indices.contains(tableView.selectedRow) else { return }
-        let page = ToolsSettingsPage.sidebarOrder[tableView.selectedRow]
-        onSelection?(page)
+        guard visiblePages.indices.contains(tableView.selectedRow) else { return }
+        onSelection?(visiblePages[tableView.selectedRow])
     }
 
     private func makeCell() -> NSTableCellView {

@@ -11,7 +11,10 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         }
         XCTAssertEqual(createdPages, [.clipboard])
 
-        let sidebar = ToolsSidebarViewController()
+        let suiteName = "ToolsContentViewControllerTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let sidebar = ToolsSidebarViewController(settings: AppSettings(defaults: defaults))
         sidebar.onSelection = { pageHost.select($0) }
         sidebar.loadViewIfNeeded()
         let tableView = try XCTUnwrap(findView(NSTableView.self, in: sidebar.view))

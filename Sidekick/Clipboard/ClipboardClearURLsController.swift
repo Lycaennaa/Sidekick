@@ -60,7 +60,7 @@ final class ClipboardClearURLsController {
     }
 
     func start() {
-        guard !started, !isTerminated, settings.clearURLsClipboardEnabled else { return }
+        guard !started, !isTerminated, settings.trackingURLCleanupAvailable else { return }
         started = true
         observation.invalidate()
         startPollTimer()
@@ -69,7 +69,7 @@ final class ClipboardClearURLsController {
 
     func applySettings() {
         guard !isTerminated else { return }
-        if settings.clearURLsClipboardEnabled {
+        if settings.trackingURLCleanupAvailable {
             if !started { start() }
         } else {
             stopMonitoring()
@@ -89,7 +89,7 @@ final class ClipboardClearURLsController {
         guard generation == mutationGeneration,
               started,
               !isTerminated,
-              settings.clearURLsClipboardEnabled else {
+              settings.trackingURLCleanupAvailable else {
             return
         }
         isSuspended = false
@@ -103,7 +103,7 @@ final class ClipboardClearURLsController {
     }
 
     func poll() {
-        guard started, !isSuspended, !isTerminated, settings.clearURLsClipboardEnabled else { return }
+        guard started, !isSuspended, !isTerminated, settings.trackingURLCleanupAvailable else { return }
         let currentChangeCount = pasteboard.changeCount
         let previousChangeCount = observation.observedChangeCount
         let generation = observation.observe(changeCount: currentChangeCount)
@@ -157,7 +157,7 @@ final class ClipboardClearURLsController {
             guard !Task.isCancelled,
                   !self.isTerminated,
                   self.started,
-                  self.settings.clearURLsClipboardEnabled,
+                  self.settings.trackingURLCleanupAvailable,
                   self.isCurrentGeneration(generation) else {
                 return
             }
@@ -256,7 +256,7 @@ final class ClipboardClearURLsController {
             && !isTerminated
             && started
             && !isSuspended
-            && settings.clearURLsClipboardEnabled
+            && settings.trackingURLCleanupAvailable
             && observation.isCurrentGeneration(generation)
             && pasteboard.changeCount == expectedChangeCount
     }

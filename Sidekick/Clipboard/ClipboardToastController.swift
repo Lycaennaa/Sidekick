@@ -16,6 +16,7 @@ final class ClipboardToastController: NSObject {
     private var pollTimer: Timer?
     private var pauseTimer: Timer?
     private var started = false
+    private var isObservingWorkspace = false
 
     init(
         settings: AppSettings,
@@ -57,7 +58,7 @@ final class ClipboardToastController: NSObject {
             tokenizer: tokenizer
         )
         self.onStateChange = onStateChange
-        state = ClipboardToastState(enabled: settings.clipboardToastEnabled)
+        state = ClipboardToastState(enabled: settings.clipboardToastAvailable)
         super.init()
     }
 
@@ -68,24 +69,21 @@ final class ClipboardToastController: NSObject {
     func start() {
         guard !started else { return }
         started = true
-        workspaceNotificationCenter.addObserver(
-            self,
-            selector: #selector(sourceApplicationDidActivate(_:)),
-            name: NSWorkspace.didActivateApplicationNotification,
-            object: nil
-        )
+        syncWorkspaceObservation()
         reconcile(forceReseed: true)
     }
 
     func applySettings() {
-        guard state.setEnabled(settings.clipboardToastEnabled) else {
+        let didChange = state.setEnabled(settings.clipboardToastAvailable)
+        syncWorkspaceObservation()
+        guard didChange else {
             onStateChange(state.status)
             return
         }
-        if !settings.clipboardToastEnabled {
+        if !settings.clipboardToastAvailable {
             clearCurrentToast()
         }
-        reconcile(forceReseed: settings.clipboardToastEnabled)
+        reconcile(forceReseed: settings.clipboardToastAvailable)
     }
 
     func pause(for interval: TimeInterval?) {
@@ -115,11 +113,7 @@ final class ClipboardToastController: NSObject {
         state.terminate()
         cancelPendingAcknowledgment()
         cancelPendingPayloadOperation()
-        workspaceNotificationCenter.removeObserver(
-            self,
-            name: NSWorkspace.didActivateApplicationNotification,
-            object: nil
-        )
+        stopWorkspaceObservation()
         stopPollTimer()
         stopPauseTimer()
         clearCurrentToast()
@@ -160,6 +154,30 @@ final class ClipboardToastController: NSObject {
         acknowledgeClipboardChange(changeCount)
     }
 
+    private func syncWorkspaceObservation() {
+        guard started, settings.clipboardToastAvailable else {
+            stopWorkspaceObservation()
+            return
+        }
+        guard !isObservingWorkspace else { return }
+        workspaceNotificationCenter.addObserver(
+            self,
+            selector: #selector(sourceApplicationDidActivate(_:)),
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        isObservingWorkspace = true
+    }
+
+    private func stopWorkspaceObservation() {
+        guard isObservingWorkspace else { return }
+        workspaceNotificationCenter.removeObserver(
+            self,
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        isObservingWorkspace = false
+    }
     private func reconcile(forceReseed: Bool = false) {
         let pauseExpired = state.expirePause(at: now())
         schedulePauseTimer()

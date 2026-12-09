@@ -40,7 +40,7 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
         )
         self.contentController = contentController
 
-        let sidebarController = ToolsSidebarViewController()
+        let sidebarController = ToolsSidebarViewController(settings: settings)
         self.sidebarController = sidebarController
         sidebarController.onSelection = { [weak contentController] page in
             contentController?.select(page)
@@ -90,6 +90,7 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
 
     func present(page: ToolsSettingsPage? = nil) {
         if let page { contentController.select(page) }
+        sidebarController.select(contentController.selectedPage)
         contentController.refreshViews()
         applyAppearance()
         NSApp.activate(ignoringOtherApps: true)
@@ -100,6 +101,7 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
 
     func refreshSettings() {
         contentController.refreshSettings()
+        sidebarController.refreshAvailability(selectedPage: contentController.selectedPage)
         applyAppearance()
     }
 

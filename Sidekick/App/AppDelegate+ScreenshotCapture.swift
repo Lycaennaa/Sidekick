@@ -77,6 +77,11 @@ extension AppDelegate {
     }
 
     func startScreenshotSaveAndClipboardHotKey() {
+        guard settings.screenshotCaptureEnabled,
+              !isScreenshotSaveAndCopyHotKeyRecording else {
+            screenshotSaveAndClipboardHotKey?.stop()
+            return
+        }
         guard screenshotSaveAndClipboardHotKey?.start() == noErr else {
             guard restoreDefaultScreenshotSaveAndCopyHotKey() else {
                 presentScreenshotShortcutUnavailableToast()
@@ -84,6 +89,11 @@ extension AppDelegate {
             }
             return
         }
+    }
+
+    func stopScreenshotCapture() {
+        screenshotCaptureController?.cancelActiveRequest()
+        screenshotCaptureTask?.cancel()
     }
 
     func updateScreenshotSaveAndCopyHotKey(_ shortcut: GlobalHotKey.Shortcut) -> Bool {
@@ -155,6 +165,7 @@ extension AppDelegate {
     ) {
         guard !isTerminating,
               !applicationTerminationPending,
+              settings.screenshotCaptureEnabled,
               let controller = screenshotCaptureController,
               screenshotCaptureTask == nil else { return }
         let requestID = UUID()

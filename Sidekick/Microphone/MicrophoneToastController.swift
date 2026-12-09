@@ -37,7 +37,7 @@ final class MicrophoneToastController {
     }
 
     func start() {
-        guard settings.microphoneToastEnabled, timer == nil else { return }
+        guard settings.microphoneNotificationsAvailable, timer == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refresh()
@@ -56,7 +56,7 @@ final class MicrophoneToastController {
     }
 
     func applySettings() {
-        if settings.microphoneToastEnabled {
+        if settings.microphoneNotificationsAvailable {
             start()
         } else {
             stop()
@@ -75,13 +75,13 @@ final class MicrophoneToastController {
     }
 
     func showMicrophoneToast() {
-        guard settings.microphoneToastEnabled else { return }
+        guard settings.microphoneNotificationsAvailable else { return }
         suppression = nil
         refresh()
     }
 
     func refresh() {
-        guard settings.microphoneToastEnabled else {
+        guard settings.microphoneNotificationsAvailable else {
             deactivate()
             return
         }

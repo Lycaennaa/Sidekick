@@ -83,6 +83,11 @@ final class TextSelectionController {
     }
 
     func refreshAccessibilityAuthorization() {
+        guard settings.textSelectionEnabled else {
+            stopMonitoring()
+            clearActiveSelection()
+            return
+        }
         guard reader.isAccessibilityTrusted else {
             stopMonitoring()
             clearActiveSelection()

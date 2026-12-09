@@ -7,11 +7,10 @@ extension ScreenshotCaptureController {
             with: selection.item,
             isScreenshot: selection.isScreenshot,
             expectedChangeCount: request.expectedChangeCount,
-            isCurrentRequest: { [weak self] in self?.activeRequestID == request.id }
+            isCurrentRequest: { [weak self] in self?.isRequestCurrent(request) ?? false }
         )
-        guard activeRequestID == request.id else { return }
-        guard !Task.isCancelled else {
-            activeRequestID = nil
+        guard isRequestCurrent(request), !Task.isCancelled else {
+            if activeRequestID == request.id { activeRequestID = nil }
             return
         }
         switch result {
@@ -89,7 +88,10 @@ extension ScreenshotCaptureController {
     }
 
     func copyPixelValue(_ value: String, request: RequestState) async -> Bool {
-        guard activeRequestID == request.id, !Task.isCancelled else { return false }
+        guard isRequestCurrent(request), !Task.isCancelled else {
+            if activeRequestID == request.id { activeRequestID = nil }
+            return false
+        }
         guard clipboardWriter.changeCount == request.expectedChangeCount else {
             failSelection(with: .clipboardChanged)
             return false
@@ -103,9 +105,12 @@ extension ScreenshotCaptureController {
             with: item,
             isScreenshot: false,
             expectedChangeCount: request.expectedChangeCount,
-            isCurrentRequest: { [weak self] in self?.activeRequestID == request.id }
+            isCurrentRequest: { [weak self] in self?.isRequestCurrent(request) ?? false }
         )
-        guard activeRequestID == request.id, !Task.isCancelled else { return false }
+        guard isRequestCurrent(request), !Task.isCancelled else {
+            if activeRequestID == request.id { activeRequestID = nil }
+            return false
+        }
         return finishPixelValueCopy(result, request: request)
     }
 

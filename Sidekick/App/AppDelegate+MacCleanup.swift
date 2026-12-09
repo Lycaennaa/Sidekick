@@ -36,6 +36,8 @@ extension AppDelegate {
             prompt.show(cascadeOffset: cascadeOffset)
         }
         macArtifactCleanupCoordinator = coordinator
-        coordinator.start()
+        if settings.macArtifactCleanupEnabled {
+            coordinator.start()
+        }
     }
 }

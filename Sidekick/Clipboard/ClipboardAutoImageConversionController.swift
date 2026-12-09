@@ -41,7 +41,7 @@ final class ClipboardAutoImageConversionController: NSObject {
     func start() {
         guard !started else { return }
         started = true
-        enabled = settings.automaticImageConversionEnabled
+        enabled = settings.automaticClipboardImageConversionAvailable
         observedOutputFormat = settings.imageOutputFormat
         changeObservation.seed(changeCount: pasteboard.changeCount)
         if enabled {
@@ -112,7 +112,7 @@ final class ClipboardAutoImageConversionController: NSObject {
         let shouldDeliver = !task.isCancelled
             && started
             && enabled
-            && settings.automaticImageConversionEnabled
+            && settings.automaticClipboardImageConversionAvailable
             && settings.imageOutputFormat == outputFormat
             && pasteboard.changeCount == changeCount
             && changeObservation.isCurrentGeneration(generation)
@@ -181,7 +181,7 @@ final class ClipboardAutoImageConversionController: NSObject {
         }
     }
     private func synchronizeEnabledState() {
-        let shouldEnable = settings.automaticImageConversionEnabled
+        let shouldEnable = settings.automaticClipboardImageConversionAvailable
         let outputFormat = settings.imageOutputFormat
         let outputFormatChanged = observedOutputFormat.map { $0 != outputFormat } ?? false
         observedOutputFormat = outputFormat

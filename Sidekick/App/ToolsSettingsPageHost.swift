@@ -61,6 +61,20 @@ final class ToolsSettingsPageHost: NSView {
         selectedPageView = nil
     }
 
+    func rebuild(_ page: ToolsSettingsPage) {
+        let wasSelected = selectedPage == page
+        if let existing = pages.removeValue(forKey: page.rawValue) {
+            if selectedPageView === existing {
+                detachSelectedPageView()
+            } else {
+                existing.removeFromSuperview()
+            }
+        }
+        if wasSelected {
+            select(page)
+        }
+    }
+
     func evictPages() {
         detachSelectedPageView()
         pages.removeAll()

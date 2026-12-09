@@ -65,7 +65,7 @@ private extension ScreenshotCaptureController {
 private extension ScreenshotCaptureController {
     func isWindowCaptureRequestActive(_ request: RequestState) -> Bool {
         guard activeRequestID == request.id else { return false }
-        guard !Task.isCancelled else {
+        guard isRequestCurrent(request), !Task.isCancelled else {
             activeRequestID = nil
             return false
         }
@@ -78,7 +78,7 @@ private extension ScreenshotCaptureController {
 
     func failWindowCapture(_ request: RequestState) {
         guard activeRequestID == request.id else { return }
-        guard !Task.isCancelled else {
+        guard isRequestCurrent(request), !Task.isCancelled else {
             activeRequestID = nil
             return
         }

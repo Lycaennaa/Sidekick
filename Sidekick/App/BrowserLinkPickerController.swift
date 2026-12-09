@@ -371,6 +371,9 @@ final class BrowserLinkPickerController: NSWindowController, NSWindowDelegate {
     @objc private func cancelSelection() {
         finish(with: nil)
     }
+    func cancel() {
+        finish(with: nil)
+    }
 
     @objc private func openSelection() {
         guard links.count > 1,

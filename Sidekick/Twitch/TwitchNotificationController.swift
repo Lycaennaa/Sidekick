@@ -168,7 +168,7 @@ final class TwitchNotificationController: NSObject, UNUserNotificationCenterDele
 
     private func shouldApplyTwitchSettings() -> Bool {
         guard !terminating else { return false }
-        guard settings.twitchNotificationsEnabled else {
+        guard settings.twitchNotificationsAvailable else {
             testNotificationOwner.cancel()
             if appliedTwitchNotificationsEnabled {
                 tokenOwner.cancel()
@@ -218,7 +218,7 @@ final class TwitchNotificationController: NSObject, UNUserNotificationCenterDele
         }
         let result = tokenOwner.save(
             rawToken,
-            notificationsEnabled: settings.twitchNotificationsEnabled
+            notificationsEnabled: settings.twitchNotificationsAvailable
         ) { [weak self] event in
             self?.handleTokenEvent(event)
         }
@@ -242,12 +242,12 @@ final class TwitchNotificationController: NSObject, UNUserNotificationCenterDele
             case .success:
                 testNotificationOwner.cancel()
                 stopPolling()
-                setStatus(settings.twitchNotificationsEnabled ? .needsOAuthToken : .disabled)
+                setStatus(settings.twitchNotificationsAvailable ? .needsOAuthToken : .disabled)
             case .failure:
                 setStatus(.error("could not remove oauth token from keychain"))
                 tokenOwner.refreshStoredTokenState { [weak self] state in
                     guard let self, !self.terminating else { return }
-                    if self.settings.twitchNotificationsEnabled {
+                    if self.settings.twitchNotificationsAvailable {
                         self.applySettings(storedTokenState: state)
                     }
                     self.onStateChange?()
@@ -272,7 +272,7 @@ final class TwitchNotificationController: NSObject, UNUserNotificationCenterDele
     }
 
     func retryAuthorizationIfNeeded() {
-        guard settings.twitchNotificationsEnabled,
+        guard settings.twitchNotificationsAvailable,
               status == .polling(.notificationPermissionDenied)
                 || status == .polling(.notificationPermissionError) else {
             return
@@ -356,7 +356,7 @@ final class TwitchNotificationController: NSObject, UNUserNotificationCenterDele
         case let .failed(token, message):
             setStatus(.error(message), preservingTokenSaveError: true)
             onTokenSave?(false, token)
-            if settings.twitchNotificationsEnabled {
+            if settings.twitchNotificationsAvailable {
                 applySettings()
             }
         }
@@ -380,7 +380,7 @@ private extension TwitchNotificationController {
         generation: UInt64
     ) {
         guard !terminating,
-              settings.twitchNotificationsEnabled,
+              settings.twitchNotificationsAvailable,
               pollingOwner.isCurrent(generation) else { return }
         setStatus(.polling(ownerStatus))
         if ownerStatus.isTerminal {
@@ -393,7 +393,7 @@ private extension TwitchNotificationController {
         generation: UInt64
     ) {
         guard !terminating,
-              settings.twitchNotificationsEnabled,
+              settings.twitchNotificationsAvailable,
               pollingOwner.isCurrent(generation) else { return }
         setOnlineStreams(streams)
     }
@@ -403,7 +403,7 @@ private extension TwitchNotificationController {
         generation: UInt64
     ) {
         guard !terminating,
-              settings.twitchNotificationsEnabled,
+              settings.twitchNotificationsAvailable,
               pollingOwner.isCurrent(generation),
               followedChannelDirectory.update(channels) else { return }
         if let channels {
@@ -417,7 +417,7 @@ private extension TwitchNotificationController {
         session: TwitchAPIClient.Session,
         generation: UInt64
     ) async -> Set<String> {
-        guard !terminating, settings.twitchNotificationsEnabled else { return [] }
+        guard !terminating, settings.twitchNotificationsAvailable else { return [] }
         let mode = settings.twitchNotificationChannelMode
         let selectedChannelIDs = settings.twitchSelectedChannelIDs(for: mode)
         let filteredStreams = streams.filter {

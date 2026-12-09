@@ -115,6 +115,7 @@ targets:
     sources:
       - path: SidekickFinderSyncExtension
       - path: SidekickFinderShared/FinderNewFileRequestURL.swift
+      - path: SidekickFinderShared/FinderIntegrationSettings.swift
     configFiles:
       Debug: Configuration/PublicIdentity.xcconfig
       Release: Configuration/PublicIdentity.xcconfig
@@ -178,6 +179,7 @@ targets:
       - path: Sidekick/System/FinderKeyboardShortcutTranslation.swift
       - path: Sidekick/System/FinderFocusDispositionReader.swift
       - path: Sidekick/App/AppSettings.swift
+      - path: Sidekick/App/AppSettings+FeatureAvailability.swift
       - path: Sidekick/App/AppSettings+Tunables.swift
       - path: Sidekick/App/AppSettings+Clipboard.swift
       - path: Sidekick/App/AppSettings+MusicAutoLaunch.swift
@@ -195,6 +197,7 @@ targets:
       - path: Sidekick/App/ToolsSidebarViewController.swift
       - path: Sidekick/App/AudioSettingsView.swift
       - path: Sidekick/App/ToolsContentViewController.swift
+      - path: Sidekick/App/FeaturesSettingsView.swift
       - path: Sidekick/App/PermissionsSettingsView.swift
       - path: Sidekick/App/AppSettings+TextSelection.swift
       - path: Sidekick/Selection

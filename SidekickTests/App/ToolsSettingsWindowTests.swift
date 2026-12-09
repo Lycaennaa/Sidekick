@@ -9,7 +9,10 @@ final class ToolsSettingsWindowTests: XCTestCase {
         defer { AppTheme.apply(previousAppearance) }
 
         AppTheme.apply(.amoledBlack)
-        let sidebar = ToolsSidebarViewController()
+        let suiteName = "ToolsSettingsWindowTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let sidebar = ToolsSidebarViewController(settings: AppSettings(defaults: defaults))
         sidebar.loadViewIfNeeded()
 
         let scrollView = try XCTUnwrap(sidebar.view as? NSScrollView)

@@ -146,6 +146,29 @@ final class FinderNewFileTests: XCTestCase {
         ))
     }
 
+    @MainActor
+    func testProductionFinderMenuOffersNewFileForContainer() throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let finderExtension = FinderSyncExtension()
+        finderExtension.finderIntegrationSettingsDidChange(Notification(
+            name: FinderIntegrationSettings.didChangeNotification,
+            object: nil,
+            userInfo: [FinderIntegrationSettings.enabledNotificationKey: false]
+        ))
+        XCTAssertNil(finderExtension.menu(for: .contextualMenuForContainer, targetedURL: directory))
+        finderExtension.finderIntegrationSettingsDidChange(Notification(
+            name: FinderIntegrationSettings.didChangeNotification,
+            object: nil,
+            userInfo: [FinderIntegrationSettings.enabledNotificationKey: true]
+        ))
+        let menu = try XCTUnwrap(
+            finderExtension.menu(for: .contextualMenuForContainer, targetedURL: directory)
+        )
+        XCTAssertEqual(menu.items.map(\.title), ["New File"])
+    }
+
     func testContainerMenuUsesOnlyAnUnambiguousObservedDirectory() throws {
         let firstDirectory = try makeTemporaryDirectory()
         let secondDirectory = try makeTemporaryDirectory()

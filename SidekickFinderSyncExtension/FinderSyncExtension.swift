@@ -1,19 +1,49 @@
 import AppKit
 import FinderSync
 import Foundation
-final class FinderSyncExtension: FIFinderSync {
 
+final class FinderSyncExtension: FIFinderSync {
     private let observedDirectoriesLock = NSLock()
     private var observedDirectories = Set<URL>()
+    private let preferenceURL: URL?
+    private let integrationEnabledLock = NSLock()
+    // Startup enables integration only after resolving a valid setting.
+    private var integrationEnabled = false
+    private var hasReceivedSettingsChange = false
 
     override init() {
+        let hostBundleIdentifier = FinderIntegrationSettings.hostBundleIdentifier(
+            from: Bundle.main.bundleIdentifier
+        )
+        preferenceURL = hostBundleIdentifier.map {
+            FinderIntegrationSettings.preferencesURL(
+                appBundleIdentifier: $0,
+                homeDirectoryURL: FileManager.default.homeDirectoryForCurrentUser
+            )
+        }
         super.init()
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(finderIntegrationSettingsDidChange(_:)),
+            name: FinderIntegrationSettings.didChangeNotification,
+            object: nil
+        )
+        refreshIntegrationEnabled()
+
         FIFinderSyncController.default().directoryURLs = [
             URL(fileURLWithPath: "/", isDirectory: true),
             FileManager.default.homeDirectoryForCurrentUser,
             URL(fileURLWithPath: "/Volumes", isDirectory: true),
             URL(fileURLWithPath: "/Network", isDirectory: true)
         ]
+    }
+
+    deinit {
+        DistributedNotificationCenter.default().removeObserver(
+            self,
+            name: FinderIntegrationSettings.didChangeNotification,
+            object: nil
+        )
     }
 
     override func beginObservingDirectory(at url: URL) {
@@ -28,6 +58,30 @@ final class FinderSyncExtension: FIFinderSync {
         observedDirectoriesLock.unlock()
     }
 
+    @objc func finderIntegrationSettingsDidChange(_ notification: Notification) {
+        guard let enabled = FinderIntegrationSettings.enabledValue(from: notification) else { return }
+        integrationEnabledLock.lock()
+        hasReceivedSettingsChange = true
+        integrationEnabled = enabled
+        integrationEnabledLock.unlock()
+    }
+
+    private func refreshIntegrationEnabled() {
+        guard let preferenceURL,
+              let enabled = FinderIntegrationSettings.isEnabled(preferencesURL: preferenceURL) else { return }
+        integrationEnabledLock.lock()
+        if !hasReceivedSettingsChange {
+            integrationEnabled = enabled
+        }
+        integrationEnabledLock.unlock()
+    }
+
+    private func isIntegrationEnabled() -> Bool {
+        integrationEnabledLock.lock()
+        defer { integrationEnabledLock.unlock() }
+        return integrationEnabled
+    }
+
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         menu(
             for: menuKind,
@@ -36,6 +90,7 @@ final class FinderSyncExtension: FIFinderSync {
     }
 
     func menu(for menuKind: FIMenuKind, targetedURL: URL?) -> NSMenu? {
+        guard isIntegrationEnabled() else { return nil }
         switch menuKind {
         case .contextualMenuForItems, .contextualMenuForContainer:
             break
@@ -52,6 +107,7 @@ final class FinderSyncExtension: FIFinderSync {
         menu.addItem(item)
         return menu
     }
+
     func destinationDirectory(for menuKind: FIMenuKind, targetedURL: URL?) -> URL? {
         switch menuKind {
         case .contextualMenuForItems:
@@ -89,6 +145,7 @@ final class FinderSyncExtension: FIFinderSync {
     }
 
     @objc func createNewFile(_ sender: NSMenuItem) {
+        guard isIntegrationEnabled() else { return }
         let targetedURL = FIFinderSyncController.default().targetedURL()
         guard let directoryURL = destinationDirectory(
             for: .contextualMenuForContainer,

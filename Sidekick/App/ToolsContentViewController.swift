@@ -30,7 +30,9 @@ final class ToolsContentViewController: NSViewController {
     private weak var tunablesView: TunablesSettingsView?
     private weak var autoQuitView: AutoQuitSettingsView?
     private weak var linkRoutingView: LinkRoutingSettingsView?
-    private(set) var selectedPage = ToolsSettingsPage.clipboard
+    private weak var featuresView: FeaturesSettingsView?
+    private(set) var selectedPage: ToolsSettingsPage
+    private var previousFeatureAvailability: [ToolsSettingsPage: Bool]?
     private var isWindowClosedForPageEviction = false
 
     init(
@@ -48,6 +50,7 @@ final class ToolsContentViewController: NSViewController {
         onCaptureScreenshot: @escaping () -> Void
     ) {
         self.settings = settings
+        self.selectedPage = ToolsSettingsPage.clipboard.isAvailable(in: settings) ? .clipboard : .features
         self.twitchNotificationController = twitchNotificationController
         self.autoQuitController = autoQuitController
         self.onScreenshotShortcutChange = onScreenshotShortcutChange
@@ -78,8 +81,9 @@ final class ToolsContentViewController: NSViewController {
     }
 
     func select(_ page: ToolsSettingsPage) {
-        selectedPage = page
-        pageHost?.select(page)
+        let availablePage = page.isAvailable(in: settings) ? page : .features
+        selectedPage = availablePage
+        pageHost?.select(availablePage)
         refreshSelectedPage()
     }
 
@@ -101,6 +105,7 @@ final class ToolsContentViewController: NSViewController {
     }
 
     func refreshSettings() {
+        refreshFeaturePageAvailability()
         clipboardView?.refresh()
         screenshotView?.refresh()
         screenshotSaveSettingsView?.refresh()
@@ -109,6 +114,7 @@ final class ToolsContentViewController: NSViewController {
         tunablesView?.refresh()
         autoQuitView?.refresh()
         linkRoutingView?.refresh()
+        featuresView?.refresh()
         if selectedPage == .permissions {
             permissionsView?.refresh()
         }
@@ -118,6 +124,54 @@ final class ToolsContentViewController: NSViewController {
         if selectedPage == .macCleanup {
             macCleanupView?.refresh()
         }
+    }
+
+    private func refreshFeaturePageAvailability() {
+        let current = Dictionary(
+            uniqueKeysWithValues: ToolsSettingsPage.allCases.map { ($0, $0.isAvailable(in: settings)) }
+        )
+        guard let previous = previousFeatureAvailability else {
+            previousFeatureAvailability = current
+            return
+        }
+
+        for page in ToolsSettingsPage.sidebarOrder where previous[page] != current[page] {
+            guard current[page] == false else { continue }
+            if selectedPage == page {
+                select(.features)
+            }
+            if page == .discord {
+                _ = discordInstallerView?.cancelForApplicationTermination()
+            }
+            switch page {
+            case .clipboard:
+                clipboardView = nil
+            case .twitch:
+                twitchView = nil
+            case .audio:
+                audioView = nil
+            case .autoQuit:
+                autoQuitView = nil
+            case .links:
+                linkRoutingView = nil
+            case .screenshots:
+                screenshotView = nil
+                screenshotSaveSettingsView = nil
+            case .discord:
+                discordInstallerView = nil
+            case .outputVolume:
+                outputVolumeView = nil
+            case .macCleanup:
+                macCleanupView = nil
+                macArtifactCleanupCoordinator.onChange = nil
+            case .selection:
+                selectionPreferencesView = nil
+            default:
+                break
+            }
+            pageHost?.rebuild(page)
+        }
+        previousFeatureAvailability = current
     }
 
     func refreshAppearance() {
@@ -169,6 +223,8 @@ final class ToolsContentViewController: NSViewController {
             macCleanupView?.refresh()
         case .tunables:
             tunablesView?.refresh()
+        case .features:
+            featuresView?.refresh()
         case .links:
             linkRoutingView?.refresh()
         case .clipboard, .screenshots, .audio, .outputVolume, .appearance:
@@ -180,97 +236,128 @@ final class ToolsContentViewController: NSViewController {
     }
 
     private func makePageView(for page: ToolsSettingsPage) -> NSView? {
+        guard page.isAvailable(in: settings) else { return nil }
         let content: NSView
         switch page {
+        case .features:
+            let view = FeaturesSettingsView(settings: settings)
+            featuresView = view
+            content = view
         case .autoQuit:
             let view = AutoQuitSettingsView(controller: autoQuitController)
             autoQuitView = view
             content = view
         case .clipboard:
             let picker = ClipboardImageOpeningApplicationPickerView(settings: settings)
-            let clipboardView = ClipboardSettingsView(
+            let view = ClipboardSettingsView(
                 settings: settings,
                 imageOpeningApplicationPicker: picker,
                 clearURLsAvailable: clearURLsClipboardAvailable
             )
-            self.clipboardView = clipboardView
-            content = clipboardView
+            clipboardView = view
+            content = view
         case .screenshots:
-            let screenshotView = ScreenshotSettingsView(settings: settings, onCapture: onCaptureScreenshot)
-            self.screenshotView = screenshotView
-            let saveSettingsView = screenshotSaveSettingsView ?? ScreenshotSaveSettingsView(
-                settings: settings,
-                onShortcutChange: onScreenshotShortcutChange,
-                onRecordingChanged: onScreenshotShortcutRecordingChanged
-            )
-            screenshotSaveSettingsView = saveSettingsView
-            let stack = NSStackView(views: [screenshotView, separatorView(), saveSettingsView])
-            stack.orientation = .vertical
-            stack.spacing = 24
-            configureSettingsPageStack(stack)
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            content = stack
+            content = makeScreenshotPageView()
         case .twitch:
-            let twitchView = TwitchSettingsView(
+            let view = TwitchSettingsView(
                 twitchNotificationView: TwitchNotificationView(
                     settings: settings,
                     controller: twitchNotificationController
                 )
             )
-            self.twitchView = twitchView
-            content = twitchView
+            twitchView = view
+            content = view
         case .discord:
-            let discordInstallerView = self.discordInstallerView ?? DiscordInstallerView()
-            discordInstallerView.onOperationFinished = { [weak self] in
-                self?.releaseDiscordInstallerViewIfWindowClosed()
-            }
-            self.discordInstallerView = discordInstallerView
-            content = discordInstallerView
+            content = makeDiscordPageView()
         case .audio:
-            let audioView = AudioSettingsView(
+            let view = AudioSettingsView(
                 settings: settings,
                 microphoneToastOptionsMenu: microphoneToastOptionsMenu
             )
-            self.audioView = audioView
-            content = audioView
+            audioView = view
+            content = view
         case .outputVolume:
-            let outputVolumeView = OutputVolumeSettingsView(menu: outputVolumeMenu)
-            self.outputVolumeView = outputVolumeView
-            content = outputVolumeView
+            content = makeOutputVolumePageView()
         case .appearance:
-            let appearanceView = AppearanceSettingsView(settings: settings)
-            self.appearanceView = appearanceView
-            content = appearanceView
+            let view = AppearanceSettingsView(settings: settings)
+            appearanceView = view
+            content = view
         case .selection:
-            let selectionPreferencesView = TextSelectionPreferencesView(settings: settings)
-            self.selectionPreferencesView = selectionPreferencesView
-            content = selectionPreferencesView
+            content = makeSelectionPageView()
         case .permissions:
-            let permissionsView = PermissionsSettingsView()
-            self.permissionsView = permissionsView
-            content = permissionsView
+            let view = PermissionsSettingsView()
+            permissionsView = view
+            content = view
         case .macCleanup:
-            let cleanupView = MacArtifactCleanupSettingsView(
-                store: macArtifactCleanupStore,
-                coordinator: macArtifactCleanupCoordinator
-            )
-            macCleanupView = cleanupView
-            macArtifactCleanupCoordinator.onChange = { [weak cleanupView] in cleanupView?.refresh() }
-            content = cleanupView
+            content = makeMacCleanupPageView()
         case .tunables:
-            let tunablesView = TunablesSettingsView(settings: settings)
-            self.tunablesView = tunablesView
-            content = tunablesView
+            let view = TunablesSettingsView(settings: settings)
+            tunablesView = view
+            content = view
         case .links:
-            let linkRoutingView = LinkRoutingSettingsView(
+            let view = LinkRoutingSettingsView(
                 routingController: linkRoutingController,
                 settings: settings
             )
-            self.linkRoutingView = linkRoutingView
-            content = linkRoutingView
+            linkRoutingView = view
+            content = view
         }
         return Self.makeScrollablePage(content: content)
     }
+
+
+    private func makeScreenshotPageView() -> NSView {
+        let screenshotView = ScreenshotSettingsView(
+            settings: settings,
+            onCapture: onCaptureScreenshot
+        )
+        self.screenshotView = screenshotView
+        let saveSettingsView = screenshotSaveSettingsView ?? ScreenshotSaveSettingsView(
+            settings: settings,
+            onShortcutChange: onScreenshotShortcutChange,
+            onRecordingChanged: onScreenshotShortcutRecordingChanged
+        )
+        screenshotSaveSettingsView = saveSettingsView
+        let stack = NSStackView(views: [screenshotView, separatorView(), saveSettingsView])
+        stack.orientation = .vertical
+        stack.spacing = 24
+        configureSettingsPageStack(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        return stack
+    }
+
+    private func makeDiscordPageView() -> NSView {
+        let installerView = discordInstallerView ?? DiscordInstallerView()
+        installerView.onOperationFinished = { [weak self] in
+            self?.releaseDiscordInstallerViewIfWindowClosed()
+        }
+        discordInstallerView = installerView
+        return installerView
+    }
+
+    private func makeOutputVolumePageView() -> NSView {
+        let outputVolumeView = OutputVolumeSettingsView(menu: outputVolumeMenu)
+        self.outputVolumeView = outputVolumeView
+        return outputVolumeView
+    }
+
+    private func makeSelectionPageView() -> NSView {
+        let selectionPreferencesView = TextSelectionPreferencesView(settings: settings)
+        self.selectionPreferencesView = selectionPreferencesView
+        return selectionPreferencesView
+    }
+
+    private func makeMacCleanupPageView() -> NSView {
+        let cleanupView = MacArtifactCleanupSettingsView(
+            store: macArtifactCleanupStore,
+            coordinator: macArtifactCleanupCoordinator
+        )
+        macCleanupView = cleanupView
+        macArtifactCleanupCoordinator.onChange = { [weak cleanupView] in cleanupView?.refresh() }
+        return cleanupView
+    }
+
+
 
     private func separatorView() -> NSView {
         let separator = NSBox()

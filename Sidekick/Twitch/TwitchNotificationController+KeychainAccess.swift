@@ -50,7 +50,7 @@ extension TwitchNotificationController {
         tokenOwner.refreshStoredTokenState { [weak self] state in
             guard let self,
                   !self.terminating,
-                  self.settings.twitchNotificationsEnabled,
+                  self.settings.twitchNotificationsAvailable,
                   !self.tokenOwner.isSaving,
                   !self.keychainAccessPromptOwner.isRequesting else { return }
             self.applySettings(storedTokenState: state)
@@ -59,11 +59,14 @@ extension TwitchNotificationController {
     }
 
     func requestKeychainAccessAtStartup() async {
+        guard settings.twitchNotificationsAvailable else { return }
         let mutationGeneration = tokenOwner.mutationGeneration
         guard let result = await keychainAccessPromptOwner.requestAtStartup(onStarted: { [weak self] in
             self?.onStateChange?()
         }) else { return }
-        guard !Task.isCancelled, tokenOwner.mutationGeneration == mutationGeneration else {
+        guard !Task.isCancelled,
+              settings.twitchNotificationsAvailable,
+              tokenOwner.mutationGeneration == mutationGeneration else {
             keychainAccessPromptOwner.finishRequest()
             return
         }

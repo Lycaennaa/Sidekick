@@ -4,6 +4,7 @@ import AppKit
 final class ScreenshotCaptureMenu: NSObject {
     private let onCaptureScreen: () -> Void
     private let captureScreenItem = NSMenuItem(title: "Capture Screen", action: nil, keyEquivalent: "")
+    private let separatorItem = NSMenuItem.separator()
     private weak var statusMenu: NSMenu?
 
     init(onCaptureScreen: @escaping () -> Void) {
@@ -16,7 +17,12 @@ final class ScreenshotCaptureMenu: NSObject {
     func add(to menu: NSMenu) {
         statusMenu = menu
         menu.addItem(captureScreenItem)
-        menu.addItem(.separator())
+        menu.addItem(separatorItem)
+    }
+
+    func refresh(isEnabled: Bool) {
+        captureScreenItem.isHidden = !isEnabled
+        separatorItem.isHidden = !isEnabled
     }
 
     @objc func captureScreen() {

@@ -5,15 +5,21 @@ final class TemporaryVolumeFeature {
     let menu: TemporaryVolumeMenu
 
     private let controller: TemporaryVolumeController
+    private let isEnabled: () -> Bool
+    private var previousIsEnabled: Bool
 
     init(
+        isEnabled: @escaping () -> Bool,
         onStateChange: @escaping () -> Void,
         onFailure: @escaping (TemporaryVolumeError) -> Void,
         onEvent: @escaping (TemporaryVolumeEvent) -> Void
     ) {
         let controller = TemporaryVolumeController()
         self.controller = controller
+        self.isEnabled = isEnabled
+        previousIsEnabled = isEnabled()
         menu = TemporaryVolumeMenu(
+            isEnabled: isEnabled,
             devices: { controller.outputDevices() },
             isActive: { controller.hasActiveTimer(for: $0) },
             isPending: { controller.hasPendingTimer(for: $0) },
@@ -36,6 +42,16 @@ final class TemporaryVolumeFeature {
         controller.onEvent = onEvent
     }
 
+    func applySettings() {
+        let enabled = isEnabled()
+        let wasEnabled = previousIsEnabled
+        previousIsEnabled = enabled
+        if wasEnabled && !enabled {
+            controller.stop()
+        }
+        menu.refresh()
+    }
+
     func refresh() {
         menu.refresh()
     }
@@ -45,6 +61,7 @@ final class TemporaryVolumeFeature {
     }
 
     func restoreAll() {
+        guard isEnabled() else { return }
         controller.restoreAll()
     }
 

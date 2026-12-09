@@ -121,21 +121,28 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         self.onQuit = onQuit
         super.init()
         installMenu()
-        refresh(toolState: settings.clipboardToastEnabled ? .active : .disabled)
+        refresh(toolState: settings.clipboardToastAvailable ? .active : .disabled)
     }
 
     func refresh(toolState: ToolState) {
+        screenshotCaptureMenu.refresh(isEnabled: settings.screenshotCaptureEnabled)
         let enabled = toolState != .disabled
         clipboardToastItem.state = enabled ? .on : .off
+        clipboardToastItem.isEnabled = settings.clipboardFeaturesEnabled
         markdownClipboardItem.state = settings.markdownClipboardCleanerEnabled ? .on : .off
-        cleanMarkdownNowItem.isEnabled = true
+        markdownClipboardItem.isEnabled = settings.clipboardFeaturesEnabled
+        cleanMarkdownNowItem.isEnabled = settings.markdownCleanupAvailable
         imageConversionItem.state = settings.imageConversionEnabled ? .on : .off
+        imageConversionItem.isEnabled = settings.clipboardFeaturesEnabled
         twitchNotificationsItem.state = settings.twitchNotificationsEnabled ? .on : .off
+        twitchNotificationsItem.isEnabled = settings.notificationFeaturesEnabled
         clearURLsClipboardItem.state = clearURLsClipboardAvailable && settings.clearURLsClipboardEnabled ? .on : .off
-        clearURLsClipboardItem.isEnabled = clearURLsClipboardAvailable
+        clearURLsClipboardItem.isEnabled = clearURLsClipboardAvailable && settings.clipboardFeaturesEnabled
         microphoneToastItem.state = settings.microphoneToastEnabled ? .on : .off
-        microphoneToastOptionsItem.isEnabled = settings.microphoneToastEnabled
-        let volumeIsActive = temporaryVolumeFeature.hasActiveTimers()
+        microphoneToastItem.isEnabled = settings.notificationFeaturesEnabled
+        microphoneToastOptionsItem.isEnabled = settings.microphoneNotificationsAvailable
+        temporaryVolumeItem.isHidden = !settings.temporaryVolumeControlsEnabled
+        let volumeIsActive = settings.temporaryVolumeControlsEnabled && temporaryVolumeFeature.hasActiveTimers()
         resetVolumeItem.isHidden = !volumeIsActive
         resetVolumeItem.isEnabled = volumeIsActive
 
@@ -180,7 +187,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
     func refreshTemporaryVolumeMenu() {
         temporaryVolumeFeature.refresh()
-        let volumeIsActive = temporaryVolumeFeature.hasActiveTimers()
+        temporaryVolumeItem.isHidden = !settings.temporaryVolumeControlsEnabled
+        let volumeIsActive = settings.temporaryVolumeControlsEnabled && temporaryVolumeFeature.hasActiveTimers()
         resetVolumeItem.isHidden = !volumeIsActive
         resetVolumeItem.isEnabled = volumeIsActive
     }
@@ -223,31 +231,37 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggleClipboardToast() {
+        guard settings.clipboardFeaturesEnabled else { return }
         settings.clipboardToastEnabled.toggle()
     }
 
     @objc private func toggleMarkdownClipboardCleaner() {
+        guard settings.clipboardFeaturesEnabled else { return }
         settings.markdownClipboardCleanerEnabled.toggle()
     }
 
     @objc private func toggleMicrophoneToast() {
+        guard settings.notificationFeaturesEnabled else { return }
         settings.microphoneToastEnabled.toggle()
     }
 
     @objc private func toggleTwitchNotifications() {
+        guard settings.notificationFeaturesEnabled else { return }
         onToggleTwitchNotifications()
     }
 
     @objc private func toggleImageConversion() {
+        guard settings.clipboardFeaturesEnabled else { return }
         settings.imageConversionEnabled.toggle()
     }
 
     @objc private func toggleClearURLsClipboard() {
-        guard clearURLsClipboardAvailable else { return }
+        guard clearURLsClipboardAvailable, settings.clipboardFeaturesEnabled else { return }
         settings.clearURLsClipboardEnabled.toggle()
     }
 
     @objc private func cleanMarkdown() {
+        guard settings.markdownCleanupAvailable else { return }
         onCleanMarkdown()
     }
     @objc private func selectDuration(_ sender: NSMenuItem) {
@@ -276,6 +290,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     @objc private func resetVolume() {
+        guard settings.temporaryVolumeControlsEnabled else { return }
         statusItem.menu?.cancelTracking()
         temporaryVolumeFeature.restoreAll()
     }

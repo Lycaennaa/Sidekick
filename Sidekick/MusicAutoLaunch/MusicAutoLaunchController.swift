@@ -41,7 +41,7 @@ final class MusicAutoLaunchController: NSObject {
     }
 
     func applySettings() {
-        guard settings.musicAutoLaunchBlockingEnabled else {
+        guard settings.musicLaunchBlockingAvailable else {
             stop()
             return
         }
@@ -78,7 +78,7 @@ final class MusicAutoLaunchController: NSObject {
     }
 
     @objc private func applicationDidLaunch(_ notification: Notification) {
-        guard settings.musicAutoLaunchBlockingEnabled,
+        guard settings.musicLaunchBlockingAvailable,
               let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey]
                 as? NSRunningApplication else {
             return
@@ -87,7 +87,7 @@ final class MusicAutoLaunchController: NSObject {
     }
 
     private func closeIfBlocked(_ application: NSRunningApplication) {
-        guard settings.musicAutoLaunchBlockingEnabled,
+        guard settings.musicLaunchBlockingAvailable,
               let bundleIdentifier = application.bundleIdentifier,
               blockedBundleIdentifiers.contains(bundleIdentifier) else {
             return
@@ -144,7 +144,7 @@ final class MusicAutoLaunchController: NSObject {
         }
         cancelPendingTermination(for: processIdentifier)
 
-        guard settings.musicAutoLaunchBlockingEnabled,
+        guard settings.musicLaunchBlockingAvailable,
               let replacementURL = configuredReplacementURL() else {
             return
         }

@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var systemAppearanceObservation: NSKeyValueObservation?
     var utilityToastGeneration: UInt64 = UInt64.max / 2
     var clipboardImageConversionOwnership = ClipboardImageConversionOwnership()
+    var clipboardFeatureAvailabilityWasEnabled: Bool?
     var utilityToastPresentationToken: UInt64 = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -71,7 +72,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         let newFileURLs = urls.filter { $0.scheme?.lowercased() == "sidekick-new-file" }
+        if settings.finderIntegrationEnabled {
         FinderNewFileRequestHandler.handle(newFileURLs)
+        }
 
         let webURLs = urls.filter {
             ["http", "https"].contains($0.scheme?.lowercased() ?? "")
@@ -186,7 +189,7 @@ extension AppDelegate {
 
         let clipboardTokenizer = ClipboardTokenizer()
         self.clipboardTokenizer = clipboardTokenizer
-        if settings.selectionTokenCountsEnabled || settings.clipboardTokenCountsEnabled {
+        if settings.selectionTokenCountsEnabled || settings.clipboardTokenCountsAvailable {
             Task(priority: .utility) {
                 // If warm-up fails, token requests can still retry lazily.
                 try? await clipboardTokenizer.preload()
@@ -297,7 +300,7 @@ extension AppDelegate {
             }
         )
         clipboardImageConversionHotKey = GlobalHotKey(shortcut: .clipboardImageConversion) { [weak self] in
-            guard let self, self.settings.imageConversionEnabled else { return }
+            guard let self, self.settings.clipboardImageConversionAvailable else { return }
             self.startImageConversion()
         }
     }
@@ -320,11 +323,11 @@ extension AppDelegate {
         clipboardMarkdownController = ClipboardMarkdownController(
             tokenizer: clipboardTokenizer,
             tokenCountsEnabled: { [weak self] in
-                self?.settings.clipboardTokenCountsEnabled ?? false
+                self?.settings.clipboardTokenCountsAvailable ?? false
             }
         )
         clipboardMarkdownHotKey = GlobalHotKey(shortcut: .cleanMarkdown) { [weak self] in
-            guard let self, self.settings.markdownClipboardCleanerEnabled else { return }
+            guard let self, self.settings.markdownCleanupAvailable else { return }
             self.cleanMarkdownClipboard(trigger: .hotKey)
         }
     }
@@ -376,6 +379,7 @@ extension AppDelegate {
 
     private func installTemporaryVolumeFeature() {
         temporaryVolumeFeature = TemporaryVolumeFeature(
+            isEnabled: { [weak self] in self?.settings.temporaryVolumeControlsEnabled == true },
             onStateChange: { [weak self] in
                 self?.statusMenuController?.refreshTemporaryVolumeMenu()
             },
@@ -414,7 +418,8 @@ extension AppDelegate {
                 self?.captureScreenshotToClipboard(cursorOverride: nil, mode: .copy)
             },
             onToggleTwitchNotifications: { [weak self] in
-                self?.settings.twitchNotificationsEnabled.toggle()
+                guard let self, self.settings.notificationFeaturesEnabled else { return }
+                self.settings.twitchNotificationsEnabled.toggle()
             },
             onPause: { [weak clipboardToastController] interval in
                 clipboardToastController?.pause(for: interval)
@@ -459,6 +464,7 @@ extension AppDelegate {
             self.syncClearURLsClipboardCleaner()
             self.microphoneToastController?.applySettings()
             self.musicAutoLaunchController?.applySettings()
+            self.syncFeatureAvailability()
             self.refreshStatusMenu()
             self.toolsWindowController?.refreshSettings()
         }
@@ -491,14 +497,13 @@ extension AppDelegate {
     private func startServices() {
         syncImageConversionHotKey()
         syncMarkdownHotKey()
-        startScreenshotSaveAndClipboardHotKey()
+        syncFeatureAvailability()
         syncClearURLsClipboardCleaner()
         installWorkspaceObservers()
-        installFinderCutPasteShortcutController()
         musicAutoLaunchController?.applySettings()
         clipboardToastController?.start()
         clipboardAutoImageConversionController?.start()
-        if let controller = twitchNotificationController {
+        if settings.twitchNotificationsAvailable, let controller = twitchNotificationController {
             Task { @MainActor [weak controller] in
                 await controller?.requestKeychainAccessAtStartup()
             }

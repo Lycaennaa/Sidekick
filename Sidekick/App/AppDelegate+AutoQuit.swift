@@ -10,6 +10,8 @@ extension AppDelegate {
         twitchNotificationController?.onAutoQuitForceQuitCancellation = { [weak controller] identifier in
             controller?.forceQuitCancellationRequested(notificationIdentifier: identifier)
         }
-        controller.start()
+        if settings.automationFeaturesEnabled {
+            controller.start()
+        }
     }
 }

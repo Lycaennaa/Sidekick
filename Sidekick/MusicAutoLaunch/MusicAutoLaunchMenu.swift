@@ -24,6 +24,7 @@ final class MusicAutoLaunchMenu: NSObject {
 
     func refresh() {
         blockingItem.state = settings.musicAutoLaunchBlockingEnabled ? .on : .off
+        blockingItem.isEnabled = settings.automationFeaturesEnabled
         if let replacementURL = settings.musicAutoLaunchReplacementURL {
             let name = replacementURL.isFileURL
                 ? replacementURL.deletingPathExtension().lastPathComponent
@@ -76,6 +77,7 @@ final class MusicAutoLaunchMenu: NSObject {
     }
 
     @objc private func toggleBlocking() {
+        guard settings.automationFeaturesEnabled else { return }
         settings.musicAutoLaunchBlockingEnabled.toggle()
     }
 

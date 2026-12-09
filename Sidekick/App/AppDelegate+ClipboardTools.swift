@@ -72,7 +72,7 @@ extension AppDelegate {
             clipboardImageConversionHotKey?.stop()
             return
         }
-        guard settings.imageConversionEnabled else {
+        guard settings.clipboardImageConversionAvailable else {
             clipboardImageConversionHotKey?.stop()
             clipboardImageConversionOwnership.cancelPendingUtilityOperationIfNotAutomatic(
                 utilityGeneration: utilityToastGeneration,
@@ -94,7 +94,7 @@ extension AppDelegate {
     }
 
     func startImageConversion() {
-        guard !isTerminating, settings.imageConversionEnabled else { return }
+        guard !isTerminating, settings.clipboardImageConversionAvailable else { return }
         performImageConversion(.manual)
     }
 
@@ -102,7 +102,7 @@ extension AppDelegate {
         capture: ClipboardImageConversionCapture,
         outputFormat: ClipboardImageFormat
     ) {
-        guard !isTerminating, settings.automaticImageConversionEnabled else { return }
+        guard !isTerminating, settings.automaticClipboardImageConversionAvailable else { return }
         switch capture {
         case let .source(capturedSource):
             performImageConversion(.automatic(capturedSource, outputFormat: outputFormat))
@@ -148,7 +148,7 @@ extension AppDelegate {
             clipboardMarkdownHotKey?.stop()
             return
         }
-        guard settings.markdownClipboardCleanerEnabled else {
+        guard settings.markdownCleanupAvailable else {
             clipboardMarkdownHotKey?.stop()
             cancelPendingMarkdownHotKeyCleaning()
             return
@@ -179,7 +179,7 @@ extension AppDelegate {
     func cleanMarkdownClipboard(
         trigger: MarkdownCleaningTrigger = .manual
     ) {
-        guard !isTerminating else { return }
+        guard !isTerminating, settings.markdownCleanupAvailable else { return }
         guard let clipboardMarkdownController else { return }
         let generation = beginUtilityOperation()
         let mutationGeneration = beginClipboardMutation()
