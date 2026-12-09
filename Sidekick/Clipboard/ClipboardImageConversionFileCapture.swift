@@ -149,7 +149,17 @@ enum ClipboardImageConversionFileCapture {
                 excludedImage: false
             )
         case .timedOut:
-            return .terminal(.stale)
+            guard !request.requireImageFileContents,
+                  request.items.contains(where: { item in
+                      item.types.contains { PasteboardTypePolicy.isImage($0) }
+                  }) else {
+                return .terminal(.stale)
+            }
+            return .skipped(
+                fileURLRepresentation(itemIndex),
+                reason: .unavailable,
+                excludedImage: false
+            )
         case .cancelled:
             return .terminal(.stale)
         case .unavailable:
