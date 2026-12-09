@@ -163,17 +163,18 @@ extension AutoQuitController {
         let activeWork = inspection.isPlaybackActive || inspection.hasVisibleProgress
         let hasBlockingModal = inspection.hasBlockingModal
         let previouslyVisible = application.lastVisibleWindow
+        let initialPendingQuitReason = application.pendingQuit?.reason
 
         if hasVisibleWindow {
             application.hasShownVisibleWindow = true
             application.mustShowWindowBeforeLastWindowQuit = false
             application.blockedUntilVisibilityChange = false
-            if application.pendingQuit?.reason == .lastWindow {
+            if initialPendingQuitReason == .lastWindow {
                 cancelPendingQuit(&application, suppressLastWindowRetry: false)
             }
         } else if activeWork {
             application.blockedUntilVisibilityChange = true
-            if application.pendingQuit?.reason == .lastWindow {
+            if initialPendingQuitReason == .lastWindow {
                 cancelPendingQuit(&application, suppressLastWindowRetry: true)
             }
         }
@@ -202,10 +203,10 @@ extension AutoQuitController {
             )
         }
 
-        if let pending = application.pendingQuit {
+        if let pendingQuitReason = application.pendingQuit?.reason {
             let blocked = isAsleep || activeWork || hasBlockingModal
                 || !accessibilityPermissionGranted
-                || (pending.reason == .idle && !inputMonitoringPermissionGranted)
+                || (pendingQuitReason == .idle && !inputMonitoringPermissionGranted)
             updatePendingQuitPause(&application, blocked: blocked, nowUptime: nowUptime)
             if let countdown = application.pendingQuit?.countdown,
                case let .running(until: dueAt) = countdown,
