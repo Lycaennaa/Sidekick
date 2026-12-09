@@ -218,8 +218,9 @@ extension ClipboardImageConversionPasteboardCapture {
         guard !prepared.images.isEmpty else { return emptyCaptureResult(prepared) }
         let targetFormatCount = prepared.images.filter(\.preserveOriginalEncoding).count
         if skipAlreadyOutputFormatFiles,
-           targetFormatCount == prepared.images.count,
-           prepared.skippedImageCount == 0 {
+           targetFormatCount == prepared.images.count {
+            if prepared.failedCount > 0 { return .failed }
+            if prepared.unavailableCount > 0 { return .unavailable }
             return .alreadyOutputFormat
         }
 
@@ -241,8 +242,8 @@ extension ClipboardImageConversionPasteboardCapture {
 
     static func emptyCaptureResult(_ prepared: PreparedImages) -> ClipboardImageConversionCapture {
         if prepared.candidateCount == 0 { return .noImage }
-        if prepared.unavailableCount > 0 { return .unavailable }
         if prepared.failedCount > 0 { return .failed }
+        if prepared.unavailableCount > 0 { return .unavailable }
         return .noImage
     }
 

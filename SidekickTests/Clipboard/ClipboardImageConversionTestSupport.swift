@@ -62,10 +62,8 @@ func noisyPNGData(width: Int, height: Int) throws -> Data {
 }
 
 func temporaryDirectory() throws -> URL {
-    let directory = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .appendingPathComponent(".kilo-tmp/ClipboardImageConversionTests-\(UUID().uuidString)")
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("ClipboardImageConversionTests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     return directory
 }

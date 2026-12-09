@@ -381,7 +381,8 @@ extension ClipboardMarkdownControllerTests {
                 }
                 return markdown
             },
-            payloadReader: InlinePasteboardPayloadReader()
+            payloadReader: InlinePasteboardPayloadReader(),
+            tokenCountsEnabled: { false }
         )
         var results: [ClipboardMarkdownController.Result] = []
 

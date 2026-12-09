@@ -437,9 +437,15 @@ extension ClipboardImageConversionControllerTests {
         pasteboard.clearContents()
         XCTAssertTrue(pasteboard.writeObjects([textItem, imageItem]))
 
-        guard case .converted = await convert(with: controller) else {
-            return XCTFail("Expected later extensionless image file conversion")
+        let result = await convert(with: controller)
+        guard case let .convertedBatch(urls, skippedImageCount: 1) = result else {
+            return XCTFail("Expected later extensionless image conversion after skipping the non-image file, got \(result)")
         }
+        XCTAssertEqual(urls.count, 1)
+        let outputData = try Data(contentsOf: try XCTUnwrap(urls.first))
+        let outputSource = try XCTUnwrap(CGImageSourceCreateWithData(outputData as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetType(outputSource) as String?, ClipboardImageFormat.webP.typeIdentifier)
+        XCTAssertNotNil(CGImageSourceCreateImageAtIndex(outputSource, 0, nil))
     }
 
     @MainActor
@@ -491,9 +497,15 @@ extension ClipboardImageConversionControllerTests {
         pasteboard.clearContents()
         XCTAssertTrue(pasteboard.writeObjects([missingFileItem, imageItem]))
 
-        guard case .converted = await convert(with: controller) else {
-            return XCTFail("Expected image-data fallback conversion")
+        let result = await convert(with: controller)
+        guard case let .convertedBatch(urls, skippedImageCount: 1) = result else {
+            return XCTFail("Expected inline image conversion after skipping the missing file, got \(result)")
         }
+        XCTAssertEqual(urls.count, 1)
+        let outputData = try Data(contentsOf: try XCTUnwrap(urls.first))
+        let outputSource = try XCTUnwrap(CGImageSourceCreateWithData(outputData as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetType(outputSource) as String?, ClipboardImageFormat.webP.typeIdentifier)
+        XCTAssertNotNil(CGImageSourceCreateImageAtIndex(outputSource, 0, nil))
     }
 
     @MainActor

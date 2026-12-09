@@ -342,6 +342,7 @@ final class ClipboardImageConversionLifecycleTests: XCTestCase {
         let sourceItem = NSPasteboardItem()
         XCTAssertTrue(sourceItem.setString(sourceURL.absoluteString, forType: .fileURL))
         XCTAssertTrue(sourceItem.setString("clipboard metadata", forType: .string))
+        XCTAssertTrue(sourceItem.setData(try pngData(width: 2, height: 2), forType: .png))
         let pasteboard = PasteboardSnapshotFakePasteboard(items: [sourceItem])
         let reader = InstallBlockingPayloadReader()
         let directory = try temporaryDirectory()

@@ -147,19 +147,30 @@ final class ClipboardWorkerTests: XCTestCase {
         XCTAssertEqual(completedGenerations, [2])
     }
 
-    func testWebPWorkerStartsReplacementWhileCancelledNativeOperationFinishes() async {
+    func testWebPWorkerStartsReplacementWhileCancelledNativeOperationFinishes() async throws {
         let gate = BlockingGate()
         let probe = BackgroundWorkProbe()
+        let firstStarted = expectation(description: "First WebP conversion started")
+        let replacementStarted = expectation(description: "Replacement WebP conversion started")
+        let firstCancelled = expectation(description: "Cancelled WebP conversion completed")
+        let replacementSucceeded = expectation(description: "Replacement WebP conversion completed")
+        let firstOutputCleaned = expectation(description: "Late cancelled output cleaned")
         let worker = ClipboardImageConversionWorker { source, outputDirectory in
             let id = clipboardWorkerID(source)
             probe.begin(id)
             if id == 1 {
+                firstStarted.fulfill()
                 gate.wait()
+            } else {
+                replacementStarted.fulfill()
             }
+            let outputURL = outputDirectory.appendingPathComponent("\(id).webp")
+            try Data([UInt8(id)]).write(to: outputURL)
             probe.end(id)
-            return outputDirectory.appendingPathComponent("\(id).webp")
+            return outputURL
         }
-        let outputDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let outputDirectory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: outputDirectory) }
         var successfulIDs: [Int] = []
         var cancelledIDs: [Int] = []
         var cleanedIDs: [Int] = []
@@ -171,13 +182,18 @@ final class ClipboardWorkerTests: XCTestCase {
                     preserveOriginalEncoding: false
                 )],
                 outputDirectory: outputDirectory,
-                cleanup: { _ in cleanedIDs.append(id) },
+                cleanup: { _ in
+                    cleanedIDs.append(id)
+                    if id == 1 { firstOutputCleaned.fulfill() }
+                },
                 completion: { result in
                     switch result {
                     case .success:
                         successfulIDs.append(id)
+                        if id == 2 { replacementSucceeded.fulfill() }
                     case .cancelled:
                         cancelledIDs.append(id)
+                        if id == 1 { firstCancelled.fulfill() }
                     case .failure:
                         XCTFail("Unexpected WebP conversion failure")
                     }
@@ -186,31 +202,44 @@ final class ClipboardWorkerTests: XCTestCase {
         }
 
         enqueue(1)
-        await waitUntil { probe.startedIDs == [1] }
+        await fulfillment(of: [firstStarted], timeout: 0.2)
         worker.cancelAll()
         enqueue(2)
 
-        await waitUntil { probe.startedIDs == [1, 2] }
+        await fulfillment(of: [replacementStarted], timeout: 0.2)
         XCTAssertEqual(probe.maximumActiveCount, 2)
 
         gate.open()
-        await waitUntil { successfulIDs == [2] && cleanedIDs == [1] }
+        await fulfillment(of: [firstCancelled, replacementSucceeded, firstOutputCleaned], timeout: 0.2)
+        XCTAssertEqual(successfulIDs, [2])
         XCTAssertEqual(cancelledIDs, [1])
+        XCTAssertEqual(cleanedIDs, [1])
     }
 
-    func testWebPWorkerReplacesPendingWorkAndKeepsOneActiveOperation() async {
+    func testWebPWorkerReplacesPendingWorkAndKeepsOneActiveOperation() async throws {
         let gate = BlockingGate()
         let probe = BackgroundWorkProbe()
+        let firstStarted = expectation(description: "First WebP conversion started")
+        let pendingCancelled = expectation(description: "Replaced pending WebP conversion cancelled")
+        let firstSucceeded = expectation(description: "Active WebP conversion completed")
+        let replacementStarted = expectation(description: "Pending replacement WebP conversion started")
+        let replacementSucceeded = expectation(description: "Pending replacement WebP conversion completed")
         let worker = ClipboardImageConversionWorker { source, outputDirectory in
             let id = clipboardWorkerID(source)
             probe.begin(id)
             if id == 1 {
+                firstStarted.fulfill()
                 gate.wait()
+            } else if id == 3 {
+                replacementStarted.fulfill()
             }
+            let outputURL = outputDirectory.appendingPathComponent("\(id).webp")
+            try Data([UInt8(id)]).write(to: outputURL)
             probe.end(id)
-            return outputDirectory.appendingPathComponent("\(id).webp")
+            return outputURL
         }
-        let outputDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let outputDirectory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: outputDirectory) }
         var successfulIDs: [Int] = []
         var cancelledIDs: [Int] = []
         var cleanedIDs: [Int] = []
@@ -227,8 +256,11 @@ final class ClipboardWorkerTests: XCTestCase {
                     switch result {
                     case .success:
                         successfulIDs.append(id)
+                        if id == 1 { firstSucceeded.fulfill() }
+                        if id == 3 { replacementSucceeded.fulfill() }
                     case .cancelled:
                         cancelledIDs.append(id)
+                        if id == 2 { pendingCancelled.fulfill() }
                     case .failure:
                         XCTFail("Unexpected WebP conversion failure")
                     }
@@ -237,13 +269,14 @@ final class ClipboardWorkerTests: XCTestCase {
         }
 
         enqueue(1)
-        await waitUntil { probe.startedIDs == [1] }
+        await fulfillment(of: [firstStarted], timeout: 0.2)
         enqueue(2)
         enqueue(3)
-        await waitUntil { cancelledIDs == [2] }
+        await fulfillment(of: [pendingCancelled], timeout: 0.2)
 
         gate.open()
-        await waitUntil { successfulIDs == [1, 3] }
+        await fulfillment(of: [firstSucceeded, replacementStarted], timeout: 1)
+        await fulfillment(of: [replacementSucceeded], timeout: 1)
 
         XCTAssertEqual(probe.startedIDs, [1, 3])
         XCTAssertEqual(probe.maximumActiveCount, 1)
@@ -251,6 +284,68 @@ final class ClipboardWorkerTests: XCTestCase {
         XCTAssertEqual(cancelledIDs, [2])
         XCTAssertTrue(cleanedIDs.isEmpty)
     }
+
+    func testWebPWorkerStopsActiveConversionAtCancellationCheckpoint() async throws {
+        let gate = BlockingGate()
+        let started = expectation(description: "Active WebP conversion started")
+        let checkpointReached = expectation(description: "Active conversion observed cancellation")
+        let cancelled = expectation(description: "Active WebP conversion cancelled")
+        let replacementSucceeded = expectation(description: "Replacement WebP conversion succeeded")
+        let worker = ClipboardImageConversionWorker(convert: { source, outputDirectory, _, _, isCancelled in
+            let id = clipboardWorkerID(source.source)
+            if id == 1 {
+                started.fulfill()
+                gate.wait()
+                guard isCancelled() else {
+                    let outputURL = outputDirectory.appendingPathComponent("\(id).webp")
+                    try Data([UInt8(id)]).write(to: outputURL)
+                    return outputURL
+                }
+                checkpointReached.fulfill()
+                throw CancellationError()
+            }
+            let outputURL = outputDirectory.appendingPathComponent("\(id).webp")
+            try Data([UInt8(id)]).write(to: outputURL)
+            return outputURL
+        })
+        let outputDirectory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: outputDirectory) }
+        var firstCancelled = false
+        var secondSucceeded = false
+
+        func enqueue(_ id: Int) {
+            worker.enqueue(
+                images: [ClipboardImageConversionImage(
+                    source: clipboardWorkerSource(id),
+                    preserveOriginalEncoding: false
+                )],
+                outputDirectory: outputDirectory,
+                cleanup: { _ in },
+                completion: { result in
+                    if id == 1, case .cancelled = result {
+                        firstCancelled = true
+                        cancelled.fulfill()
+                    }
+                    if id == 2, case .success = result {
+                        secondSucceeded = true
+                        replacementSucceeded.fulfill()
+                    }
+                }
+            )
+        }
+
+        enqueue(1)
+        await fulfillment(of: [started], timeout: 1)
+        worker.cancelAll()
+        enqueue(2)
+        gate.open()
+
+        await fulfillment(of: [checkpointReached, cancelled, replacementSucceeded], timeout: 0.2)
+        XCTAssertTrue(firstCancelled)
+        XCTAssertTrue(secondSucceeded)
+    }
+
+
 
     func testWebPWorkerCancelsPendingAndCleansLateActiveResult() async {
         let gate = BlockingGate()
@@ -304,51 +399,6 @@ final class ClipboardWorkerTests: XCTestCase {
         XCTAssertEqual(cleanedIDs, [1])
     }
 
-    func testWebPWorkerStopsActiveConversionAtCancellationCheckpoint() async {
-        let started = expectation(description: "Active WebP conversion started")
-        let worker = ClipboardImageConversionWorker(convert: { source, outputDirectory, _, _, isCancelled in
-            let id = clipboardWorkerID(source.source)
-            if id == 1 {
-                started.fulfill()
-                while !isCancelled() {
-                    Thread.sleep(forTimeInterval: 0.001)
-                }
-                throw CancellationError()
-            }
-            return outputDirectory.appendingPathComponent("\(id).webp")
-        })
-        let outputDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        var firstCancelled = false
-        var secondSucceeded = false
-
-        func enqueue(_ id: Int) {
-            worker.enqueue(
-                images: [ClipboardImageConversionImage(
-                    source: clipboardWorkerSource(id),
-                    preserveOriginalEncoding: false
-                )],
-                outputDirectory: outputDirectory,
-                cleanup: { _ in },
-                completion: { result in
-                    if id == 1, case .cancelled = result {
-                        firstCancelled = true
-                    }
-                    if id == 2, case .success = result {
-                        secondSucceeded = true
-                    }
-                }
-            )
-        }
-
-        enqueue(1)
-        await fulfillment(of: [started], timeout: 1)
-        worker.cancelAll()
-        enqueue(2)
-
-        await waitUntil { firstCancelled && secondSucceeded }
-        XCTAssertTrue(firstCancelled)
-        XCTAssertTrue(secondSucceeded)
-    }
 
     private func makeImageRequest(generation: UInt64) -> ClipboardImageEnrichmentRequest {
         ClipboardImageEnrichmentRequest(

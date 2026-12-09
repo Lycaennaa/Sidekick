@@ -149,11 +149,7 @@ enum ClipboardImageConversionFileCapture {
                 excludedImage: false
             )
         case .timedOut:
-            return .skipped(
-                fileURLRepresentation(itemIndex),
-                reason: .unavailable,
-                excludedImage: false
-            )
+            return .terminal(.stale)
         case .cancelled:
             return .terminal(.stale)
         case .unavailable:

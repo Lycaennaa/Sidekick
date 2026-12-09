@@ -311,6 +311,7 @@ extension ClipboardImageConversionPasteboardCapture {
                 ClipboardImageConversionImage(
                     source: .data(data),
                     preserveOriginalEncoding: matchesOutputFormat
+                        && UTType(imageItem.type.rawValue)?.conforms(to: outputFormat.uniformType) == true
                 ),
                 materializedByteCount: materializedByteCount,
                 representation: representation
