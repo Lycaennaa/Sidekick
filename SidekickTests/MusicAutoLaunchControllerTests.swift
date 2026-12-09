@@ -1,6 +1,5 @@
 import AppKit
 import MediaPlayer
-import Synchronization
 import XCTest
 
 @MainActor
@@ -32,7 +31,7 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
         XCTAssertNil(AppSettings.validMusicAutoLaunchReplacementURL("https://user:pass@example.com"))
     }
 
-    func testEnabledBlockerClosesMatchingApplicationLaunchedByWorkspace() throws {
+    func testEnabledBlockerClosesMatchingApplicationLaunchedByWorkspace() async throws {
         let fixtureURL = Bundle(for: Self.self).bundleURL
             .deletingLastPathComponent()
             .appendingPathComponent("musicLaunchFixture.app", isDirectory: true)
@@ -67,10 +66,7 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
             }
         }
 
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.createsNewApplicationInstance = true
-        configuration.activates = false
-        let application = try openApplication(at: fixtureURL, configuration: configuration, in: workspace)
+        guard let application = await openMusicFixture(at: fixtureURL) else { return }
         launchedApplication = application
         XCTAssertEqual(application.bundleIdentifier, Self.fixtureBundleIdentifier)
 
@@ -92,13 +88,13 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
             )
         }
 
-        wait(for: [terminated], timeout: 5)
-        wait(for: [replacementOpened], timeout: 5)
+        await fulfillment(of: [terminated], timeout: 5)
+        await fulfillment(of: [replacementOpened], timeout: 5)
         XCTAssertTrue(application.isTerminated)
         XCTAssertEqual(openedReplacementURLs, [replacementURL])
     }
 
-    func testReplacementIsNotOpenedWhenApplicationCancelsTermination() throws {
+    func testReplacementIsNotOpenedWhenApplicationCancelsTermination() async throws {
         let fixtureURL = Bundle(for: Self.self).bundleURL
             .deletingLastPathComponent()
             .appendingPathComponent("musicLaunchFixture.app", isDirectory: true)
@@ -149,11 +145,10 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
             }
         }
 
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.createsNewApplicationInstance = true
-        configuration.activates = false
-        configuration.arguments = ["--cancel-termination"]
-        let application = try openApplication(at: fixtureURL, configuration: configuration, in: workspace)
+        guard let application = await openMusicFixture(
+            at: fixtureURL,
+            arguments: ["--cancel-termination"]
+        ) else { return }
         launchedApplication = application
         XCTAssertEqual(application.bundleIdentifier, Self.fixtureBundleIdentifier)
 
@@ -165,7 +160,7 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
             )
         }
 
-        wait(for: [terminationCancelled, terminationRequestReturned], timeout: 5)
+        await fulfillment(of: [terminationCancelled, terminationRequestReturned], timeout: 5)
         XCTAssertFalse(application.isTerminated)
         XCTAssertTrue(openedReplacementURLs.isEmpty)
     }
@@ -215,23 +210,23 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
         XCTAssertEqual(commands.map(\.isEnabled), originalStates)
     }
 
-    private func openApplication(
+    private func openMusicFixture(
         at url: URL,
-        configuration: NSWorkspace.OpenConfiguration,
-        in workspace: NSWorkspace
-    ) throws -> NSRunningApplication {
-        let launchCompleted = expectation(description: "Fixture application launch completes")
-        let launchResult = Mutex<(NSRunningApplication?, Error?)>((nil, nil))
-        workspace.openApplication(at: url, configuration: configuration) { runningApplication, error in
-            launchResult.withLock { $0 = (runningApplication, error) }
-            launchCompleted.fulfill()
+        arguments: [String] = []
+    ) async -> NSRunningApplication? {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        configuration.activates = false
+        configuration.arguments = arguments
+        do {
+            return try await NSWorkspace.shared.openApplication(
+                at: url,
+                configuration: configuration
+            )
+        } catch {
+            XCTFail("Could not launch Music fixture: \(error)")
+            return nil
         }
-        wait(for: [launchCompleted], timeout: 10)
-        let (application, launchError) = launchResult.withLock { $0 }
-        if let launchError {
-            throw launchError
-        }
-        return try XCTUnwrap(application)
     }
 
     private struct SettingsFixture {
