@@ -382,20 +382,22 @@ final class MacAutoQuitPlatform: AutoQuitPlatform {
     var isRegisteredAtLogin: Bool { SMAppService.mainApp.status == .enabled }
 
     private func registerNotificationCategory() {
-        let action = UNNotificationAction(
-            identifier: Self.cancelForceQuitAction,
-            title: "Cancel force quit",
-            options: []
-        )
-        let category = UNNotificationCategory(
-            identifier: Self.forceQuitCategory,
-            actions: [action],
-            intentIdentifiers: [],
-            options: []
-        )
-        Task { @MainActor [notificationCenter] in
-            let categories = await notificationCenter.notificationCategories()
-            notificationCenter.setNotificationCategories(categories.union([category]))
+        let categoryIdentifier = Self.forceQuitCategory
+        let actionIdentifier = Self.cancelForceQuitAction
+        notificationCenter.getNotificationCategories { [categoryIdentifier, actionIdentifier] categories in
+            let action = UNNotificationAction(
+                identifier: actionIdentifier,
+                title: "Cancel force quit",
+                options: []
+            )
+            let category = UNNotificationCategory(
+                identifier: categoryIdentifier,
+                actions: [action],
+                intentIdentifiers: [],
+                options: []
+            )
+            UNUserNotificationCenter.current()
+                .setNotificationCategories(categories.union([category]))
         }
     }
 
