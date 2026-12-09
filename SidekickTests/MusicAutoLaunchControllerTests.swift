@@ -1,5 +1,6 @@
 import AppKit
 import MediaPlayer
+import Synchronization
 import XCTest
 
 @MainActor
@@ -31,7 +32,7 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
         XCTAssertNil(AppSettings.validMusicAutoLaunchReplacementURL("https://user:pass@example.com"))
     }
 
-    func testEnabledBlockerClosesMatchingApplicationLaunchedByWorkspace() async throws {
+    func testEnabledBlockerClosesMatchingApplicationLaunchedByWorkspace() throws {
         let fixtureURL = Bundle(for: Self.self).bundleURL
             .deletingLastPathComponent()
             .appendingPathComponent("musicLaunchFixture.app", isDirectory: true)
@@ -69,10 +70,7 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         configuration.activates = false
-        let application = try await workspace.openApplication(
-            at: fixtureURL,
-            configuration: configuration
-        )
+        let application = try openApplication(at: fixtureURL, configuration: configuration, in: workspace)
         launchedApplication = application
         XCTAssertEqual(application.bundleIdentifier, Self.fixtureBundleIdentifier)
 
@@ -94,13 +92,13 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
             )
         }
 
-        await fulfillment(of: [terminated], timeout: 5)
-        await fulfillment(of: [replacementOpened], timeout: 5)
+        wait(for: [terminated], timeout: 5)
+        wait(for: [replacementOpened], timeout: 5)
         XCTAssertTrue(application.isTerminated)
         XCTAssertEqual(openedReplacementURLs, [replacementURL])
     }
 
-    func testReplacementIsNotOpenedWhenApplicationCancelsTermination() async throws {
+    func testReplacementIsNotOpenedWhenApplicationCancelsTermination() throws {
         let fixtureURL = Bundle(for: Self.self).bundleURL
             .deletingLastPathComponent()
             .appendingPathComponent("musicLaunchFixture.app", isDirectory: true)
@@ -155,10 +153,7 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
         configuration.createsNewApplicationInstance = true
         configuration.activates = false
         configuration.arguments = ["--cancel-termination"]
-        let application = try await workspace.openApplication(
-            at: fixtureURL,
-            configuration: configuration
-        )
+        let application = try openApplication(at: fixtureURL, configuration: configuration, in: workspace)
         launchedApplication = application
         XCTAssertEqual(application.bundleIdentifier, Self.fixtureBundleIdentifier)
 
@@ -170,7 +165,7 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
             )
         }
 
-        await fulfillment(of: [terminationCancelled, terminationRequestReturned], timeout: 5)
+        wait(for: [terminationCancelled, terminationRequestReturned], timeout: 5)
         XCTAssertFalse(application.isTerminated)
         XCTAssertTrue(openedReplacementURLs.isEmpty)
     }
@@ -218,6 +213,25 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
 
         XCTAssertFalse(guardController.start())
         XCTAssertEqual(commands.map(\.isEnabled), originalStates)
+    }
+
+    private func openApplication(
+        at url: URL,
+        configuration: NSWorkspace.OpenConfiguration,
+        in workspace: NSWorkspace
+    ) throws -> NSRunningApplication {
+        let launchCompleted = expectation(description: "Fixture application launch completes")
+        let launchResult = Mutex<(NSRunningApplication?, Error?)>((nil, nil))
+        workspace.openApplication(at: url, configuration: configuration) { runningApplication, error in
+            launchResult.withLock { $0 = (runningApplication, error) }
+            launchCompleted.fulfill()
+        }
+        wait(for: [launchCompleted], timeout: 10)
+        let (application, launchError) = launchResult.withLock { $0 }
+        if let launchError {
+            throw launchError
+        }
+        return try XCTUnwrap(application)
     }
 
     private struct SettingsFixture {

@@ -171,7 +171,8 @@ final class MusicAutoLaunchController: NSObject {
 
     private func configuredReplacementURL() -> URL? {
         guard let replacementURL = settings.musicAutoLaunchReplacementURL else { return nil }
-        if let replacementBundleIdentifier = Bundle(url: replacementURL)?.bundleIdentifier,
+        if replacementURL.isFileURL,
+           let replacementBundleIdentifier = Bundle(url: replacementURL)?.bundleIdentifier,
            blockedBundleIdentifiers.contains(replacementBundleIdentifier) {
             return nil
         }
