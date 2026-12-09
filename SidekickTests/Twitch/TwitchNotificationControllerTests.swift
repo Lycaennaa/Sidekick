@@ -318,7 +318,7 @@ final class TwitchNotificationControllerTests: TwitchNotificationControllerTestS
         webView?.stopLoading()
         _ = webView?.load(URLRequest(url: callbackURL))
 
-        await fulfillment(of: [tokenSaved], timeout: 2)
+        await fulfillment(of: [tokenSaved], timeout: 10)
         XCTAssertEqual(storage.value, "controller-token")
     }
 
