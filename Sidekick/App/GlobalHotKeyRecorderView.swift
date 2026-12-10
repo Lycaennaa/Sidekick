@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 
 @MainActor
-final class ScreenshotHotKeyRecorderView: NSView {
+final class GlobalHotKeyRecorderView: NSView {
     private let shortcutLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     private let recordButton = NSButton(title: "Record…", target: nil, action: nil)
@@ -10,14 +10,20 @@ final class ScreenshotHotKeyRecorderView: NSView {
     private let onShortcutChange: (GlobalHotKey.Shortcut) -> Bool
     private let onRecordingChanged: (Bool) -> Void
     private var currentShortcut: GlobalHotKey.Shortcut
+    private let defaultShortcut: GlobalHotKey.Shortcut
+    private let shortcutAccessibilityLabel: String
     private var isRecording = false
 
     init(
         shortcut: GlobalHotKey.Shortcut,
+        defaultShortcut: GlobalHotKey.Shortcut,
+        accessibilityLabel: String,
         onShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
         onRecordingChanged: @escaping (Bool) -> Void
     ) {
         currentShortcut = shortcut
+        self.defaultShortcut = defaultShortcut
+        shortcutAccessibilityLabel = accessibilityLabel
         self.onShortcutChange = onShortcutChange
         self.onRecordingChanged = onRecordingChanged
         super.init(frame: .zero)
@@ -63,13 +69,13 @@ final class ScreenshotHotKeyRecorderView: NSView {
     @objc func beginRecording() {
         guard !isRecording else { return }
         isRecording = true
-        statusLabel.stringValue = "Press a letter or number with ⌘, ⌥, or ⌃. Esc cancels."
+        statusLabel.stringValue = "Press a key with ⌘, ⌥, or ⌃. Esc cancels."
         onRecordingChanged(true)
         window?.makeFirstResponder(self)
     }
 
     @objc private func restoreDefault() {
-        finishRecording(with: .screenshotSaveAndClipboard)
+        finishRecording(with: defaultShortcut)
     }
 
     private func handleRecordingKey(_ event: NSEvent) {
@@ -88,7 +94,7 @@ final class ScreenshotHotKeyRecorderView: NSView {
                 modifiers: modifiers,
                 keyName: keyName
               ) else {
-            statusLabel.stringValue = "Choose an available letter or number with ⌘, ⌥, or ⌃."
+            statusLabel.stringValue = "Choose an available letter, number, or Space with ⌘, ⌥, or ⌃."
             return
         }
         finishRecording(with: shortcut)
@@ -118,7 +124,7 @@ final class ScreenshotHotKeyRecorderView: NSView {
         defaultButton.target = self
         defaultButton.action = #selector(restoreDefault)
         shortcutLabel.font = .monospacedSystemFont(ofSize: 14, weight: .medium)
-        shortcutLabel.setAccessibilityLabel("Save-and-copy screenshot shortcut")
+        shortcutLabel.setAccessibilityLabel(shortcutAccessibilityLabel)
         let row = NSStackView(views: [shortcutLabel, recordButton, defaultButton])
         row.orientation = .horizontal
         row.alignment = .centerY

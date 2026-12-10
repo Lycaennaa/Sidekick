@@ -180,6 +180,8 @@ targets:
       - path: Sidekick/System/FinderFocusDispositionReader.swift
       - path: Sidekick/App/AppSettings.swift
       - path: Sidekick/App/AppSettings+FeatureAvailability.swift
+      - path: Sidekick/App/AppSettings+AppLauncher.swift
+      - path: Sidekick/Launcher
       - path: Sidekick/App/AppSettings+Tunables.swift
       - path: Sidekick/App/AppSettings+Clipboard.swift
       - path: Sidekick/App/AppSettings+MusicAutoLaunch.swift
@@ -192,7 +194,7 @@ targets:
       - path: Sidekick/App/BrowserDefaultHandlerCoordinator.swift
       - path: Sidekick/App/LinkRoutingWorkspace.swift
       - path: Sidekick/App/LinkRoutingSettingsView.swift
-      - path: Sidekick/App/ScreenshotHotKeyRecorderView.swift
+      - path: Sidekick/App/GlobalHotKeyRecorderView.swift
       - path: Sidekick/App/AppTheme.swift
       - path: Sidekick/App/ToolsSidebarViewController.swift
       - path: Sidekick/App/AudioSettingsView.swift

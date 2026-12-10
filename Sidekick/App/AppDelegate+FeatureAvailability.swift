@@ -16,6 +16,11 @@ extension AppDelegate {
             stopScreenshotCapture()
         }
         startScreenshotSaveAndClipboardHotKey()
+        appLauncherFeature?.applySettings(
+            shortcutsEnabled: !isAnyGlobalShortcutRecording
+                && !isTerminating
+                && !applicationTerminationPending
+        )
         temporaryVolumeFeature?.applySettings()
         syncFinderIntegration()
         syncMacArtifactCleanup()
@@ -23,7 +28,10 @@ extension AppDelegate {
     }
 
     func syncFinderIntegration() {
-        guard settings.finderIntegrationEnabled else {
+        guard settings.finderIntegrationEnabled,
+              !isAnyGlobalShortcutRecording,
+              !isTerminating,
+              !applicationTerminationPending else {
             finderCutPasteShortcutController?.stop()
             return
         }

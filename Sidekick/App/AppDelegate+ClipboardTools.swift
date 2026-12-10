@@ -80,7 +80,7 @@ extension AppDelegate {
             )
             return
         }
-        guard !isScreenshotSaveAndCopyHotKeyRecording else {
+        guard !isAnyGlobalShortcutRecording else {
             clipboardImageConversionHotKey?.stop()
             return
         }
@@ -153,7 +153,7 @@ extension AppDelegate {
             cancelPendingMarkdownHotKeyCleaning()
             return
         }
-        guard !isScreenshotSaveAndCopyHotKeyRecording else {
+        guard !isAnyGlobalShortcutRecording else {
             clipboardMarkdownHotKey?.stop()
             return
         }

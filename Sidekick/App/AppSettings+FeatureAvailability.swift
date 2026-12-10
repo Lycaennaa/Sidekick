@@ -11,12 +11,18 @@ private enum FeatureAvailabilityKey {
     static let notificationFeatures = "notificationFeaturesEnabled"
     static let automationFeatures = "automationFeaturesEnabled"
     static let routingFeatures = "routingFeaturesEnabled"
+    static let appLauncher = "appLauncherEnabled"
 }
 
 extension AppSettings {
     var screenshotCaptureEnabled: Bool {
         get { featureAvailabilityEnabled(forKey: FeatureAvailabilityKey.screenshotCapture) }
         set { setFeatureAvailability(newValue, forKey: FeatureAvailabilityKey.screenshotCapture) }
+    }
+
+    var appLauncherEnabled: Bool {
+        get { featureAvailabilityEnabled(forKey: FeatureAvailabilityKey.appLauncher) }
+        set { setFeatureAvailability(newValue, forKey: FeatureAvailabilityKey.appLauncher) }
     }
 
     var discordToolsEnabled: Bool {
@@ -41,8 +47,8 @@ extension AppSettings {
                 NSLog("Could not synchronize Finder integration preference")
             }
             FinderIntegrationSettings.postSettingsChangedNotification(isEnabled: newValue)
-    }
         }
+    }
 
     var macArtifactCleanupEnabled: Bool {
         get { featureAvailabilityEnabled(forKey: FeatureAvailabilityKey.macArtifactCleanup) }

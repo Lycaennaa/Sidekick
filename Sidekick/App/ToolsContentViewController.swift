@@ -7,6 +7,8 @@ final class ToolsContentViewController: NSViewController {
     private let autoQuitController: AutoQuitController
     private let onScreenshotShortcutChange: (GlobalHotKey.Shortcut) -> Bool
     private let onScreenshotShortcutRecordingChanged: (Bool) -> Void
+    private let onAppLauncherShortcutChange: (GlobalHotKey.Shortcut) -> Bool
+    private let onAppLauncherShortcutRecordingChanged: (Bool) -> Void
     private let clearURLsClipboardAvailable: Bool
     private let linkRoutingController: BrowserLinkRoutingController?
     private let microphoneToastOptionsMenu: NSMenu
@@ -41,6 +43,8 @@ final class ToolsContentViewController: NSViewController {
         autoQuitController: AutoQuitController,
         onScreenshotShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
         onScreenshotShortcutRecordingChanged: @escaping (Bool) -> Void,
+        onAppLauncherShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
+        onAppLauncherShortcutRecordingChanged: @escaping (Bool) -> Void,
         clearURLsClipboardAvailable: Bool,
         linkRoutingController: BrowserLinkRoutingController? = nil,
         microphoneToastOptionsMenu: NSMenu,
@@ -55,6 +59,8 @@ final class ToolsContentViewController: NSViewController {
         self.autoQuitController = autoQuitController
         self.onScreenshotShortcutChange = onScreenshotShortcutChange
         self.onScreenshotShortcutRecordingChanged = onScreenshotShortcutRecordingChanged
+        self.onAppLauncherShortcutChange = onAppLauncherShortcutChange
+        self.onAppLauncherShortcutRecordingChanged = onAppLauncherShortcutRecordingChanged
         self.clearURLsClipboardAvailable = clearURLsClipboardAvailable
         self.linkRoutingController = linkRoutingController
         self.microphoneToastOptionsMenu = microphoneToastOptionsMenu
@@ -240,7 +246,11 @@ final class ToolsContentViewController: NSViewController {
         let content: NSView
         switch page {
         case .features:
-            let view = FeaturesSettingsView(settings: settings)
+            let view = FeaturesSettingsView(
+                settings: settings,
+                onAppLauncherShortcutChange: onAppLauncherShortcutChange,
+                onAppLauncherShortcutRecordingChanged: onAppLauncherShortcutRecordingChanged
+            )
             featuresView = view
             content = view
         case .autoQuit:

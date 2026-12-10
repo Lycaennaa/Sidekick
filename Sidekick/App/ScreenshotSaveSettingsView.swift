@@ -5,7 +5,7 @@ final class ScreenshotSaveSettingsView: NSView, NSTextFieldDelegate {
     private let settings: AppSettings
     private let folderLabel = NSTextField(wrappingLabelWithString: "")
     private let templateField = NSTextField()
-    private let shortcutRecorder: ScreenshotHotKeyRecorderView
+    private let shortcutRecorder: GlobalHotKeyRecorderView
     private var isEditingFilenameTemplate = false
 
     init(
@@ -14,8 +14,10 @@ final class ScreenshotSaveSettingsView: NSView, NSTextFieldDelegate {
         onRecordingChanged: @escaping (Bool) -> Void
     ) {
         self.settings = settings
-        shortcutRecorder = ScreenshotHotKeyRecorderView(
+        shortcutRecorder = GlobalHotKeyRecorderView(
             shortcut: settings.screenshotSaveAndCopyShortcut,
+            defaultShortcut: .screenshotSaveAndClipboard,
+            accessibilityLabel: "Save-and-copy screenshot shortcut",
             onShortcutChange: onShortcutChange,
             onRecordingChanged: onRecordingChanged
         )

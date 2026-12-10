@@ -16,6 +16,7 @@ final class AppSettingsFeatureAvailabilityTests: XCTestCase {
         XCTAssertTrue(settings.notificationFeaturesEnabled)
         XCTAssertTrue(settings.automationFeaturesEnabled)
         XCTAssertTrue(settings.screenshotCaptureEnabled)
+        XCTAssertTrue(settings.appLauncherEnabled)
         XCTAssertTrue(settings.discordToolsEnabled)
         XCTAssertTrue(settings.temporaryVolumeControlsEnabled)
         XCTAssertTrue(settings.finderIntegrationEnabled)
@@ -29,6 +30,7 @@ final class AppSettingsFeatureAvailabilityTests: XCTestCase {
         settings.notificationFeaturesEnabled = false
         settings.automationFeaturesEnabled = false
         settings.screenshotCaptureEnabled = false
+        settings.appLauncherEnabled = false
         settings.discordToolsEnabled = false
         settings.temporaryVolumeControlsEnabled = false
         settings.finderIntegrationEnabled = false
@@ -47,6 +49,7 @@ final class AppSettingsFeatureAvailabilityTests: XCTestCase {
         XCTAssertFalse(restored.notificationFeaturesEnabled)
         XCTAssertFalse(restored.automationFeaturesEnabled)
         XCTAssertFalse(restored.screenshotCaptureEnabled)
+        XCTAssertFalse(restored.appLauncherEnabled)
         XCTAssertFalse(restored.discordToolsEnabled)
         XCTAssertFalse(restored.temporaryVolumeControlsEnabled)
         XCTAssertFalse(restored.finderIntegrationEnabled)

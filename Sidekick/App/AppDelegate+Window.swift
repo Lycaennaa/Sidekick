@@ -21,6 +21,12 @@ extension AppDelegate {
             onScreenshotShortcutRecordingChanged: { [weak self] isRecording in
                 self?.setScreenshotSaveAndCopyHotKeyRecording(isRecording)
             },
+            onAppLauncherShortcutChange: { [weak self] shortcut in
+                self?.appLauncherFeature?.updateShortcut(shortcut) ?? false
+            },
+            onAppLauncherShortcutRecordingChanged: { [weak self] isRecording in
+                self?.setAppLauncherShortcutRecording(isRecording)
+            },
             clearURLsClipboardAvailable: clipboardClearURLsController != nil,
             linkRoutingController: browserLinkRoutingController,
             microphoneToastOptionsMenu: statusMenuController.microphoneToastOptionsMenu,

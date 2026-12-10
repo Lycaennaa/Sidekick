@@ -48,6 +48,8 @@ final class AppSettings {
         static let screenshotCursorIncludedByDefault = "screenshotCursorIncludedByDefault"
         static let screenshotCopyAsOutputFormat = "screenshotCopyAsOutputFormat"
         static let screenshotSaveAndCopyShortcut = "screenshotSaveAndCopyShortcut"
+        static let appLauncherShortcut = "appLauncherShortcut"
+        static let appLauncherHiddenApplicationPaths = "appLauncherHiddenApplicationPaths"
         static let musicAutoLaunchBlockingEnabled = "musicAutoLaunchBlockingEnabled"
         static let musicAutoLaunchReplacementURL = "musicAutoLaunchReplacementURL"
         static let appearance = "appearance"

@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var screenshotCaptureController: ScreenshotCaptureController?
     var screenshotSaveAndClipboardHotKey: GlobalHotKey?
     var isScreenshotSaveAndCopyHotKeyRecording = false
+    var isAppLauncherShortcutRecording = false
+    var appLauncherFeature: AppLauncherFeature?
     var isTerminating = false
     var screenshotCaptureTask: Task<Void, Never>?
     var screenshotCaptureRequestID: UUID?
@@ -65,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installTemporaryVolumeFeature()
         installMacArtifactCleanup()
         installMusicAutoLaunchController()
+        installAppLauncherFeature()
         installStatusMenu()
         installSettingsChangeHandler()
         startServices()
@@ -139,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clipboardImageConversionHotKey?.stop()
         clipboardMarkdownHotKey?.stop()
         screenshotSaveAndClipboardHotKey?.stop()
+        appLauncherFeature?.stop()
         finderCutPasteShortcutController?.stop()
     }
 
@@ -403,46 +407,6 @@ extension AppDelegate {
         )
     }
 
-    private func installStatusMenu() {
-        guard let clipboardToastController, let temporaryVolumeFeature else {
-            preconditionFailure("Clipboard and volume features must be installed first")
-        }
-
-        statusMenuController = StatusMenuController(
-            settings: settings,
-            clearURLsClipboardAvailable: clipboardClearURLsController != nil,
-            onShowTools: { [weak self] in self?.showTools() },
-            onShowAutoQuit: { [weak self] in self?.showAutoQuitTools() },
-            onCleanMarkdown: { [weak self] in self?.cleanMarkdownClipboard() },
-            onCaptureScreen: { [weak self] in
-                self?.captureScreenshotToClipboard(cursorOverride: nil, mode: .copy)
-            },
-            onToggleTwitchNotifications: { [weak self] in
-                guard let self, self.settings.notificationFeaturesEnabled else { return }
-                self.settings.twitchNotificationsEnabled.toggle()
-            },
-            onPause: { [weak clipboardToastController] interval in
-                clipboardToastController?.pause(for: interval)
-            },
-            onResume: { [weak clipboardToastController] in
-                clipboardToastController?.resume()
-            },
-            onHideMicrophoneToast: { [weak self] interval in
-                guard let self else { return }
-                if let interval {
-                    self.microphoneToastController?.hideMicrophoneToast(for: interval)
-                } else {
-                    self.microphoneToastController?.hideMicrophoneToastUntilNextActivityChange()
-                }
-            },
-            onShowMicrophoneToast: { [weak self] in
-                self?.microphoneToastController?.showMicrophoneToast()
-            },
-            temporaryVolumeFeature: temporaryVolumeFeature,
-            onQuit: { NSApp.terminate(nil) }
-        )
-    }
-
     private func installMusicAutoLaunchController() {
         musicAutoLaunchController = MusicAutoLaunchController(settings: settings) { [weak self] in
             self?.presentUtilityToast(
@@ -477,6 +441,7 @@ extension AppDelegate {
             guard let self else { return }
             AppTheme.apply(self.settings.appearance)
             self.toastPresentationCoordinator?.refreshAppearance()
+            self.appLauncherFeature?.refreshAppearance()
             self.toolsWindowController?.refreshAppearance()
         }
     }
@@ -490,6 +455,7 @@ extension AppDelegate {
                 guard let self, self.settings.appearance == .system else { return }
                 self.toastPresentationCoordinator?.refreshAppearance()
                 self.toolsWindowController?.refreshAppearance()
+                self.appLauncherFeature?.refreshAppearance()
             }
         }
     }

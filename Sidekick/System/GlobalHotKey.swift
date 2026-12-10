@@ -40,6 +40,11 @@ import Carbon.HIToolbox
             modifiers: UInt32(cmdKey | optionKey | shiftKey),
             keyName: "5"
         )
+        static let appLauncher = Self(
+            keyCode: UInt32(kVK_Space),
+            modifiers: UInt32(optionKey),
+            keyName: "SPACE"
+        )
 
         private init(keyCode: UInt32, modifiers: UInt32, keyName: String) {
             self.keyCode = keyCode
@@ -48,14 +53,17 @@ import Carbon.HIToolbox
         }
 
         static func recorded(keyCode: UInt32, modifiers: UInt32, keyName: String) -> Self? {
-            let normalizedName = keyName.uppercased()
+            let isSpace = keyCode == UInt32(kVK_Space)
+            let normalizedName = isSpace ? "SPACE" : keyName.uppercased()
+            let isAlphaNumeric = normalizedName.count == 1
+                && normalizedName.unicodeScalars.first.map {
+                    (65...90).contains($0.value) || (48...57).contains($0.value)
+                } == true
             guard keyCode <= 127,
                   !reservedKeyCodes.contains(keyCode),
                   modifiers & ~supportedModifierMask == 0,
                   modifiers & requiredModifierMask != 0,
-                  normalizedName.count == 1,
-                  let scalar = normalizedName.unicodeScalars.first,
-                  (65...90).contains(scalar.value) || (48...57).contains(scalar.value) else {
+                  isAlphaNumeric || isSpace else {
                 return nil
             }
             let shortcut = Self(keyCode: keyCode, modifiers: modifiers, keyName: normalizedName)
@@ -68,7 +76,7 @@ import Carbon.HIToolbox
             if modifiers & UInt32(optionKey) != 0 { name += "⌥" }
             if modifiers & UInt32(shiftKey) != 0 { name += "⇧" }
             if modifiers & UInt32(controlKey) != 0 { name += "⌃" }
-            return name + keyName
+            return name + (keyName == "SPACE" ? "Space" : keyName)
         }
 
         func hasSameChord(as other: Self) -> Bool {

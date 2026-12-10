@@ -14,6 +14,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         ("1 Hour", 60 * 60)
     ]
     private let settings: AppSettings
+    private let appLauncherFeature: AppLauncherFeature
+    private let appLauncherItem = NSMenuItem(title: "Open App Launcher", action: nil, keyEquivalent: "")
     private let screenshotCaptureMenu: ScreenshotCaptureMenu
     private let onShowTools: () -> Void
     private let onShowAutoQuit: () -> Void
@@ -89,6 +91,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     init(
         settings: AppSettings,
+        appLauncherFeature: AppLauncherFeature,
         clearURLsClipboardAvailable: Bool,
         onShowTools: @escaping () -> Void,
         onShowAutoQuit: @escaping () -> Void,
@@ -103,6 +106,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         onQuit: @escaping () -> Void
     ) {
         self.settings = settings
+        self.appLauncherFeature = appLauncherFeature
         self.screenshotCaptureMenu = ScreenshotCaptureMenu(onCaptureScreen: onCaptureScreen)
         self.clearURLsClipboardAvailable = clearURLsClipboardAvailable
         self.onShowTools = onShowTools
@@ -126,6 +130,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     func refresh(toolState: ToolState) {
         screenshotCaptureMenu.refresh(isEnabled: settings.screenshotCaptureEnabled)
+        appLauncherItem.isHidden = !settings.appLauncherEnabled
         let enabled = toolState != .disabled
         clipboardToastItem.state = enabled ? .on : .off
         clipboardToastItem.isEnabled = settings.clipboardFeaturesEnabled
@@ -364,6 +369,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 }
 extension StatusMenuController {
     private func addPrimaryMenuItems(to menu: NSMenu) {
+        appLauncherItem.action = #selector(AppLauncherFeature.toggleFromMenu(_:))
+        appLauncherItem.target = appLauncherFeature
+        menu.addItem(appLauncherItem)
+
         let showToolsItem = NSMenuItem(
             title: "Show Tools…",
             action: #selector(showTools),

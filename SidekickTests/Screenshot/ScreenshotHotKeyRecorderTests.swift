@@ -7,8 +7,10 @@ final class ScreenshotHotKeyRecorderTests: XCTestCase {
     func testRecorderRejectsHUDKeyAndAcceptsModifiedHotKey() throws {
         var selectedShortcut: GlobalHotKey.Shortcut?
         var recordingTransitions: [Bool] = []
-        let recorder = ScreenshotHotKeyRecorderView(
+        let recorder = GlobalHotKeyRecorderView(
             shortcut: .screenshotSaveAndClipboard,
+            defaultShortcut: .screenshotSaveAndClipboard,
+            accessibilityLabel: "Screenshot shortcut",
             onShortcutChange: { selectedShortcut = $0; return true },
             onRecordingChanged: { recordingTransitions.append($0) }
         )
@@ -20,6 +22,21 @@ final class ScreenshotHotKeyRecorderTests: XCTestCase {
 
         XCTAssertEqual(selectedShortcut?.displayName, "⌘⌥⇧8")
         XCTAssertEqual(recordingTransitions, [true, false])
+    }
+
+    func testRecorderAcceptsModifiedSpaceShortcut() throws {
+        var selectedShortcut: GlobalHotKey.Shortcut?
+        let recorder = GlobalHotKeyRecorderView(
+            shortcut: .appLauncher,
+            defaultShortcut: .appLauncher,
+            accessibilityLabel: "App launcher shortcut",
+            onShortcutChange: { selectedShortcut = $0; return true },
+            onRecordingChanged: { _ in }
+        )
+        recorder.beginRecording()
+        recorder.keyDown(with: try keyEvent(keyCode: Int(kVK_Space), character: " "))
+
+        XCTAssertEqual(selectedShortcut?.displayName, "⌘⌥⇧Space")
     }
 
     private func keyEvent(keyCode: Int, character: String) throws -> NSEvent {

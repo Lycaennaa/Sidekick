@@ -78,7 +78,7 @@ extension AppDelegate {
 
     func startScreenshotSaveAndClipboardHotKey() {
         guard settings.screenshotCaptureEnabled,
-              !isScreenshotSaveAndCopyHotKeyRecording else {
+              !isAnyGlobalShortcutRecording else {
             screenshotSaveAndClipboardHotKey?.stop()
             return
         }
@@ -99,6 +99,7 @@ extension AppDelegate {
     func updateScreenshotSaveAndCopyHotKey(_ shortcut: GlobalHotKey.Shortcut) -> Bool {
         guard !shortcut.conflictsWithApplicationMenuShortcut else { return false }
         guard !shortcut.hasSameChord(as: .clipboardImageConversion),
+              !shortcut.hasSameChord(as: settings.appLauncherShortcut),
               !shortcut.hasSameChord(as: .cleanMarkdown) else {
             return false
         }
@@ -118,15 +119,10 @@ extension AppDelegate {
         guard isScreenshotSaveAndCopyHotKeyRecording != isRecording else { return }
         isScreenshotSaveAndCopyHotKeyRecording = isRecording
         if isRecording {
-            screenshotSaveAndClipboardHotKey?.stop()
-            clipboardImageConversionHotKey?.stop()
-            clipboardMarkdownHotKey?.stop()
-            return
+            suspendGlobalHotKeysForShortcutRecording()
+        } else {
+            resumeGlobalHotKeysAfterShortcutRecording()
         }
-        guard !isTerminating else { return }
-        syncImageConversionHotKey()
-        syncMarkdownHotKey()
-        startScreenshotSaveAndClipboardHotKey()
     }
 
     private func restoreDefaultScreenshotSaveAndCopyHotKey() -> Bool {

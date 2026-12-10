@@ -30,9 +30,23 @@ final class FeaturesSettingsView: NSView {
 
     private let sections: [Section]
     private let featureSettings: [String: FeatureSetting]
+    private let settings: AppSettings
     private var featureSwitches: [String: NSSwitch] = [:]
+    private let appLauncherShortcutRecorder: GlobalHotKeyRecorderView
 
-    init(settings: AppSettings) {
+    init(
+        settings: AppSettings,
+        onAppLauncherShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
+        onAppLauncherShortcutRecordingChanged: @escaping (Bool) -> Void
+    ) {
+        self.settings = settings
+        appLauncherShortcutRecorder = GlobalHotKeyRecorderView(
+            shortcut: settings.appLauncherShortcut,
+            defaultShortcut: .appLauncher,
+            accessibilityLabel: "App launcher shortcut",
+            onShortcutChange: onAppLauncherShortcutChange,
+            onRecordingChanged: onAppLauncherShortcutRecordingChanged
+        )
         let sections = [
             Self.makeClipboardSection(settings: settings),
             Self.makeNotificationSection(settings: settings),
@@ -102,6 +116,13 @@ final class FeaturesSettingsView: NSView {
     private static func makeFeatureControlSection(settings: AppSettings) -> Section {
         Section(features: [
             FeatureSetting(
+                identifier: "appLauncher",
+                title: "App launcher",
+                detail: "Search and open installed Mac apps from a keyboard shortcut or the menu bar.",
+                isEnabled: { settings.appLauncherEnabled },
+                setEnabled: { settings.appLauncherEnabled = $0 }
+            ),
+            FeatureSetting(
                 identifier: "screenshots",
                 title: "Screenshot capture",
                 detail: "Enable Capture Screen and the screenshot save and copy shortcut.",
@@ -156,6 +177,7 @@ final class FeaturesSettingsView: NSView {
             guard let featureSwitch = featureSwitches[identifier] else { continue }
             featureSwitch.state = setting.isEnabled() ? .on : .off
         }
+        appLauncherShortcutRecorder.refresh(shortcut: settings.appLauncherShortcut)
     }
 
     @objc private func toggleFeature(_ sender: NSSwitch) {
@@ -191,6 +213,7 @@ final class FeaturesSettingsView: NSView {
                 stack.addArrangedSubview(makeToggleRow(for: feature))
             }
         }
+        stack.addArrangedSubview(makeAppLauncherShortcutSetting())
 
         configureSettingsPageStack(stack)
         addSubview(stack)
@@ -200,6 +223,23 @@ final class FeaturesSettingsView: NSView {
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
+    }
+
+    private func makeAppLauncherShortcutSetting() -> NSView {
+        let title = NSTextField(labelWithString: "App launcher shortcut")
+        title.font = .systemFont(ofSize: 14, weight: .semibold)
+        let detail = NSTextField(wrappingLabelWithString: "Press a new key combination to change it.")
+        detail.textColor = .secondaryLabelColor
+        let labels = NSStackView(views: [title, detail])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 4
+
+        let row = NSStackView(views: [labels, appLauncherShortcutRecorder])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 18
+        return row
     }
 
     private func makeToggleRow(for feature: FeatureSetting) -> NSView {

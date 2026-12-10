@@ -24,6 +24,50 @@ extension AppDelegate {
         mainMenu.addItem(editMenuItem)
         NSApp.mainMenu = mainMenu
     }
+func installStatusMenu() {
+        guard let clipboardToastController,
+              let temporaryVolumeFeature,
+              let appLauncherFeature else {
+            preconditionFailure("Menu features must be installed first")
+        }
+
+        statusMenuController = StatusMenuController(
+            settings: settings,
+            appLauncherFeature: appLauncherFeature,
+            clearURLsClipboardAvailable: clipboardClearURLsController != nil,
+            onShowTools: { [weak self] in self?.showTools() },
+            onShowAutoQuit: { [weak self] in self?.showAutoQuitTools() },
+            onCleanMarkdown: { [weak self] in self?.cleanMarkdownClipboard() },
+            onCaptureScreen: { [weak self] in
+                self?.captureScreenshotToClipboard(cursorOverride: nil, mode: .copy)
+            },
+            onToggleTwitchNotifications: { [weak self] in
+                guard let self, self.settings.notificationFeaturesEnabled else { return }
+                self.settings.twitchNotificationsEnabled.toggle()
+            },
+            onPause: { [weak clipboardToastController] interval in
+                clipboardToastController?.pause(for: interval)
+            },
+            onResume: { [weak clipboardToastController] in
+                clipboardToastController?.resume()
+            },
+            onHideMicrophoneToast: { [weak self] interval in
+                guard let self else { return }
+                if let interval {
+                    self.microphoneToastController?.hideMicrophoneToast(for: interval)
+                } else {
+                    self.microphoneToastController?.hideMicrophoneToastUntilNextActivityChange()
+                }
+            },
+            onShowMicrophoneToast: { [weak self] in
+                self?.microphoneToastController?.showMicrophoneToast()
+            },
+            temporaryVolumeFeature: temporaryVolumeFeature,
+            onQuit: { NSApp.terminate(nil) }
+        )
+    }
+
+
     func refreshStatusMenu() {
         let state: StatusMenuController.ToolState
         switch clipboardToastController?.status {

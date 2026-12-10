@@ -53,6 +53,7 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         for identifier in [
             "clipboardMaster", "notificationMaster", "automationMaster", "routingMaster",
             "screenshots", "discordTools", "temporaryVolume", "finderIntegration",
+            "appLauncher",
             "macCleanup", "selectionPopup"
         ] {
             try setSwitch(identifier, to: .off, in: switches)
@@ -128,6 +129,8 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
             autoQuitController: autoQuitController,
             onScreenshotShortcutChange: { _ in true },
             onScreenshotShortcutRecordingChanged: { _ in },
+            onAppLauncherShortcutChange: { _ in true },
+            onAppLauncherShortcutRecordingChanged: { _ in },
             clearURLsClipboardAvailable: true,
             linkRoutingController: linkRoutingController,
             microphoneToastOptionsMenu: NSMenu(),
@@ -176,6 +179,7 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
                 "automationMaster",
                 "routingMaster",
                 "screenshots",
+                "appLauncher",
                 "discordTools",
                 "temporaryVolume",
                 "finderIntegration",
@@ -188,6 +192,7 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         XCTAssertTrue(switches["automationMaster"]?.state == .on)
         XCTAssertTrue(switches["routingMaster"]?.state == .on)
         XCTAssertTrue(switches["screenshots"]?.state == .on)
+        XCTAssertTrue(switches["appLauncher"]?.state == .on)
         XCTAssertTrue(switches["discordTools"]?.state == .on)
         XCTAssertTrue(switches["temporaryVolume"]?.state == .on)
         XCTAssertTrue(switches["finderIntegration"]?.state == .on)
@@ -210,6 +215,8 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         XCTAssertTrue(settings.linkRoutingEnabled)
         try setSwitch("screenshots", to: .off, in: switches)
         XCTAssertFalse(settings.screenshotCaptureEnabled)
+        try setSwitch("appLauncher", to: .off, in: switches)
+        XCTAssertFalse(settings.appLauncherEnabled)
         try setSwitch("discordTools", to: .off, in: switches)
         XCTAssertFalse(settings.discordToolsEnabled)
         try setSwitch("temporaryVolume", to: .off, in: switches)
