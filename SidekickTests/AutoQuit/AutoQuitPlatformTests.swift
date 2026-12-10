@@ -15,6 +15,53 @@ final class AutoQuitPlatformTests: XCTestCase {
         })
     }
 
+    func testInstalledSidekickIsExcludedWithoutExcludingOtherApplications() {
+        let sidekickBundleIdentifier = "com.example.Sidekick"
+        let installedBundleURL = URL(fileURLWithPath: "/Applications/Sidekick.app")
+
+        XCTAssertTrue(shouldExcludeSidekickFromAutoQuit(
+            applicationBundleIdentifier: sidekickBundleIdentifier,
+            applicationBundleURL: installedBundleURL,
+            isCurrentProcess: false,
+            sidekickBundleIdentifier: sidekickBundleIdentifier,
+            sidekickBuildCount: 2
+        ))
+        XCTAssertFalse(shouldExcludeSidekickFromAutoQuit(
+            applicationBundleIdentifier: "com.example.Editor",
+            applicationBundleURL: URL(fileURLWithPath: "/Applications/Editor.app"),
+            isCurrentProcess: false,
+            sidekickBundleIdentifier: sidekickBundleIdentifier,
+            sidekickBuildCount: 2
+        ))
+        XCTAssertFalse(shouldExcludeSidekickFromAutoQuit(
+            applicationBundleIdentifier: sidekickBundleIdentifier,
+            applicationBundleURL: URL(fileURLWithPath: "/Applications Backup/Sidekick.app"),
+            isCurrentProcess: true,
+            sidekickBundleIdentifier: sidekickBundleIdentifier,
+            sidekickBuildCount: 2
+        ))
+    }
+
+    func testCurrentSidekickBuildIsExcludedOnlyWhenItIsTheOnlyBuildOpen() {
+        let sidekickBundleIdentifier = "com.example.Sidekick"
+        let developmentBundleURL = URL(fileURLWithPath: "/Users/example/Build/Sidekick.app")
+
+        XCTAssertTrue(shouldExcludeSidekickFromAutoQuit(
+            applicationBundleIdentifier: sidekickBundleIdentifier,
+            applicationBundleURL: developmentBundleURL,
+            isCurrentProcess: true,
+            sidekickBundleIdentifier: sidekickBundleIdentifier,
+            sidekickBuildCount: 1
+        ))
+        XCTAssertFalse(shouldExcludeSidekickFromAutoQuit(
+            applicationBundleIdentifier: sidekickBundleIdentifier,
+            applicationBundleURL: developmentBundleURL,
+            isCurrentProcess: true,
+            sidekickBundleIdentifier: sidekickBundleIdentifier,
+            sidekickBuildCount: 2
+        ))
+    }
+
     func testAccessibilityModalDetectionUsesRolesWithoutEnglishPromptText() {
         XCTAssertTrue(MacAutoQuitPlatform.isBlockingModal(role: "AXSheet", subrole: ""))
         XCTAssertTrue(MacAutoQuitPlatform.isBlockingModal(role: "AXWindow", subrole: "AXDialog"))

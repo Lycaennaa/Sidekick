@@ -54,6 +54,53 @@ protocol AutoQuitPlatform: AnyObject {
 }
 
 @MainActor
+private func autoQuitEligibleApplications(
+    in applications: [NSRunningApplication],
+    sidekickBundleIdentifier: String?,
+    currentProcessIdentifier: pid_t
+) -> [NSRunningApplication] {
+    let sidekickBuildCount = sidekickBundleIdentifier.map { bundleIdentifier in
+        applications.filter {
+            $0.activationPolicy == .regular && $0.bundleIdentifier == bundleIdentifier
+        }.count
+    } ?? 1
+
+    return applications.filter { application in
+        application.activationPolicy == .regular
+            && application.bundleIdentifier != nil
+            && !MacAutoQuitPlatform.isSystemApplication(
+                bundleIdentifier: application.bundleIdentifier,
+                bundleURL: application.bundleURL
+            )
+            && !shouldExcludeSidekickFromAutoQuit(
+                applicationBundleIdentifier: application.bundleIdentifier,
+                applicationBundleURL: application.bundleURL,
+                isCurrentProcess: application.processIdentifier == currentProcessIdentifier,
+                sidekickBundleIdentifier: sidekickBundleIdentifier,
+                sidekickBuildCount: sidekickBuildCount
+            )
+    }
+}
+
+func shouldExcludeSidekickFromAutoQuit(
+    applicationBundleIdentifier: String?,
+    applicationBundleURL: URL?,
+    isCurrentProcess: Bool,
+    sidekickBundleIdentifier: String?,
+    sidekickBuildCount: Int
+) -> Bool {
+    guard let sidekickBundleIdentifier,
+          applicationBundleIdentifier == sidekickBundleIdentifier else {
+        return isCurrentProcess
+    }
+    if let path = applicationBundleURL?.resolvingSymlinksInPath().standardizedFileURL.path,
+       path == "/Applications" || path.hasPrefix("/Applications/") {
+        return true
+    }
+    return isCurrentProcess && sidekickBuildCount == 1
+}
+
+@MainActor
 final class MacAutoQuitPlatform: AutoQuitPlatform {
     private lazy var notificationCenter = UNUserNotificationCenter.current()
     private static let forceQuitCategory = "Sidekick.AutoQuit.ForceQuit"
@@ -63,15 +110,11 @@ final class MacAutoQuitPlatform: AutoQuitPlatform {
 
 
     func runningApplications() -> [NSRunningApplication] {
-        NSWorkspace.shared.runningApplications.filter { application in
-            application.activationPolicy == .regular
-                && application.processIdentifier != ProcessInfo.processInfo.processIdentifier
-                && application.bundleIdentifier != nil
-                && !Self.isSystemApplication(
-                    bundleIdentifier: application.bundleIdentifier,
-                    bundleURL: application.bundleURL
-                )
-        }
+        autoQuitEligibleApplications(
+            in: NSWorkspace.shared.runningApplications,
+            sidekickBundleIdentifier: Bundle.main.bundleIdentifier,
+            currentProcessIdentifier: ProcessInfo.processInfo.processIdentifier
+        )
     }
 
     func accessibilityTrusted(prompt: Bool) -> Bool {
