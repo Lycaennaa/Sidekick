@@ -7,7 +7,7 @@ final class AppLauncherCatalog {
 
     private static let refreshIntervalNanoseconds: UInt64 = 2_000_000_000
 
-    private let discovery = LaunchServicesApplicationDiscovery()
+    private let discovery = LaunchServicesApplicationDiscovery.shared
     private var refreshTask: Task<Void, Never>?
     private var generation: UInt64 = 0
     private var wasUnavailable = false

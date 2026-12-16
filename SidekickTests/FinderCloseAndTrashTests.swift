@@ -17,9 +17,14 @@ final class FinderCloseAndTrashTests: XCTestCase {
             FinderRunningApplicationLookup.applications(at: applicationURL)
                 .contains { $0.processIdentifier == application.processIdentifier }
         )
-        let alertMonitor = FinderOpenTrashAlertMonitor { _ in
-            XCTFail("The monitor should only seed the selected app in this test.")
-        }
+        let alertMonitor = FinderOpenTrashAlertMonitor(
+            onOpenTrashAlert: { _ in
+                XCTFail("The monitor should only seed the selected app in this test.")
+            },
+            onGatekeeperWarning: { _ in
+                XCTFail("No Gatekeeper warning should be handled in this test.")
+            }
+        )
         alertMonitor.start()
         defer { alertMonitor.stop() }
         alertMonitor.cacheSelectedApplication(at: applicationURL)

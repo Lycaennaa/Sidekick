@@ -1,5 +1,11 @@
 import Foundation
 
+nonisolated struct FinderGatekeeperWarning: Sendable {
+    let applicationName: String
+    let dialogText: String
+    let applicationURL: URL?
+}
+
 nonisolated enum FinderOpenTrashAlertMatcher {
     static func matches(dialogText: String, applicationNames: [String]) -> Bool {
         let normalizedText = normalize(dialogText)
@@ -8,19 +14,58 @@ nonisolated enum FinderOpenTrashAlertMatcher {
             return false
         }
 
-        return applicationNames.contains { name in
+        return containsApplicationName(in: normalizedText, names: applicationNames)
+    }
+
+    static func matchesGatekeeperWarning(
+        dialogText: String,
+        applicationNames: [String]
+    ) -> Bool {
+        guard hasGatekeeperWarningSignature(dialogText: dialogText) else {
+            return false
+        }
+        return containsApplicationName(
+            in: normalize(dialogText),
+            names: applicationNames
+        )
+    }
+
+    static func hasGatekeeperWarningSignature(dialogText: String) -> Bool {
+        let normalizedText = normalize(dialogText)
+        return normalizedText.contains("move to trash")
+            && normalizedText.contains("not opened")
+            && normalizedText.contains("done")
+    }
+
+    static func gatekeeperApplicationName(dialogText: String) -> String? {
+        let pattern = #"[“\"]([^”\"\r\n]{1,255}\.app)[”\"][[:space:]]+Not Opened\b"#
+        guard let expression = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return nil
+        }
+        let searchRange = NSRange(dialogText.startIndex..<dialogText.endIndex, in: dialogText)
+        guard let match = expression.firstMatch(in: dialogText, range: searchRange) else {
+            return nil
+        }
+        for group in 1..<match.numberOfRanges {
+            guard let range = Range(match.range(at: group), in: dialogText) else { continue }
+            return String(dialogText[range])
+        }
+        return nil
+    }
+    private static func containsApplicationName(in text: String, names: [String]) -> Bool {
+        names.contains { name in
             let normalizedName = normalize(name).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !normalizedName.isEmpty,
-                  let range = normalizedText.range(of: normalizedName) else {
+                  let range = text.range(of: normalizedName) else {
                 return false
             }
 
-            let before = range.lowerBound == normalizedText.startIndex
+            let before = range.lowerBound == text.startIndex
                 ? nil
-                : normalizedText[normalizedText.index(before: range.lowerBound)]
-            let after = range.upperBound == normalizedText.endIndex
+                : text[text.index(before: range.lowerBound)]
+            let after = range.upperBound == text.endIndex
                 ? nil
-                : normalizedText[range.upperBound]
+                : text[range.upperBound]
             return !isAlphanumeric(before) && !isAlphanumeric(after)
         }
     }

@@ -173,6 +173,14 @@ targets:
       - path: Sidekick/App/FinderNewFileRequestHandler.swift
       - path: Sidekick/App/FinderCloseAndTrashController.swift
       - path: Sidekick/App/FinderCloseAndTrashConfirmation.swift
+      - path: Sidekick/App/FinderGatekeeperAlertController.swift
+      - path: Sidekick/App/FinderAccessibilityDialogReader.swift
+      - path: Sidekick/App/FinderGatekeeperAlertMonitor.swift
+      - path: Sidekick/App/FinderGatekeeperAlertReader.swift
+      - path: Sidekick/App/FinderSelectionObservationMonitor.swift
+      - path: Sidekick/App/GatekeeperApplicationLocator.swift
+      - path: Sidekick/App/FinderGatekeeperAlertPanel.swift
+      - path: Sidekick/App/FinderGatekeeperQuarantineRemover.swift
       - path: Sidekick/App/FinderOpenTrashAlertMatcher.swift
       - path: Sidekick/App/FinderOpenTrashAlertReader.swift
       - path: Sidekick/App/FinderOpenTrashAlertHandoff.swift
@@ -197,6 +205,7 @@ targets:
       - path: Sidekick/System/FinderCutPasteShortcutController.swift
       - path: Sidekick/System/FinderCutPasteTransactionCoordinator.swift
       - path: Sidekick/System/FinderCutPasteSelectionReader.swift
+      - path: Sidekick/System/FinderAccessibilityAttributeReader.swift
       - path: Sidekick/System/FinderCutPastePendingPasteEventQueue.swift
       - path: Sidekick/System/FinderKeyboardShortcutTranslation.swift
       - path: Sidekick/System/FinderFocusDispositionReader.swift

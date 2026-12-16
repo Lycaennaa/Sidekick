@@ -6,20 +6,6 @@ final class FinderCloseAndTrashController {
     typealias CompletionHandler = @MainActor (Result<URL, Error>) -> Void
     typealias CurrentApplicationTerminator = @MainActor (_ forceQuit: Bool) -> Void
 
-    private struct FileIdentity: Equatable {
-        let volumeNumber: UInt64
-        let fileNumber: UInt64
-
-        static func capture(at url: URL) -> FileIdentity? {
-            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-                  attributes[.type] as? FileAttributeType == .typeDirectory,
-                  let volumeNumber = (attributes[.systemNumber] as? NSNumber)?.uint64Value,
-                  let fileNumber = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value else {
-                return nil
-            }
-            return FileIdentity(volumeNumber: volumeNumber, fileNumber: fileNumber)
-        }
-    }
 
     private enum PendingOperationPhase {
         case waitingForTermination(
@@ -38,7 +24,7 @@ final class FinderCloseAndTrashController {
     private struct PendingOperation {
         let identifier: UUID
         let applicationURL: URL
-        let identity: FileIdentity
+        let identity: FinderApplicationBundleIdentity
         var phase: PendingOperationPhase
     }
 
@@ -114,7 +100,7 @@ final class FinderCloseAndTrashController {
         guard pendingOperations[key] == nil else { return }
         guard pendingConfirmations[key] == nil else { return }
         guard FinderRunningApplicationLookup.isApplicationBundle(applicationURL),
-              let identity = FileIdentity.capture(at: applicationURL) else {
+              let identity = FinderApplicationBundleIdentity.capture(at: applicationURL) else {
             complete(.failure(OperationError.invalidApplication))
             return
         }
@@ -158,10 +144,10 @@ final class FinderCloseAndTrashController {
     private func continueAfterConfirmation(
         at applicationURL: URL,
         key: String,
-        identity: FileIdentity,
+        identity: FinderApplicationBundleIdentity,
         action: FinderCloseAndTrashConfirmationContext.Action
     ) {
-        guard FileIdentity.capture(at: applicationURL) == identity,
+        guard FinderApplicationBundleIdentity.capture(at: applicationURL) == identity,
               FinderRunningApplicationLookup.isApplicationBundle(applicationURL) else {
             complete(.failure(OperationError.applicationChanged))
             return
@@ -197,7 +183,7 @@ final class FinderCloseAndTrashController {
     private func recycleCurrentApplication(
         at applicationURL: URL,
         key: String,
-        identity: FileIdentity,
+        identity: FinderApplicationBundleIdentity,
         currentApplication: NSRunningApplication,
         forceQuit: Bool
     ) {
@@ -223,7 +209,7 @@ final class FinderCloseAndTrashController {
     private func beginOperation(
         for applicationURL: URL,
         key: String,
-        identity: FileIdentity,
+        identity: FinderApplicationBundleIdentity,
         applications: [NSRunningApplication],
         forceQuit: Bool
     ) {
@@ -324,7 +310,7 @@ final class FinderCloseAndTrashController {
               applications.allSatisfy(\.isTerminated) else {
             return
         }
-        guard FileIdentity.capture(at: operation.applicationURL) == operation.identity,
+        guard FinderApplicationBundleIdentity.capture(at: operation.applicationURL) == operation.identity,
               FinderRunningApplicationLookup.isApplicationBundle(operation.applicationURL),
               FinderRunningApplicationLookup.applications(
                 at: operation.applicationURL

@@ -402,9 +402,9 @@ final class PermissionsSettingsView: NSView {
         accessibilityRequestButton.isEnabled = !isAllowed
         accessibilityDetailLabel.stringValue = isAllowed
             ? "Access is enabled for selected text and Finder file cut shortcuts (up to \(itemLimit) items), " +
-                "and for Sidekick’s app-in-use Trash prompt."
+                "and for Sidekick’s app-in-use Trash and Gatekeeper warning prompts."
             : "Required for selected text and Finder file cut shortcuts (up to \(itemLimit) items), " +
-                "and for Sidekick’s app-in-use Trash prompt. " +
+                "and for Sidekick’s app-in-use Trash and Gatekeeper warning prompts. " +
                 "Enable Sidekick in System Settings → Privacy & Security → Accessibility."
     }
 

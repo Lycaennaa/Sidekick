@@ -3,6 +3,7 @@ import CoreFoundation
 import Darwin
 
 actor LaunchServicesApplicationDiscovery {
+    static let shared = LaunchServicesApplicationDiscovery()
     private typealias CopyAllApplicationURLsFunction = @convention(c) (
         UnsafeMutablePointer<Unmanaged<CFArray>?>
     ) -> Int32

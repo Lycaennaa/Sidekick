@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 enum FinderRunningApplicationLookup {
-    static func isApplicationBundle(_ url: URL) -> Bool {
+    nonisolated static func isApplicationBundle(_ url: URL) -> Bool {
         guard url.isFileURL,
               url.pathExtension.caseInsensitiveCompare("app") == .orderedSame,
               let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),

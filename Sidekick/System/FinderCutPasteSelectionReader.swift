@@ -93,19 +93,32 @@ nonisolated enum FinderCutPasteSelectionReader {
     ) -> Result {
         guard let processIdentifier, AXIsProcessTrusted() else { return .unavailable }
         let application = AXUIElementCreateApplication(processIdentifier)
-        var focusedValue: CFTypeRef?
-        guard budget.beginRequest(on: application),
-              AXUIElementCopyAttributeValue(
-                application,
-                kAXFocusedUIElementAttribute as CFString,
-                &focusedValue
-              ) == .success,
-              let focusedValue,
-              CFGetTypeID(focusedValue) == AXUIElementGetTypeID() else {
-            return .unavailable
+        if let focusedElement = FinderAccessibilityAttributeReader.copyElement(
+            from: application,
+            attribute: kAXFocusedUIElementAttribute as CFString,
+            budget: &budget
+        ) {
+            let focusedResult = readSelection(
+                from: focusedElement,
+                budget: &budget
+            )
+            switch focusedResult {
+            case let .selected(urls) where !urls.isEmpty:
+                return .selected(urls)
+            case .selectionLimitExceeded:
+                return .selectionLimitExceeded
+            case .selected, .unavailable:
+                break
+            }
         }
+        return readSelectionFromWindows(application, budget: &budget)
+    }
 
-        var currentElement: AXUIElement? = unsafeDowncast(focusedValue, to: AXUIElement.self)
+    private static func readSelection(
+        from focusedElement: AXUIElement,
+        budget: inout FinderAccessibilityMessageBudget
+    ) -> Result {
+        var currentElement: AXUIElement? = focusedElement
         var focusedItemURL: URL?
         var foundSelectionContainer = false
         for _ in 0..<6 {
@@ -120,15 +133,7 @@ nonisolated enum FinderCutPasteSelectionReader {
             case let .elements(elements):
                 foundSelectionContainer = true
                 if !elements.isEmpty {
-                    var selectedURLs = Set<URL>()
-                    for selectedElement in elements {
-                        guard case let .url(url) = fileURL(of: selectedElement, budget: &budget) else {
-                            return .unavailable
-                        }
-                        selectedURLs.insert(url)
-                    }
-                    guard selectedURLs.count == elements.count else { return .unavailable }
-                    return .selected(selectedURLs)
+                    return selectionResult(from: elements, budget: &budget)
                 }
             }
 
@@ -143,26 +148,110 @@ nonisolated enum FinderCutPasteSelectionReader {
                 }
             }
 
-            var parentValue: CFTypeRef?
-            guard budget.beginRequest(on: element) else { return .unavailable }
-            let parentStatus = AXUIElementCopyAttributeValue(
-                element,
-                kAXParentAttribute as CFString,
-                &parentValue
-            )
-            if parentStatus == .attributeUnsupported || parentStatus == .noValue {
+            guard let parent = FinderAccessibilityAttributeReader.copyElement(
+                from: element,
+                attribute: kAXParentAttribute as CFString,
+                budget: &budget
+            ) else {
                 break
             }
-            guard parentStatus == .success,
-                  let parentValue,
-                  CFGetTypeID(parentValue) == AXUIElementGetTypeID() else {
-                return .unavailable
-            }
-            currentElement = unsafeDowncast(parentValue, to: AXUIElement.self)
+            currentElement = parent
         }
         if let focusedItemURL { return .selected([focusedItemURL]) }
         return foundSelectionContainer ? .selected([]) : .unavailable
     }
+
+    private static func readSelectionFromWindows(
+        _ application: AXUIElement,
+        budget: inout FinderAccessibilityMessageBudget
+    ) -> Result {
+        let maximumWindowCount = 8
+        let maximumInspectedElements = 32
+        guard let windows = FinderAccessibilityAttributeReader.copyElements(
+            from: application,
+            attribute: kAXWindowsAttribute as CFString,
+            maximumCount: maximumWindowCount,
+            budget: &budget
+        ), !windows.isEmpty else {
+            return .unavailable
+        }
+
+        var pendingElements = windows
+        var index = 0
+        var foundSelectionContainer = false
+        var selectedItemURLs = Set<URL>()
+        while index < pendingElements.count, index < maximumInspectedElements {
+            let element = pendingElements[index]
+            index += 1
+            switch selectedElements(of: element, budget: &budget) {
+            case .unavailable, .unsupported:
+                break
+            case .selectionLimitExceeded:
+                return .selectionLimitExceeded
+            case let .elements(elements):
+                foundSelectionContainer = true
+                if !elements.isEmpty {
+                    return selectionResult(from: elements, budget: &budget)
+                }
+            }
+
+            if accessibilityIsSelected(element, budget: &budget),
+               case let .url(url) = fileURL(of: element, budget: &budget) {
+                selectedItemURLs.insert(url)
+                if selectedItemURLs.count > maximumSelectedItemCount {
+                    return .selectionLimitExceeded
+                }
+            }
+
+            guard let children = FinderAccessibilityAttributeReader.copyElements(
+                from: element,
+                attribute: kAXChildrenAttribute as CFString,
+                maximumCount: maximumInspectedElements,
+                budget: &budget
+            ) else {
+                continue
+            }
+            for child in children where pendingElements.count < maximumInspectedElements {
+                pendingElements.append(child)
+            }
+        }
+        if !selectedItemURLs.isEmpty { return .selected(selectedItemURLs) }
+        return foundSelectionContainer ? .selected([]) : .unavailable
+    }
+
+    private static func accessibilityIsSelected(
+        _ element: AXUIElement,
+        budget: inout FinderAccessibilityMessageBudget
+    ) -> Bool {
+        guard budget.beginRequest(on: element) else { return false }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            element,
+            NSAccessibility.Attribute.selected.rawValue as CFString,
+            &value
+        ) == .success,
+              let value,
+              let selected = value as? NSNumber else {
+            return false
+        }
+        return selected.boolValue
+    }
+
+    private static func selectionResult(
+        from elements: [AXUIElement],
+        budget: inout FinderAccessibilityMessageBudget
+    ) -> Result {
+        var selectedURLs = Set<URL>()
+        for selectedElement in elements {
+            guard case let .url(url) = fileURL(of: selectedElement, budget: &budget) else {
+                return .unavailable
+            }
+            selectedURLs.insert(url)
+        }
+        guard selectedURLs.count == elements.count else { return .unavailable }
+        return .selected(selectedURLs)
+    }
+
 
     private enum SelectedElementsRead {
         case elements([AXUIElement])
@@ -182,6 +271,7 @@ nonisolated enum FinderCutPasteSelectionReader {
         of element: AXUIElement,
         budget: inout FinderAccessibilityMessageBudget
     ) -> SelectedElementsRead {
+        var foundSupportedAttribute = false
         for attribute in [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute] {
             var valueCount: CFIndex = 0
             guard budget.beginRequest(on: element) else { return .unavailable }
@@ -196,10 +286,11 @@ nonisolated enum FinderCutPasteSelectionReader {
                 continue
             }
             guard countStatus == .success, valueCount >= 0 else { return .unavailable }
+            foundSupportedAttribute = true
             guard valueCount <= CFIndex(maximumSelectedItemCount) else {
                 return .selectionLimitExceeded
             }
-            guard valueCount > 0 else { return .elements([]) }
+            if valueCount == 0 { continue }
             guard budget.beginRequest(on: element) else { return .unavailable }
             var values: CFArray?
             guard AXUIElementCopyAttributeValues(
@@ -216,7 +307,7 @@ nonisolated enum FinderCutPasteSelectionReader {
             }
             return .elements(selected)
         }
-        return .unsupported
+        return foundSupportedAttribute ? .elements([]) : .unsupported
     }
 
     private static func fileURL(

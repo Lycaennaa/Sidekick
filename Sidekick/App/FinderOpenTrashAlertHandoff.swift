@@ -35,7 +35,7 @@ final class FinderOpenTrashAlertHandoff {
                     onFinished()
                     return
                 }
-                if !FinderOpenTrashAlertReader.hasFocusedDialog(in: processIdentifier) {
+                if !FinderAccessibilityDialogReader.hasFocusedDialog(in: processIdentifier) {
                     alertDismissed = true
                     break
                 }

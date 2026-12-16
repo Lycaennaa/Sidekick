@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var finderCutPasteShortcutController: FinderCutPasteShortcutController?
     var finderCloseAndTrashController: FinderCloseAndTrashController?
     var finderOpenTrashAlertMonitor: FinderOpenTrashAlertMonitor?
+    var finderGatekeeperAlertController: FinderGatekeeperAlertController?
     var browserLinkRoutingController: BrowserLinkRoutingController?
     var activeClipboardMutationGeneration: UInt64?
     var activeMarkdownCleaning: (generation: UInt64, trigger: MarkdownCleaningTrigger)?

@@ -80,6 +80,111 @@ final class FinderOpenTrashAlertTests: XCTestCase {
         XCTAssertNil(cache.applicationURL)
     }
 
+    func testGatekeeperAgentMatcherUsesCoreServicesUIAgentIdentifier() {
+        XCTAssertTrue(
+            FinderGatekeeperAlertMonitor.isGatekeeperUIAgent(
+                bundleIdentifier: "com.apple.coreservices.uiagent"
+            )
+        )
+        XCTAssertFalse(
+            FinderGatekeeperAlertMonitor.isGatekeeperUIAgent(
+                bundleIdentifier: "com.apple.finder"
+            )
+        )
+    }
+
+    func testMonitorHandlesWarningFromGatekeeperAgentWithoutFinderSelection() {
+        let expectedApplicationName = "StreamNook"
+        let dialogText = "“StreamNook.app” Not Opened. Move to Trash Done"
+        let gatekeeperProcessIdentifier = NSRunningApplication.current.processIdentifier
+        var handledWarning: FinderGatekeeperWarning?
+        let monitor = FinderGatekeeperAlertMonitor(
+            onWarning: { handledWarning = $0 },
+            gatekeeperProcessIdentifier: { gatekeeperProcessIdentifier },
+            frontmostProcessIdentifier: { nil },
+            isGatekeeperProcess: { $0 == gatekeeperProcessIdentifier },
+            readWarning: { processIdentifier in
+                XCTAssertEqual(processIdentifier, gatekeeperProcessIdentifier)
+                return FinderGatekeeperWarning(
+                    applicationName: expectedApplicationName,
+                    dialogText: dialogText,
+                    applicationURL: nil
+                )
+            }
+        )
+
+        XCTAssertTrue(
+            monitor.inspect(
+                finderProcessIdentifier: nil,
+                finderHasFocusedDialog: false
+            )
+        )
+        XCTAssertEqual(handledWarning?.applicationURL, nil)
+        XCTAssertEqual(handledWarning?.applicationName, expectedApplicationName)
+    }
+
+    func testMonitorChecksFrontmostProcessWhenItIsVerifiedGatekeeperAgent() {
+        let expectedApplicationName = "StreamNook"
+        let dialogText = "“StreamNook.app” Not Opened. Move to Trash Done"
+        let frontmostProcessIdentifier = NSRunningApplication.current.processIdentifier
+        var handledWarning: FinderGatekeeperWarning?
+        let monitor = FinderGatekeeperAlertMonitor(
+            onWarning: { handledWarning = $0 },
+            gatekeeperProcessIdentifier: { nil },
+            frontmostProcessIdentifier: { frontmostProcessIdentifier },
+            isGatekeeperProcess: { $0 == frontmostProcessIdentifier },
+            readWarning: { processIdentifier in
+                XCTAssertEqual(processIdentifier, frontmostProcessIdentifier)
+                return FinderGatekeeperWarning(
+                    applicationName: expectedApplicationName,
+                    dialogText: dialogText,
+                    applicationURL: nil
+                )
+            }
+        )
+
+        XCTAssertTrue(
+            monitor.inspect(
+                finderProcessIdentifier: nil,
+                finderHasFocusedDialog: false
+            )
+        )
+        XCTAssertEqual(handledWarning?.applicationURL, nil)
+        XCTAssertEqual(handledWarning?.applicationName, expectedApplicationName)
+    }
+
+    func testMonitorDoesNotReadWarningFromUnverifiedFrontmostProcess() {
+        let frontmostProcessIdentifier = NSRunningApplication.current.processIdentifier
+        var didReadWarning = false
+        var handledWarning: FinderGatekeeperWarning?
+        let monitor = FinderGatekeeperAlertMonitor(
+            onWarning: { handledWarning = $0 },
+            gatekeeperProcessIdentifier: { nil },
+            frontmostProcessIdentifier: { frontmostProcessIdentifier },
+            isGatekeeperProcess: { _ in false },
+            readWarning: { _ in
+                didReadWarning = true
+                return FinderGatekeeperWarning(
+                    applicationName: "StreamNook",
+                    dialogText: "“StreamNook.app” Not Opened. Move to Trash Done",
+                    applicationURL: nil
+                )
+            }
+        )
+
+        XCTAssertFalse(
+            monitor.inspect(
+                finderProcessIdentifier: nil,
+                finderHasFocusedDialog: false
+            )
+        )
+        XCTAssertFalse(didReadWarning)
+        XCTAssertNil(handledWarning)
+    }
+
+
+
+
     func testMonitorRegistersWithRunningFinderWhenAccessibilityIsGranted() throws {
         guard AXIsProcessTrusted() else {
             throw XCTSkip("The test host needs Accessibility permission for this live Finder check.")
@@ -90,9 +195,14 @@ final class FinderOpenTrashAlertTests: XCTestCase {
             throw XCTSkip("Finder is not running.")
         }
 
-        let monitor = FinderOpenTrashAlertMonitor { _ in
-            XCTFail("No alert should be handled while this test only registers the observer.")
-        }
+        let monitor = FinderOpenTrashAlertMonitor(
+            onOpenTrashAlert: { _ in
+                XCTFail("No alert should be handled while this test only registers the observer.")
+            },
+            onGatekeeperWarning: { _ in
+                XCTFail("No Gatekeeper warning should be handled while this test only registers the observer.")
+            }
+        )
         monitor.start()
         defer { monitor.stop() }
 
