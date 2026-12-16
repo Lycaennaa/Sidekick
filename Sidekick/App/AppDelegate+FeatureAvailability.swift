@@ -10,7 +10,7 @@ extension AppDelegate {
         if settings.automationFeaturesEnabled {
             autoQuitController?.start()
         } else {
-            autoQuitController?.stop()
+            autoQuitController?.stopAndCancelPendingQuits()
         }
         if !settings.screenshotCaptureEnabled {
             stopScreenshotCapture()

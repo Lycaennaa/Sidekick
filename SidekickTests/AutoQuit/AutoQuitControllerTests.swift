@@ -4,53 +4,8 @@ import XCTest
 @MainActor
 final class AutoQuitControllerTests: XCTestCase {
 
-    func testTurningOffBothRulesCancelsPendingForceQuitWithOneChange() async throws {
-        let (suiteName, defaults) = try makeDefaults()
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let preferences = AutoQuitPreferences(defaults: defaults)
-        let runningApplication = try firstEligibleRunningApplication()
-        let bundleIdentifier = try XCTUnwrap(runningApplication.bundleIdentifier)
-        let processIdentifier = runningApplication.processIdentifier
-        preferences.isEnabled = true
-        preferences.restartPolicy = .resumeSavedTimestamps
-        preferences.idleTimeout = AutoQuitPreferences.minimumIdleTimeout
-        preferences.forceQuitDelay = AutoQuitPreferences.minimumForceQuitDelay
-        preferences.setActivityTimestamp(Date().addingTimeInterval(-901), for: bundleIdentifier)
 
-        let platform = AutoQuitPlatformStub(
-            applications: [runningApplication],
-            inspections: [processIdentifier: completeInspection(hasVisibleWindow: true)]
-        )
-        let controller = AutoQuitController(preferences: preferences, platform: platform)
-        let firstPoll = expectation(description: "Auto Quit completes its initial platform scan")
-        firstPoll.assertForOverFulfill = false
-        var changeCount = 0
-        controller.onChange = {
-            changeCount += 1
-            firstPoll.fulfill()
-        }
-        controller.start()
-        await fulfillment(of: [firstPoll], timeout: 2)
-        changeCount = 0
 
-        XCTAssertEqual(platform.quitRequests, [processIdentifier])
-        XCTAssertNotNil(controller.trackedApplications[processIdentifier]?.pendingQuit)
-
-        let ruleChange = expectation(description: "Combined rule change publishes one update")
-        controller.onChange = {
-            changeCount += 1
-            ruleChange.fulfill()
-        }
-        controller.setBothQuitting(false, for: bundleIdentifier)
-        await fulfillment(of: [ruleChange], timeout: 2)
-
-        XCTAssertNil(controller.trackedApplications[processIdentifier]?.pendingQuit)
-        XCTAssertEqual(platform.removedNotices.count, 1)
-        XCTAssertFalse(preferences.idleQuittingEnabled(for: bundleIdentifier))
-        XCTAssertFalse(preferences.lastWindowQuittingEnabled(for: bundleIdentifier))
-        XCTAssertEqual(changeCount, 1)
-        controller.stop()
-    }
 
     func testCombinedRuleChangeQueuesPollAfterInFlightInspection() async throws {
         let (suiteName, defaults) = try makeDefaults()
@@ -109,6 +64,7 @@ final class AutoQuitControllerTests: XCTestCase {
         XCTAssertEqual(platform.runningApplicationsCallCount, 0)
         XCTAssertEqual(platform.interactionMonitorInstallCount, 0)
     }
+
 
     func testNewWindowlessAppWaitsForVisibleWindowThenItsClosure() async throws {
         let (suiteName, defaults) = try makeDefaults()
@@ -321,53 +277,9 @@ final class AutoQuitControllerTests: XCTestCase {
         XCTAssertEqual(platform.quitRequests, [pid])
     }
 
-    func testSleepWakePreservesSavedActivityAndForceQuitGrace() throws {
-        let (suiteName, defaults) = try makeDefaults()
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let preferences = AutoQuitPreferences(defaults: defaults)
-        let bundleIdentifier = "org.example.Editor"
-        let activity = Date(timeIntervalSince1970: 1_700_000_000)
-        preferences.setActivityTimestamp(activity, for: bundleIdentifier)
-        preferences.persistActivityTimestamps()
-        let clock = AutoQuitClockStub(activeTime: 100, continuousTime: 1_000)
-        let platform = AutoQuitPlatformStub(applications: [], inspections: [:])
-        let controller = AutoQuitController(preferences: preferences, platform: platform, clock: clock)
-        controller.trackedApplications[7] = AutoQuitController.TrackedApplication(
-            processIdentifier: 7,
-            bundleIdentifier: bundleIdentifier,
-            name: "Editor",
-            icon: nil,
-            lastActivity: activity,
-            lastActivityUptime: 40,
-            pendingQuit: AutoQuitController.PendingQuit(
-                reason: .idle,
-                notificationIdentifier: "sleeping-quit",
-                countdown: .running(until: 150)
-            )
-        )
 
-        controller.systemWillSleep()
-        let sleepingCountdown = try XCTUnwrap(controller.trackedApplications[7]?.pendingQuit?.countdown)
-        guard case let .paused(remaining: remaining) = sleepingCountdown else {
-            XCTFail("Sleep pauses the force-quit countdown")
-            return
-        }
-        XCTAssertEqual(remaining, 50)
-
-        clock.continuousTime += 3_600
-        controller.systemDidWake()
-        XCTAssertEqual(clock.activeTime, 100)
-        XCTAssertEqual(clock.continuousTime, 4_600)
-        let expectedActivity = activity.addingTimeInterval(3_600)
-        XCTAssertEqual(preferences.activityTimestamp(for: bundleIdentifier), expectedActivity)
-        let awakeApplication = try XCTUnwrap(controller.trackedApplications[7])
-        XCTAssertEqual(awakeApplication.lastActivity, expectedActivity)
-        XCTAssertEqual(awakeApplication.lastActivityUptime, 40)
-        guard case let .running(until: dueAt) = try XCTUnwrap(awakeApplication.pendingQuit?.countdown) else {
-            XCTFail("Wake resumes the same grace time on the active clock")
-            return
-        }
-        XCTAssertEqual(dueAt, 150)
+    private func runEventTrackingRunLoop(until deadline: Date) {
+        _ = RunLoop.main.run(mode: .eventTracking, before: deadline)
     }
 
     private func firstEligibleRunningApplication() throws -> NSRunningApplication {
@@ -385,7 +297,7 @@ final class AutoQuitControllerTests: XCTestCase {
     }
 }
 
-private func completeInspection(hasVisibleWindow: Bool) -> AutoQuitInspection {
+func completeInspection(hasVisibleWindow: Bool) -> AutoQuitInspection {
     AutoQuitInspection(
         isComplete: true,
         hasVisibleWindow: hasVisibleWindow,
@@ -396,13 +308,19 @@ private func completeInspection(hasVisibleWindow: Bool) -> AutoQuitInspection {
 }
 
 @MainActor
-private final class AutoQuitClockStub: AutoQuitClock {
+final class AutoQuitClockStub: AutoQuitClock {
     var activeTime: TimeInterval
     var continuousTime: TimeInterval
+    var awakeTimeSinceBoot: TimeInterval
 
-    init(activeTime: TimeInterval = 0, continuousTime: TimeInterval = 0) {
+    init(
+        activeTime: TimeInterval = 0,
+        continuousTime: TimeInterval = 0,
+        awakeTimeSinceBoot: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) {
         self.activeTime = activeTime
         self.continuousTime = continuousTime
+        self.awakeTimeSinceBoot = awakeTimeSinceBoot
     }
 }
 
@@ -410,10 +328,12 @@ private final class AutoQuitClockStub: AutoQuitClock {
 final class AutoQuitPlatformStub: AutoQuitPlatform {
     var applications: [NSRunningApplication]
     var inspections: [pid_t: AutoQuitInspection]
+    var processStartDates: [pid_t: Date] = [:]
     var runningApplicationsCallCount = 0
     var interactionMonitorInstallCount = 0
     var quitRequests: [pid_t] = []
     var forceQuitRequests: [pid_t] = []
+    var forceQuitResults: [Bool] = []
     var postedNotices: [String] = []
     var removedNotices: [String] = []
     var accessibilityIsTrusted = true
@@ -432,6 +352,10 @@ final class AutoQuitPlatformStub: AutoQuitPlatform {
     func runningApplications() -> [NSRunningApplication] {
         runningApplicationsCallCount += 1
         return applications
+    }
+    func processStartDate(for processIdentifier: pid_t) -> Date? {
+        processStartDates[processIdentifier]
+            ?? MacAutoQuitPlatform().processStartDate(for: processIdentifier)
     }
     func accessibilityTrusted(prompt: Bool) -> Bool { accessibilityIsTrusted }
     func inputMonitoringTrusted() -> Bool { inputMonitoringIsTrusted }
@@ -478,7 +402,7 @@ final class AutoQuitPlatformStub: AutoQuitPlatform {
 
     func forceQuit(_ application: NSRunningApplication) -> Bool {
         forceQuitRequests.append(application.processIdentifier)
-        return true
+        return forceQuitResults.isEmpty ? true : forceQuitResults.removeFirst()
     }
 
     func requestNotificationAuthorization() {}

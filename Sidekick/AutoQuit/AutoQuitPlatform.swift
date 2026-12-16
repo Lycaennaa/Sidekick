@@ -1,3 +1,4 @@
+import Darwin
 import AppKit
 import ApplicationServices
 import CoreGraphics
@@ -38,6 +39,7 @@ nonisolated private struct AccessibilityTreeInspection {
 @MainActor
 protocol AutoQuitPlatform: AnyObject {
     func runningApplications() -> [NSRunningApplication]
+    func processStartDate(for processIdentifier: pid_t) -> Date?
     func accessibilityTrusted(prompt: Bool) -> Bool
     func inputMonitoringTrusted() -> Bool
     func requestInputMonitoring() -> Bool
@@ -115,6 +117,23 @@ final class MacAutoQuitPlatform: AutoQuitPlatform {
             sidekickBundleIdentifier: Bundle.main.bundleIdentifier,
             currentProcessIdentifier: ProcessInfo.processInfo.processIdentifier
         )
+    }
+    func processStartDate(for processIdentifier: pid_t) -> Date? {
+        var information = proc_bsdinfo()
+        let byteCount = withUnsafeMutablePointer(to: &information) { pointer in
+            proc_pidinfo(
+                processIdentifier,
+                PROC_PIDTBSDINFO,
+                0,
+                pointer,
+                Int32(MemoryLayout<proc_bsdinfo>.size)
+            )
+        }
+        guard byteCount == Int32(MemoryLayout<proc_bsdinfo>.size) else { return nil }
+        let seconds = TimeInterval(information.pbi_start_tvsec)
+            + TimeInterval(information.pbi_start_tvusec) / 1_000_000
+        guard seconds.isFinite, seconds > 0 else { return nil }
+        return Date(timeIntervalSince1970: seconds)
     }
 
     func accessibilityTrusted(prompt: Bool) -> Bool {

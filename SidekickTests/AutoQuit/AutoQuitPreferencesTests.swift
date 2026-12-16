@@ -12,7 +12,7 @@ final class AutoQuitPreferencesTests: XCTestCase {
         XCTAssertEqual(preferences.idleTimeout, 2 * 60 * 60)
         XCTAssertEqual(preferences.forceQuitDelay, 5 * 60)
         XCTAssertFalse(preferences.lastWindowEnabled)
-        XCTAssertEqual(preferences.restartPolicy, .freshTimers)
+        XCTAssertEqual(preferences.restartPolicy, .resumeSavedTimestamps)
 
         preferences.setIdleQuitting(false, for: "org.example.Editor")
         preferences.setLastWindowQuitting(false, for: "org.example.Editor")

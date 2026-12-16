@@ -15,6 +15,11 @@ final class AutoQuitPlatformTests: XCTestCase {
         })
     }
 
+    func testDefaultPlatformReadsProcessStartDate() {
+        let processIdentifier = ProcessInfo.processInfo.processIdentifier
+        XCTAssertNotNil(MacAutoQuitPlatform().processStartDate(for: processIdentifier))
+    }
+
     func testInstalledSidekickIsExcludedWithoutExcludingOtherApplications() {
         let sidekickBundleIdentifier = "com.example.Sidekick"
         let installedBundleURL = URL(fileURLWithPath: "/Applications/Sidekick.app")

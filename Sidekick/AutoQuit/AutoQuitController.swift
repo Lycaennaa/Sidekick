@@ -19,6 +19,7 @@ struct AutoQuitApplicationRowModel {
 protocol AutoQuitClock {
     var activeTime: TimeInterval { get }
     var continuousTime: TimeInterval { get }
+    var awakeTimeSinceBoot: TimeInterval { get }
 }
 
 @MainActor
@@ -40,6 +41,7 @@ struct SystemAutoQuitClock: AutoQuitClock {
     var continuousTime: TimeInterval {
         Self.seconds(continuousOrigin.duration(to: continuousClock.now))
     }
+    var awakeTimeSinceBoot: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     private static func seconds(_ duration: Duration) -> TimeInterval {
         let components = duration.components
@@ -55,8 +57,13 @@ final class AutoQuitController: NSObject {
         case lastWindow
     }
 
+    struct ProcessIdentity: Equatable {
+        let bundleIdentifier: String
+        let launchDate: Date?
+    }
+
     struct PendingQuit {
-        enum Countdown {
+        enum Countdown: Equatable {
             case running(until: TimeInterval)
             case paused(remaining: TimeInterval)
         }
@@ -69,6 +76,7 @@ final class AutoQuitController: NSObject {
     struct TrackedApplication {
         let processIdentifier: pid_t
         let bundleIdentifier: String
+        var launchDate: Date? = nil
         var name: String
         var icon: NSImage?
         var lastActivity: Date
@@ -126,6 +134,7 @@ final class AutoQuitController: NSObject {
         application.lastActivityUptime = clock.activeTime
         preferences.setActivityTimestamp(date, for: application.bundleIdentifier)
     }
+
     var launchAtLoginEnabled: Bool { platform.isRegisteredAtLogin }
 
     var statusMessage: String {
@@ -146,6 +155,9 @@ final class AutoQuitController: NSObject {
             hasCompletedStartupReconciliation = true
             preferences.retainActivityTimestamps(for: [])
             preferences.persistActivityTimestamps()
+            for identifier in preferences.clearPendingQuitRecords() {
+                platform.removeForceQuitNotice(identifier: identifier)
+            }
             return
         }
         startMonitoring()
@@ -166,9 +178,13 @@ final class AutoQuitController: NSObject {
             name: NSWorkspace.didTerminateApplicationNotification,
             object: nil
         )
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 4, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in await self?.poll() }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        RunLoop.main.add(timer, forMode: .eventTracking)
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        pollTimer = timer
         Task { @MainActor [weak self] in await self?.poll() }
     }
 
@@ -182,18 +198,43 @@ final class AutoQuitController: NSObject {
         }
     }
 
+    func removeTrackedApplication(processIdentifier: pid_t) {
+        let application = trackedApplications.removeValue(forKey: processIdentifier)
+        let savedNotice = preferences.removePendingQuitRecord(for: processIdentifier)
+        if let pending = application?.pendingQuit {
+            platform.removeForceQuitNotice(identifier: pending.notificationIdentifier)
+        } else if let savedNotice {
+            platform.removeForceQuitNotice(identifier: savedNotice)
+        }
+    }
+
     func stop() {
         guard isStarted else { return }
         isStarted = false
         stopMonitoring()
-        for application in trackedApplications.values {
-            if let pending = application.pendingQuit {
-                platform.removeForceQuitNotice(identifier: pending.notificationIdentifier)
-            }
+        trackedApplications.removeAll()
+        preferences.persistActivityTimestamps()
+        stateGeneration &+= 1
+    }
+    func stopAndCancelPendingQuits() {
+        let trackedNoticeIdentifiers = trackedApplications.values.compactMap {
+            $0.pendingQuit?.notificationIdentifier
+        }
+        let hasPendingQuitState = isStarted
+            || !trackedApplications.isEmpty
+            || !preferences.allPendingQuitRecords().isEmpty
+        guard hasPendingQuitState else { return }
+
+        let wasStarted = isStarted
+        stop()
+        trackedApplications.removeAll()
+        let persistedNoticeIdentifiers = preferences.clearPendingQuitRecords()
+        for identifier in Set(trackedNoticeIdentifiers + persistedNoticeIdentifiers) {
+            platform.removeForceQuitNotice(identifier: identifier)
         }
         preferences.persistActivityTimestamps()
-        trackedApplications.removeAll()
-        stateGeneration &+= 1
+        if !wasStarted { stateGeneration &+= 1 }
+        onChange?()
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -230,6 +271,9 @@ final class AutoQuitController: NSObject {
             }
             stopMonitoring()
             trackedApplications.removeAll()
+            for identifier in preferences.clearPendingQuitRecords() {
+                platform.removeForceQuitNotice(identifier: identifier)
+            }
             preferences.retainActivityTimestamps(for: [])
             preferences.persistActivityTimestamps()
             hasCompletedStartupReconciliation = true

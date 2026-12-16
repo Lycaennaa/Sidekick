@@ -59,7 +59,7 @@ extension AutoQuitController {
         }
 
         let currentApplications = platform.runningApplications()
-        guard identities(of: currentApplications) == initialIdentities else {
+        guard processIdentitiesMatch(initialIdentities, identities(of: currentApplications)) else {
             reconcile(currentApplications)
             stateGeneration &+= 1
             onChange?()
@@ -91,32 +91,26 @@ extension AutoQuitController {
     }
 
     func reconcile(_ applications: [NSRunningApplication]) {
+        let currentIdentities = identities(of: applications)
         var currentByPID: [pid_t: NSRunningApplication] = [:]
         for application in applications {
             guard application.bundleIdentifier != nil else { continue }
             currentByPID[application.processIdentifier] = application
         }
         preferences.retainActivityTimestamps(for: Set(currentByPID.values.compactMap(\.bundleIdentifier)))
+        prunePendingQuitRecords(for: currentIdentities)
         for processIdentifier in Array(trackedApplications.keys) where currentByPID[processIdentifier] == nil {
-            if let pending = trackedApplications[processIdentifier]?.pendingQuit {
-                platform.removeForceQuitNotice(identifier: pending.notificationIdentifier)
-            }
-            trackedApplications.removeValue(forKey: processIdentifier)
+            removeTrackedApplication(processIdentifier: processIdentifier)
         }
 
         let now = Date()
         let nowUptime = clock.activeTime
+        let nowAwakeTime = clock.awakeTimeSinceBoot
         for runningApplication in applications {
             guard let bundleIdentifier = runningApplication.bundleIdentifier else { continue }
             let processIdentifier = runningApplication.processIdentifier
-            if var existing = trackedApplications[processIdentifier] {
-                guard existing.bundleIdentifier == bundleIdentifier else {
-                    trackedApplications.removeValue(forKey: processIdentifier)
-                    continue
-                }
-                existing.name = runningApplication.localizedName ?? bundleIdentifier
-                existing.icon = runningApplication.icon
-                trackedApplications[processIdentifier] = existing
+            guard let identity = currentIdentities[processIdentifier] else { continue }
+            if transitionTrackedApplication(to: runningApplication, identity: identity) == .same {
                 continue
             }
 
@@ -127,9 +121,10 @@ extension AutoQuitController {
                 : nil
             let initialActivity = savedActivity.flatMap { $0 <= now ? $0 : nil } ?? now
             let elapsedActivity = max(0, now.timeIntervalSince(initialActivity))
-            trackedApplications[processIdentifier] = TrackedApplication(
+            var tracked = TrackedApplication(
                 processIdentifier: processIdentifier,
                 bundleIdentifier: bundleIdentifier,
+                launchDate: identity.launchDate,
                 name: runningApplication.localizedName ?? bundleIdentifier,
                 icon: runningApplication.icon,
                 lastActivity: initialActivity,
@@ -138,10 +133,18 @@ extension AutoQuitController {
                     && preferences.isEnabled
                     && preferences.lastWindowEnabled
             )
+            tracked.pendingQuit = restorePendingQuit(
+                for: processIdentifier,
+                identity: identity,
+                nowUptime: nowUptime,
+                nowAwakeTime: nowAwakeTime
+            )
+            trackedApplications[processIdentifier] = tracked
             preferences.setActivityTimestamp(initialActivity, for: bundleIdentifier)
         }
         hasCompletedStartupReconciliation = true
     }
+
 
     func applyInspection(
         _ inspection: AutoQuitInspection,
@@ -240,7 +243,12 @@ extension AutoQuitController {
         reason: QuitReason,
         nowUptime: TimeInterval
     ) {
-        guard application.pendingQuit == nil else { return }
+        guard application.pendingQuit == nil,
+              let identity = processIdentity(for: runningApplication),
+              processIdentityMatch(
+                ProcessIdentity(bundleIdentifier: application.bundleIdentifier, launchDate: application.launchDate),
+                identity
+              ) == .same else { return }
         _ = platform.sendQuit(to: runningApplication)
         let notificationIdentifier = "Sidekick.AutoQuit.\(application.processIdentifier).\(UUID().uuidString)"
         application.pendingQuit = PendingQuit(
@@ -248,6 +256,7 @@ extension AutoQuitController {
             notificationIdentifier: notificationIdentifier,
             countdown: .running(until: nowUptime + preferences.forceQuitDelay)
         )
+        persistPendingQuit(for: application)
         platform.postForceQuitNotice(
             identifier: notificationIdentifier,
             applicationName: application.name,
@@ -261,9 +270,15 @@ extension AutoQuitController {
         now: Date,
         nowUptime: TimeInterval
     ) {
-        guard let pending = application.pendingQuit else { return }
-        _ = platform.forceQuit(runningApplication)
+        guard let pending = application.pendingQuit,
+              let identity = processIdentity(for: runningApplication),
+              processIdentityMatch(
+                ProcessIdentity(bundleIdentifier: application.bundleIdentifier, launchDate: application.launchDate),
+                identity
+              ) == .same,
+              platform.forceQuit(runningApplication) else { return }
         platform.removeForceQuitNotice(identifier: pending.notificationIdentifier)
+        _ = preferences.removePendingQuitRecord(for: application.processIdentifier)
         application.pendingQuit = nil
         if pending.reason == .lastWindow {
             application.blockedUntilVisibilityChange = true
@@ -279,6 +294,7 @@ extension AutoQuitController {
     func cancelPendingQuit(_ application: inout TrackedApplication, suppressLastWindowRetry: Bool) {
         guard let pending = application.pendingQuit else { return }
         platform.removeForceQuitNotice(identifier: pending.notificationIdentifier)
+        _ = preferences.removePendingQuitRecord(for: application.processIdentifier)
         application.pendingQuit = nil
         if pending.reason == .lastWindow && suppressLastWindowRetry {
             application.blockedUntilVisibilityChange = true
@@ -291,6 +307,7 @@ extension AutoQuitController {
         nowUptime: TimeInterval
     ) {
         guard var pending = application.pendingQuit else { return }
+        let previousCountdown = pending.countdown
         switch pending.countdown {
         case let .running(until: dueAt):
             if blocked {
@@ -302,7 +319,11 @@ extension AutoQuitController {
             }
         }
         application.pendingQuit = pending
+        if pending.countdown != previousCountdown {
+            persistPendingQuit(for: application)
+        }
     }
+
 
     func pausePendingQuit(_ application: inout TrackedApplication, nowUptime: TimeInterval) {
         updatePendingQuitPause(&application, blocked: true, nowUptime: nowUptime)
@@ -381,42 +402,65 @@ extension AutoQuitController {
     }
 
     @objc func applicationDidLaunch(_ notification: Notification) {
-        guard isStarted, isEnabled else { return }
-        guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-              let bundleIdentifier = application.bundleIdentifier else { return }
+        guard isStarted, isEnabled,
+              let notificationApplication = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+            return
+        }
+        let processIdentifier = notificationApplication.processIdentifier
+        guard let application = platform.runningApplications().first(where: {
+            $0.processIdentifier == processIdentifier
+        }), let identity = processIdentity(for: application) else { return }
         guard application.activationPolicy == .regular,
-              application.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+              processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        let bundleIdentifier = identity.bundleIdentifier
+        if transitionTrackedApplication(to: application, identity: identity) == .same { return }
+
         let now = Date()
-        let processIdentifier = application.processIdentifier
-        trackedApplications[processIdentifier] = TrackedApplication(
+        let nowUptime = clock.activeTime
+        let nowAwakeTime = clock.awakeTimeSinceBoot
+        let pendingQuit = restorePendingQuit(
+            for: processIdentifier,
+            identity: identity,
+            nowUptime: nowUptime,
+            nowAwakeTime: nowAwakeTime
+        )
+        let savedActivity = pendingQuit == nil
+            ? nil
+            : preferences.activityTimestamp(for: bundleIdentifier).flatMap { $0 <= now ? $0 : nil }
+        let initialActivity = savedActivity ?? now
+        let elapsedActivity = max(0, now.timeIntervalSince(initialActivity))
+        var tracked = TrackedApplication(
             processIdentifier: processIdentifier,
             bundleIdentifier: bundleIdentifier,
+            launchDate: identity.launchDate,
             name: application.localizedName ?? bundleIdentifier,
             icon: application.icon,
-            lastActivity: now,
-            lastActivityUptime: clock.activeTime,
+            lastActivity: initialActivity,
+            lastActivityUptime: nowUptime - elapsedActivity,
             mustShowWindowBeforeLastWindowQuit: preferences.isEnabled && preferences.lastWindowEnabled
         )
-        preferences.setActivityTimestamp(now, for: bundleIdentifier)
+        tracked.pendingQuit = pendingQuit
+        trackedApplications[processIdentifier] = tracked
+        preferences.setActivityTimestamp(initialActivity, for: bundleIdentifier)
         stateGeneration &+= 1
         onChange?()
     }
 
     @objc func applicationDidTerminate(_ notification: Notification) {
         guard isStarted, isEnabled else { return }
-        guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-        if let tracked = trackedApplications.removeValue(forKey: application.processIdentifier),
-           let pending = tracked.pendingQuit {
-            platform.removeForceQuitNotice(identifier: pending.notificationIdentifier)
-        }
+        reconcileCurrentApplications()
+    }
+
+    func reconcileCurrentApplications() {
+        reconcile(platform.runningApplications())
         stateGeneration &+= 1
         onChange?()
     }
 
-    func identities(of applications: [NSRunningApplication]) -> [pid_t: String] {
+    func identities(of applications: [NSRunningApplication]) -> [pid_t: ProcessIdentity] {
         Dictionary(uniqueKeysWithValues: applications.compactMap { application in
-            guard let bundleIdentifier = application.bundleIdentifier else { return nil }
-            return (application.processIdentifier, bundleIdentifier)
+            guard let identity = processIdentity(for: application) else { return nil }
+            return (application.processIdentifier, identity)
         })
     }
 

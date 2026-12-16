@@ -14,6 +14,27 @@ final class AutoQuitPreferences {
         }
     }
 
+    struct PendingQuitRecord: Codable, Equatable {
+        enum Reason: String, Codable {
+            case idle
+            case lastWindow
+        }
+
+        enum Countdown: Codable, Equatable {
+            case running(untilAwakeTime: TimeInterval)
+            case paused(remaining: TimeInterval)
+        }
+
+        let processIdentifier: pid_t
+        let bundleIdentifier: String
+        let launchDate: Date?
+        let reason: Reason
+        let notificationIdentifier: String
+        let countdown: Countdown
+        let savedAtAwakeTime: TimeInterval
+    }
+
+
     private enum Key {
         static let enabled = "autoQuitEnabled"
         static let idleTimeout = "autoQuitIdleTimeout"
@@ -23,6 +44,7 @@ final class AutoQuitPreferences {
         static let idleExcluded = "autoQuitIdleExcludedBundleIdentifiers"
         static let lastWindowExcluded = "autoQuitLastWindowExcludedBundleIdentifiers"
         static let timestamps = "autoQuitActivityTimestamps"
+        static let pendingQuits = "autoQuitPendingQuits"
     }
 
     static let defaultIdleTimeout: TimeInterval = 7200
@@ -37,17 +59,19 @@ final class AutoQuitPreferences {
     private var activityTimestamps: [String: TimeInterval]
     private var activityTimestampsNeedPersistence = false
     private var lastActivityTimestampPersistenceUptime: TimeInterval
+    private var pendingQuitRecords: [pid_t: PendingQuitRecord]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.activityTimestamps = defaults.dictionary(forKey: Key.timestamps) as? [String: TimeInterval] ?? [:]
         self.lastActivityTimestampPersistenceUptime = ProcessInfo.processInfo.systemUptime
+        self.pendingQuitRecords = Self.loadPendingQuitRecords(defaults: defaults)
         defaults.register(defaults: [
             Key.enabled: false,
             Key.idleTimeout: Self.defaultIdleTimeout,
             Key.forceQuitDelay: Self.defaultForceQuitDelay,
             Key.lastWindowEnabled: false,
-            Key.restartPolicy: RestartPolicy.freshTimers.rawValue,
+            Key.restartPolicy: RestartPolicy.resumeSavedTimestamps.rawValue,
             Key.idleExcluded: [String](),
             Key.lastWindowExcluded: [String]()
         ])
@@ -75,7 +99,7 @@ final class AutoQuitPreferences {
 
 
     var restartPolicy: RestartPolicy {
-        get { defaults.string(forKey: Key.restartPolicy).flatMap(RestartPolicy.init(rawValue:)) ?? .freshTimers }
+        get { defaults.string(forKey: Key.restartPolicy).flatMap(RestartPolicy.init(rawValue:)) ?? .resumeSavedTimestamps }
         set { defaults.set(newValue.rawValue, forKey: Key.restartPolicy) }
     }
 
@@ -136,6 +160,35 @@ final class AutoQuitPreferences {
         lastActivityTimestampPersistenceUptime = ProcessInfo.processInfo.systemUptime
     }
 
+    func pendingQuitRecord(for processIdentifier: pid_t) -> PendingQuitRecord? {
+        pendingQuitRecords[processIdentifier]
+    }
+
+    func allPendingQuitRecords() -> [PendingQuitRecord] {
+        pendingQuitRecords.values.sorted { $0.processIdentifier < $1.processIdentifier }
+    }
+
+    func setPendingQuitRecord(_ record: PendingQuitRecord) {
+        pendingQuitRecords[record.processIdentifier] = record
+        persistPendingQuitRecords()
+    }
+
+    @discardableResult
+    func removePendingQuitRecord(for processIdentifier: pid_t) -> String? {
+        guard let removed = pendingQuitRecords.removeValue(forKey: processIdentifier) else { return nil }
+        persistPendingQuitRecords()
+        return removed.notificationIdentifier
+    }
+
+    func clearPendingQuitRecords() -> [String] {
+        let notificationIdentifiers = pendingQuitRecords.values.map(\.notificationIdentifier)
+        guard !pendingQuitRecords.isEmpty else { return [] }
+        pendingQuitRecords.removeAll()
+        persistPendingQuitRecords()
+        return notificationIdentifiers
+    }
+
+
     func shiftActivityTimestamps(by interval: TimeInterval) {
         guard interval.isFinite, interval > 0 else { return }
         var updated = activityTimestamps
@@ -155,6 +208,40 @@ final class AutoQuitPreferences {
         var values = exclusions(for: key)
         if excluded { values.insert(bundleIdentifier) } else { values.remove(bundleIdentifier) }
         defaults.set(values.sorted(), forKey: key)
+    }
+
+    private static func loadPendingQuitRecords(
+        defaults: UserDefaults
+    ) -> [pid_t: PendingQuitRecord] {
+        guard let data = defaults.data(forKey: Key.pendingQuits) else { return [:] }
+        do {
+            let records = try PropertyListDecoder().decode([PendingQuitRecord].self, from: data)
+            guard Set(records.map(\.processIdentifier)).count == records.count else {
+                defaults.removeObject(forKey: Key.pendingQuits)
+                NSLog("Auto Quit discarded duplicate pending quit state.")
+                return [:]
+            }
+            return Dictionary(uniqueKeysWithValues: records.map { ($0.processIdentifier, $0) })
+        } catch {
+            defaults.removeObject(forKey: Key.pendingQuits)
+            NSLog("Auto Quit discarded unreadable pending quit state.")
+            return [:]
+        }
+    }
+
+    private func persistPendingQuitRecords() {
+        guard !pendingQuitRecords.isEmpty else {
+            defaults.removeObject(forKey: Key.pendingQuits)
+            return
+        }
+        let records = pendingQuitRecords.values.sorted {
+            $0.processIdentifier < $1.processIdentifier
+        }
+        do {
+            defaults.set(try PropertyListEncoder().encode(records), forKey: Key.pendingQuits)
+        } catch {
+            NSLog("Auto Quit could not persist pending quit state.")
+        }
     }
 
     private static func clamp(_ value: TimeInterval, to range: ClosedRange<TimeInterval>) -> TimeInterval {

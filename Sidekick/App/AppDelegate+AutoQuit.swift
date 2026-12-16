@@ -12,6 +12,8 @@ extension AppDelegate {
         }
         if settings.automationFeaturesEnabled {
             controller.start()
+        } else {
+            controller.stopAndCancelPendingQuits()
         }
     }
 }
