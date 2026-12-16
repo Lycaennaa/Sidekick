@@ -10,6 +10,21 @@ final class AppLauncherCalculatorTests: XCTestCase {
         XCTAssertEqual(try calculatorResult("15% tip on 80").answer, "Tip 12 · Total 92")
         XCTAssertEqual(try calculatorResult("5 ft in cm").answer, "5 ft → 152.4 cm")
     }
+    func testNumberMagnitudeSuffixesWorkInArithmetic() throws {
+        let locale = Locale(identifier: "en_US")
+        XCTAssertEqual(try calculatorResult("100k", locale: locale).answer, "100,000")
+        XCTAssertEqual(try calculatorResult("1.5m + 2k", locale: locale).answer, "1,502,000")
+        XCTAssertEqual(try calculatorResult("2B / 4", locale: locale).answer, "500,000,000")
+        XCTAssertEqual(try calculatorResult("1t - 1", locale: locale).answer, "999,999,999,999")
+        XCTAssertEqual(try calculatorResult("3mil", locale: locale).answer, "3,000,000")
+        XCTAssertEqual(try calculatorResult("2BIL", locale: locale).answer, "2,000,000,000")
+        XCTAssertTrue(AppLauncherCalculatorQueryParser.results(for: "100x", locale: locale).isEmpty)
+    }
+
+    func testNumberMagnitudeSuffixesRespectDecimalLocale() throws {
+        let result = try calculatorResult("1,5k + 2", locale: Locale(identifier: "de_DE"))
+        XCTAssertEqual(result.answer, "1.502")
+    }
 
     func testLocaleNumberFormatting() throws {
         let result = try calculatorResult("1,5 + 2", locale: Locale(identifier: "de_DE"))

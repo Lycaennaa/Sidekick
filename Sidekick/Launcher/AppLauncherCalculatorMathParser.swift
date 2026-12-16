@@ -125,20 +125,58 @@ enum AppLauncherCalculatorMathParser {
                 tokens.append(.percent)
                 index = expression.index(after: index)
             default:
-                guard character.isNumber || character == "." || character == "," else { return nil }
-                let start = index
-                while index < expression.endIndex {
-                    let next = expression[index]
-                    guard next.isNumber || next == "." || next == "," else { break }
-                    index = expression.index(after: index)
+                guard let number = parseNumber(in: expression, startingAt: &index, locale: locale) else {
+                    return nil
                 }
-                let numberText = String(expression[start..<index])
-                guard let number = parseDecimal(numberText, locale: locale) else { return nil }
                 tokens.append(.number(number))
             }
         }
 
         return tokens
+    }
+    private static func parseNumber(
+        in expression: String,
+        startingAt index: inout String.Index,
+        locale: Locale
+    ) -> Decimal? {
+        guard index < expression.endIndex else { return nil }
+        let first = expression[index]
+        guard first.isNumber || first == "." || first == "," else { return nil }
+        let start = index
+        while index < expression.endIndex {
+            let next = expression[index]
+            guard next.isNumber || next == "." || next == "," else { break }
+            index = expression.index(after: index)
+        }
+        let numberText = String(expression[start..<index])
+        guard var number = parseDecimal(numberText, locale: locale) else { return nil }
+        if let suffix = magnitudeSuffix(in: expression, at: index) {
+            number *= suffix.multiplier
+            index = suffix.endIndex
+        }
+        return number
+    }
+
+    private static func magnitudeSuffix(
+        in expression: String,
+        at index: String.Index
+    ) -> (multiplier: Decimal, endIndex: String.Index)? {
+        guard index < expression.endIndex else { return nil }
+        let remaining = expression[index...].lowercased()
+        if remaining.hasPrefix("mil") {
+            return (1_000_000, expression.index(index, offsetBy: 3))
+        }
+        if remaining.hasPrefix("bil") {
+            return (1_000_000_000, expression.index(index, offsetBy: 3))
+        }
+
+        switch expression[index].lowercased() {
+        case "k": return (1_000, expression.index(after: index))
+        case "m": return (1_000_000, expression.index(after: index))
+        case "b": return (1_000_000_000, expression.index(after: index))
+        case "t": return (1_000_000_000_000, expression.index(after: index))
+        default: return nil
+        }
     }
 
     private struct Parser {
