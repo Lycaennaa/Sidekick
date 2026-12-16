@@ -1,0 +1,217 @@
+import Foundation
+
+enum AppLauncherCalculatorMathParser {
+    private enum Token: Equatable {
+        case number(Decimal)
+        case plus
+        case minus
+        case multiply
+        case divide
+        case leftParenthesis
+        case rightParenthesis
+        case percent
+    }
+
+    private enum ParseFailure: Error {
+        case invalidExpression
+        case divisionByZero
+    }
+
+    static func result(for query: String, locale: Locale = .current) -> AppLauncherCalculatorResult? {
+        guard let value = evaluate(query, locale: locale) else { return nil }
+        let formatted = format(value, locale: locale)
+        return AppLauncherCalculatorResult(
+            query: query,
+            answer: formatted,
+            interpretation: "Calculate \(query)",
+        )
+    }
+
+    static func evaluate(_ expression: String, locale: Locale = .current) -> Decimal? {
+        let normalized = normalizeOperators(in: expression)
+        guard let tokens = tokenize(normalized, locale: locale), !tokens.isEmpty else { return nil }
+
+        do {
+            var parser = Parser(tokens: tokens)
+            let value = try parser.parse()
+            guard !value.isNaN else { return nil }
+            return value
+        } catch {
+            return nil
+        }
+    }
+
+    static func parseDecimal(_ value: String, locale: Locale = .current) -> Decimal? {
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        formatter.isLenient = false
+        formatter.generatesDecimalNumbers = true
+
+        guard let number = formatter.number(from: value.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return nil
+        }
+        if let decimal = number as? NSDecimalNumber {
+            return decimal.decimalValue
+        }
+        return Decimal(number.doubleValue)
+    }
+
+    static func format(_ value: Decimal, locale: Locale = .current, maximumFractionDigits: Int = 10) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = true
+        formatter.maximumFractionDigits = maximumFractionDigits
+        formatter.minimumFractionDigits = 0
+
+        return formatter.string(from: NSDecimalNumber(decimal: value)) ?? value.description
+    }
+
+    private static func normalizeOperators(in expression: String) -> String {
+        var normalized = expression
+        let replacements = [
+            ("multiplied by", "*"),
+            ("divided by", "/"),
+            ("plus", "+"),
+            ("minus", "-"),
+            ("times", "*"),
+            ("over", "/")
+        ]
+        for (word, symbol) in replacements {
+            normalized = normalized.replacingOccurrences(
+                of: word,
+                with: symbol,
+                options: .caseInsensitive
+            )
+        }
+        return normalized
+            .replacingOccurrences(of: "×", with: "*")
+            .replacingOccurrences(of: "÷", with: "/")
+            .replacingOccurrences(of: "−", with: "-")
+    }
+
+    private static func tokenize(_ expression: String, locale: Locale) -> [Token]? {
+        var tokens: [Token] = []
+        var index = expression.startIndex
+
+        while index < expression.endIndex {
+            let character = expression[index]
+            if character.isWhitespace {
+                index = expression.index(after: index)
+                continue
+            }
+
+            switch character {
+            case "+":
+                tokens.append(.plus)
+                index = expression.index(after: index)
+            case "-":
+                tokens.append(.minus)
+                index = expression.index(after: index)
+            case "*":
+                tokens.append(.multiply)
+                index = expression.index(after: index)
+            case "/":
+                tokens.append(.divide)
+                index = expression.index(after: index)
+            case "(":
+                tokens.append(.leftParenthesis)
+                index = expression.index(after: index)
+            case ")":
+                tokens.append(.rightParenthesis)
+                index = expression.index(after: index)
+            case "%":
+                tokens.append(.percent)
+                index = expression.index(after: index)
+            default:
+                guard character.isNumber || character == "." || character == "," else { return nil }
+                let start = index
+                while index < expression.endIndex {
+                    let next = expression[index]
+                    guard next.isNumber || next == "." || next == "," else { break }
+                    index = expression.index(after: index)
+                }
+                let numberText = String(expression[start..<index])
+                guard let number = parseDecimal(numberText, locale: locale) else { return nil }
+                tokens.append(.number(number))
+            }
+        }
+
+        return tokens
+    }
+
+    private struct Parser {
+        let tokens: [Token]
+        var index = 0
+
+        mutating func parse() throws -> Decimal {
+            let result = try parseExpression()
+            guard index == tokens.count else { throw ParseFailure.invalidExpression }
+            return result
+        }
+
+        private mutating func parseExpression() throws -> Decimal {
+            var value = try parseTerm()
+            while index < tokens.count {
+                if consume(.plus) {
+                    value += try parseTerm()
+                } else if consume(.minus) {
+                    value -= try parseTerm()
+                } else {
+                    break
+                }
+            }
+            return value
+        }
+
+        private mutating func parseTerm() throws -> Decimal {
+            var value = try parseFactor()
+            while index < tokens.count {
+                if consume(.multiply) {
+                    value *= try parseFactor()
+                } else if consume(.divide) {
+                    let divisor = try parseFactor()
+                    guard divisor != 0 else { throw ParseFailure.divisionByZero }
+                    value /= divisor
+                } else {
+                    break
+                }
+            }
+            return value
+        }
+
+        private mutating func parseFactor() throws -> Decimal {
+            if consume(.plus) {
+                return try parseFactor()
+            }
+            if consume(.minus) {
+                let value = try parseFactor()
+                return -value
+            }
+
+            let value: Decimal
+            if consume(.leftParenthesis) {
+                value = try parseExpression()
+                guard consume(.rightParenthesis) else { throw ParseFailure.invalidExpression }
+            } else {
+                guard index < tokens.count, case let .number(number) = tokens[index] else {
+                    throw ParseFailure.invalidExpression
+                }
+                value = number
+                index += 1
+            }
+
+            if consume(.percent) {
+                return value / 100
+            }
+            return value
+        }
+
+        private mutating func consume(_ token: Token) -> Bool {
+            guard index < tokens.count, tokens[index] == token else { return false }
+            index += 1
+            return true
+        }
+    }
+}

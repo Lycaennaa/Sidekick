@@ -6,13 +6,15 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
     var onLaunchApplication: ((AppLauncherApplication) -> Void)?
     var onHiddenApplicationPathsChange: ((Set<String>) -> Void)?
 
-    private let panel: AppLauncherPanel
-    private let searchField = NSSearchField()
-    private let noResultsLabel = NSTextField(labelWithString: "No apps found")
+    let panel: AppLauncherPanel
+    let searchField = NSSearchField()
+    private let noResultsLabel = NSTextField(labelWithString: "No results")
     private let scrollView = NSScrollView()
-    private let tableView = AppLauncherTableView()
+    let tableView = AppLauncherTableView()
     private var applications: [AppLauncherApplication] = []
-    private var results: [AppLauncherApplication] = []
+    private var rows: [AppLauncherPanelRow] = []
+    let calculatorHistory: AppLauncherCalculatorHistoryStore
+    var isShowingCalculatorHistory = false
     private var hiddenApplicationPaths: Set<String> = []
     private var showsHiddenApplications = false
     private var scrollViewHeightConstraint: NSLayoutConstraint?
@@ -21,7 +23,12 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
     private static let applicationRowHeight: CGFloat = 62
     private var keyEventMonitor: Any?
 
-    override init() {
+    override convenience init() {
+        self.init(calculatorHistory: AppLauncherCalculatorHistoryStore())
+    }
+
+    init(calculatorHistory: AppLauncherCalculatorHistoryStore) {
+        self.calculatorHistory = calculatorHistory
         panel = AppLauncherPanel(
             contentRect: NSRect(x: 0, y: 0, width: 620, height: 78),
             styleMask: .borderless,
@@ -43,6 +50,8 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
 
     func open(applications: [AppLauncherApplication]) {
         self.applications = applications
+        isShowingCalculatorHistory = false
+
         searchField.stringValue = ""
         updateResults()
         centerPanel()
@@ -55,11 +64,12 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
     func updateApplications(_ applications: [AppLauncherApplication]) {
         self.applications = applications
         guard panel.isVisible else { return }
-        updateResults(preservingSelection: selectedApplication?.id)
+        updateResults(preservingSelection: selectedRowIdentifier)
     }
 
+
     func updateHiddenApplicationPaths(_ paths: Set<String>) {
-        let selectedID = selectedApplication?.id
+        let selectedID = selectedRowIdentifier
         let normalizedPaths = Set(paths.filter { !$0.isEmpty })
         guard normalizedPaths != hiddenApplicationPaths else { return }
         hiddenApplicationPaths = normalizedPaths
@@ -67,6 +77,7 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         guard panel.isVisible else { return }
         updateResults(preservingSelection: selectedID)
     }
+
 
     func closePalette() {
         guard panel.isVisible else { return }
@@ -92,36 +103,82 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
-        results.count
+        rows.count
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard results.indices.contains(row) else { return nil }
-        let application = results[row]
-        return AppLauncherResultRowView(
-            application: application,
-            isHidden: hiddenApplicationPaths.contains(application.id)
-        )
+        guard rows.indices.contains(row) else { return nil }
+        switch rows[row] {
+        case .calculator(let result, let isAlternative):
+            return AppLauncherCalculatorResultRowView(
+                result: result,
+                isHistory: isShowingCalculatorHistory,
+                isAlternative: isAlternative
+            )
+        case .application(let application):
+            return AppLauncherResultRowView(
+                application: application,
+                isHidden: hiddenApplicationPaths.contains(application.id)
+            )
+        }
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         AppLauncherTableRowView()
     }
 
+
     func controlTextDidChange(_ notification: Notification) {
+        isShowingCalculatorHistory = false
         updateResults()
     }
 
+
     @objc private func launchSelectedApplication() {
+        if let result = selectedCalculatorResult {
+            performCalculatorAction(result, paste: false)
+            return
+        }
         guard let application = selectedApplication else { return }
         closePalette()
         onLaunchApplication?(application)
     }
 
-    private var selectedApplication: AppLauncherApplication? {
-        guard results.indices.contains(tableView.selectedRow) else { return nil }
-        return results[tableView.selectedRow]
+
+    var selectedApplication: AppLauncherApplication? {
+        guard rows.indices.contains(tableView.selectedRow),
+              case .application(let application) = rows[tableView.selectedRow] else {
+            return nil
+        }
+        return application
     }
+
+    var selectedCalculatorResult: AppLauncherCalculatorResult? {
+        guard rows.indices.contains(tableView.selectedRow),
+              case .calculator(let result, _) = rows[tableView.selectedRow] else {
+            return nil
+        }
+        return result
+    }
+    var selectedPanelRow: AppLauncherPanelRow? {
+        guard rows.indices.contains(tableView.selectedRow) else { return nil }
+        return rows[tableView.selectedRow]
+    }
+
+    var selectedRowIdentifier: AppLauncherPanelRow.Identifier? {
+        guard rows.indices.contains(tableView.selectedRow) else { return nil }
+        return rows[tableView.selectedRow].selectionIdentifier(isHistoryEntry: isShowingCalculatorHistory)
+    }
+
+    func calculatorResult(withID id: UUID) -> AppLauncherCalculatorResult? {
+        for row in rows {
+            if case .calculator(let result, _) = row, result.id == id {
+                return result
+            }
+        }
+        return nil
+    }
+
 
     private func configurePanel() {
         panel.isFloatingPanel = true
@@ -142,11 +199,13 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         surface.autoresizingMask = [.width, .height]
         panel.contentView = surface
 
-        searchField.placeholderString = "Search apps"
+        searchField.placeholderString = "Search apps or calculate · ⌘/ for guide"
+
         searchField.font = .systemFont(ofSize: 20)
         searchField.focusRingType = .default
         searchField.delegate = self
-        searchField.setAccessibilityLabel("Search applications")
+        searchField.setAccessibilityLabel("Search applications or calculate")
+
 
         noResultsLabel.font = .systemFont(ofSize: 13)
         noResultsLabel.textColor = AppTheme.secondaryText
@@ -165,11 +224,10 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         tableView.doubleAction = #selector(launchSelectedApplication)
         tableView.contextMenuProvider = { [weak self] row in
             guard let self else { return nil }
-            guard self.results.indices.contains(row) else {
-                return self.makeContextMenu()
-            }
-            return self.makeContextMenu(for: self.results[row])
+            let panelRow = self.rows.indices.contains(row) ? self.rows[row] : nil
+            return self.makeContextMenu(for: panelRow)
         }
+
 
         scrollView.documentView = tableView
         scrollView.hasVerticalScroller = true
@@ -211,41 +269,57 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         ))
     }
 
-    private func updateResults(preservingSelection selectedID: String? = nil) {
+    func updateResults(preservingSelection selectedID: AppLauncherPanelRow.Identifier? = nil) {
         let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let searchableApplications = showsHiddenApplications
-            ? applications
-            : applications.filter { !hiddenApplicationPaths.contains($0.id) }
-        results = AppLauncherSearch.results(for: query, in: searchableApplications)
+        if query.isEmpty && isShowingCalculatorHistory {
+            rows = calculatorHistory.entries.enumerated().map { offset, result in
+                .calculator(result, isAlternative: offset > 0)
+            }
+        } else {
+            isShowingCalculatorHistory = false
+            let calculatorRows = AppLauncherCalculatorQueryParser.results(for: query)
+                .enumerated()
+                .map { offset, result in
+                    AppLauncherPanelRow.calculator(result, isAlternative: offset > 0)
+                }
+            let searchableApplications = showsHiddenApplications
+                ? applications
+                : applications.filter { !hiddenApplicationPaths.contains($0.id) }
+            let applicationRows = AppLauncherSearch.results(for: query, in: searchableApplications)
+                .map { AppLauncherPanelRow.application($0) }
+            rows = calculatorRows + applicationRows
+        }
         tableView.reloadData()
 
+        let rowCount = rows.count
         let hasQuery = !query.isEmpty
-        let hasNoResults = hasQuery && results.isEmpty
+        let hasNoResults = (hasQuery || isShowingCalculatorHistory) && rowCount == 0
+        noResultsLabel.stringValue = isShowingCalculatorHistory ? "No calculation history" : "No results"
         noResultsLabel.isHidden = !hasNoResults
-        scrollView.isHidden = results.isEmpty
+        scrollView.isHidden = rowCount == 0
 
         let resultsHeight = min(
-            CGFloat(results.count) * Self.applicationRowHeight,
+            CGFloat(rowCount) * Self.applicationRowHeight,
             Self.maximumResultsHeight
         )
         scrollViewHeightConstraint?.constant = resultsHeight
-
-        let additionalHeight = results.isEmpty
+        let additionalHeight = rowCount == 0
             ? (hasNoResults ? 10 + noResultsLabel.intrinsicContentSize.height : 0)
             : 10 + resultsHeight
         resizePanel(to: Self.compactPanelHeight + additionalHeight)
 
-        guard !results.isEmpty else {
+        guard rowCount > 0 else {
             tableView.deselectAll(nil)
             return
         }
 
         let selectedRow = selectedID.flatMap { identifier in
-            results.firstIndex(where: { $0.id == identifier })
+            rows.firstIndex { $0.selectionIdentifier(isHistoryEntry: isShowingCalculatorHistory) == identifier }
         } ?? 0
         tableView.selectRowIndexes(IndexSet(integer: selectedRow), byExtendingSelection: false)
         tableView.scrollRowToVisible(selectedRow)
     }
+
 
     private func resizePanel(to height: CGFloat) {
         guard abs(panel.frame.height - height) > 0.5 else { return }
@@ -262,26 +336,32 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         )
     }
 
-    private func makeContextMenu(for application: AppLauncherApplication? = nil) -> NSMenu {
+    func makeContextMenu(for row: AppLauncherPanelRow? = nil) -> NSMenu {
         let menu = NSMenu()
-        if let application {
-            menu.addItem(menuItem(
-                "Copy Path",
-                action: #selector(copyApplicationPath(_:)),
-                value: application.url.path
-            ))
-            menu.addItem(menuItem(
-                "Reveal in Finder",
-                action: #selector(revealApplicationInFinder(_:)),
-                value: application.url.path
-            ))
-            menu.addItem(.separator())
-            let isHidden = hiddenApplicationPaths.contains(application.id)
-            menu.addItem(menuItem(
-                isHidden ? "Unhide App" : "Hide from Launcher",
-                action: #selector(toggleHiddenApplication(_:)),
-                value: application.id
-            ))
+
+        if let row {
+            switch row {
+            case .application(let application):
+                menu.addItem(menuItem(
+                    "Copy Path",
+                    action: #selector(copyApplicationPath(_:)),
+                    value: application.url.path
+                ))
+                menu.addItem(menuItem(
+                    "Reveal in Finder",
+                    action: #selector(revealApplicationInFinder(_:)),
+                    value: application.url.path
+                ))
+                menu.addItem(.separator())
+                let isHidden = hiddenApplicationPaths.contains(application.id)
+                menu.addItem(menuItem(
+                    isHidden ? "Unhide App" : "Hide from Launcher",
+                    action: #selector(toggleHiddenApplication(_:)),
+                    value: application.id
+                ))
+            case .calculator(let result, _):
+                appendCalculatorResultActions(to: menu, for: result)
+            }
         }
 
         if !hiddenApplicationPaths.isEmpty {
@@ -299,6 +379,9 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
                 value: nil
             ))
         }
+
+        appendCalculatorHistoryActions(to: menu)
+        appendCalculatorGuideAction(to: menu)
         return menu
     }
 
@@ -308,6 +391,7 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         item.representedObject = value
         return item
     }
+
 
     private func refreshContextMenu() {
         (panel.contentView as? AppLauncherSurfaceView)?.menu = makeContextMenu()
@@ -337,7 +421,8 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
     }
 
     @objc private func toggleShowingHiddenApplications(_ sender: Any?) {
-        let selectedID = selectedApplication?.id
+        let selectedID = selectedRowIdentifier
+
         showsHiddenApplications.toggle()
         refreshContextMenu()
         updateResults(preservingSelection: selectedID)
@@ -349,22 +434,33 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         showsHiddenApplications = false
         refreshContextMenu()
         onHiddenApplicationPathsChange?([])
-        updateResults(preservingSelection: selectedApplication?.id)
+        updateResults(preservingSelection: selectedRowIdentifier)
+
     }
 
 
     private func moveSelection(by offset: Int) {
-        guard !results.isEmpty else { return }
+        let rowCount = rows.count
+        guard rowCount > 0 else { return }
         let currentRow = tableView.selectedRow
-        let nextRow = min(max(currentRow + offset, 0), results.count - 1)
+        let nextRow = min(max(currentRow + offset, 0), rowCount - 1)
         tableView.selectRowIndexes(IndexSet(integer: nextRow), byExtendingSelection: false)
         tableView.scrollRowToVisible(nextRow)
     }
+
 
     private func installKeyEventMonitor() {
         removeKeyEventMonitor()
         keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.panel.isKeyWindow else { return event }
+            if event.keyCode == UInt16(kVK_ANSI_Slash), event.modifierFlags.contains(.command) {
+                self.showCalculatorGuide(nil)
+                return nil
+            }
+            if event.keyCode == UInt16(kVK_ANSI_K), event.modifierFlags.contains(.command) {
+                self.showActionPanel()
+                return nil
+            }
             switch event.keyCode {
             case UInt16(kVK_Escape):
                 self.closePalette()
@@ -376,7 +472,11 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
                 self.moveSelection(by: 1)
                 return nil
             case UInt16(kVK_Return), UInt16(kVK_ANSI_KeypadEnter):
-                self.launchSelectedApplication()
+                if let result = self.selectedCalculatorResult {
+                    self.performCalculatorAction(result, paste: event.modifierFlags.contains(.command))
+                } else {
+                    self.launchSelectedApplication()
+                }
                 return nil
             default:
                 return event
@@ -388,70 +488,5 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         guard let keyEventMonitor else { return }
         NSEvent.removeMonitor(keyEventMonitor)
         self.keyEventMonitor = nil
-    }
-}
-
-@MainActor
-private final class AppLauncherPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-}
-
-@MainActor
-private final class AppLauncherSurfaceView: NSView {
-
-    var onAppearanceChange: (() -> Void)?
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.cornerRadius = 14
-        layer?.borderWidth = 1
-        refreshAppearance()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        refreshAppearance()
-        onAppearanceChange?()
-    }
-
-    private func refreshAppearance() {
-        layer?.backgroundColor = AppTheme.surface.cgColor
-        layer?.borderColor = AppTheme.border.cgColor
-    }
-}
-
-@MainActor
-private final class AppLauncherTableRowView: NSTableRowView {
-    override func drawSelection(in dirtyRect: NSRect) {
-        guard AppTheme.resolvedAppearance == .amoledBlack else {
-            super.drawSelection(in: dirtyRect)
-            return
-        }
-
-        let selectionBounds = bounds.insetBy(dx: 2, dy: 2)
-        let selection = NSBezierPath(
-            roundedRect: selectionBounds,
-            xRadius: 8,
-            yRadius: 8
-        )
-        AppTheme.surface.setFill()
-        selection.fill()
-        NSColor.controlAccentColor.setStroke()
-        selection.lineWidth = 1
-        selection.stroke()
-    }
-}
-
-@MainActor
-private final class AppLauncherTableView: NSTableView {
-    var contextMenuProvider: ((Int) -> NSMenu?)?
-
-    override func menu(for event: NSEvent) -> NSMenu? {
-        let point = convert(event.locationInWindow, from: nil)
-        return contextMenuProvider?(row(at: point)) ?? super.menu(for: event)
     }
 }
