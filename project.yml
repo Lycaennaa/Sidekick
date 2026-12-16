@@ -175,6 +175,7 @@ targets:
       - path: Sidekick/App/FinderCloseAndTrashConfirmation.swift
       - path: Sidekick/App/FinderOpenTrashAlertMatcher.swift
       - path: Sidekick/App/FinderOpenTrashAlertReader.swift
+      - path: Sidekick/App/FinderOpenTrashAlertHandoff.swift
       - path: Sidekick/App/FinderOpenTrashAlertMonitor.swift
       - path: Sidekick/App/FinderOpenTrashAlertSelectionCache.swift
       - path: SidekickFinderSyncExtension
