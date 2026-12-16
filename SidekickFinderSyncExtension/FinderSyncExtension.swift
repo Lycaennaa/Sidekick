@@ -1,7 +1,6 @@
 import AppKit
 import FinderSync
 import Foundation
-
 final class FinderSyncExtension: FIFinderSync {
     private let observedDirectoriesLock = NSLock()
     private var observedDirectories = Set<URL>()
@@ -10,6 +9,23 @@ final class FinderSyncExtension: FIFinderSync {
     // Startup enables integration only after resolving a valid setting.
     private var integrationEnabled = false
     private var hasReceivedSettingsChange = false
+
+
+    private static let installedExtensionURL = URL(
+        fileURLWithPath: "/Applications/Sidekick.app/Contents/PlugIns/sidekickFinderSyncExtension.appex",
+        isDirectory: true
+    )
+
+    static func isAuthoritativeInstallation(extensionBundleURL: URL) -> Bool {
+        FinderRunningApplicationLookup.normalizedPath(extensionBundleURL)
+            == FinderRunningApplicationLookup.normalizedPath(installedExtensionURL)
+    }
+
+    private static func isAuthoritativeInstallation() -> Bool {
+        isAuthoritativeInstallation(
+            extensionBundleURL: Bundle.main.bundleURL
+        )
+    }
 
     override init() {
         let hostBundleIdentifier = FinderIntegrationSettings.hostBundleIdentifier(
@@ -22,6 +38,8 @@ final class FinderSyncExtension: FIFinderSync {
             )
         }
         super.init()
+        let isAuthoritative = Self.isAuthoritativeInstallation()
+        guard isAuthoritative else { return }
         DistributedNotificationCenter.default().addObserver(
             self,
             selector: #selector(finderIntegrationSettingsDidChange(_:)),
@@ -29,7 +47,6 @@ final class FinderSyncExtension: FIFinderSync {
             object: nil
         )
         refreshIntegrationEnabled()
-
         FIFinderSyncController.default().directoryURLs = [
             URL(fileURLWithPath: "/", isDirectory: true),
             FileManager.default.homeDirectoryForCurrentUser,
@@ -47,12 +64,14 @@ final class FinderSyncExtension: FIFinderSync {
     }
 
     override func beginObservingDirectory(at url: URL) {
+        guard Self.isAuthoritativeInstallation() else { return }
         observedDirectoriesLock.lock()
         observedDirectories.insert(url.standardizedFileURL)
         observedDirectoriesLock.unlock()
     }
 
     override func endObservingDirectory(at url: URL) {
+        guard Self.isAuthoritativeInstallation() else { return }
         observedDirectoriesLock.lock()
         observedDirectories.remove(url.standardizedFileURL)
         observedDirectoriesLock.unlock()
@@ -83,16 +102,46 @@ final class FinderSyncExtension: FIFinderSync {
     }
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
-        menu(
+        let isAuthoritative = Self.isAuthoritativeInstallation()
+        let isContextMenu = menuKind == .contextualMenuForItems
+        guard isAuthoritative else { return nil }
+        let controller = FIFinderSyncController.default()
+        let targetedURL = controller.targetedURL()
+        let selectedItemURLs = controller.selectedItemURLs()
+        if isContextMenu {
+            let applicationURL = Self.selectedApplicationURL(
+                targetedURL: targetedURL,
+                selectedItemURLs: selectedItemURLs
+            )
+            let isRunning = applicationURL.map {
+                !FinderRunningApplicationLookup.applications(at: $0).isEmpty
+            } ?? false
+            if let applicationURL, isRunning {
+                cacheSelectionInHostApplication(for: applicationURL)
+            }
+        }
+        return menu(
             for: menuKind,
-            targetedURL: FIFinderSyncController.default().targetedURL()
+            targetedURL: targetedURL,
+            selectedItemURLs: selectedItemURLs
         )
     }
 
-    func menu(for menuKind: FIMenuKind, targetedURL: URL?) -> NSMenu? {
+    func menu(
+        for menuKind: FIMenuKind,
+        targetedURL: URL?,
+        selectedItemURLs: [URL]? = nil
+    ) -> NSMenu? {
         guard isIntegrationEnabled() else { return nil }
         switch menuKind {
-        case .contextualMenuForItems, .contextualMenuForContainer:
+        case .contextualMenuForItems:
+            if let applicationURL = Self.selectedApplicationURL(
+                targetedURL: targetedURL,
+                selectedItemURLs: selectedItemURLs
+            ), let applicationMenu = closeAndTrashMenu(for: applicationURL) {
+                return applicationMenu
+            }
+        case .contextualMenuForContainer:
             break
         default:
             return nil
@@ -106,6 +155,100 @@ final class FinderSyncExtension: FIFinderSync {
         let menu = NSMenu()
         menu.addItem(item)
         return menu
+    }
+
+    static func selectedApplicationURL(
+        targetedURL: URL?,
+        selectedItemURLs: [URL]?
+    ) -> URL? {
+        if let targetedURL, hasApplicationBundleExtension(targetedURL) {
+            return targetedURL
+        }
+        guard let selectedItemURLs,
+              selectedItemURLs.count == 1,
+              let selectedItemURL = selectedItemURLs.first,
+              hasApplicationBundleExtension(selectedItemURL) else {
+            return nil
+        }
+        return selectedItemURL
+    }
+
+    private func closeAndTrashMenu(for applicationURL: URL) -> NSMenu? {
+        let applications = FinderRunningApplicationLookup.applications(at: applicationURL)
+        guard !applications.isEmpty else { return nil }
+
+        let menu = NSMenu()
+        for (title, forceQuit) in [
+            ("Close and Move to Trash", false),
+            ("Force Quit and Move to Trash", true)
+        ] {
+            let item = NSMenuItem(
+                title: title,
+                action: #selector(closeAndTrash(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.tag = forceQuit ? 1 : 0
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    private func cacheSelectionInHostApplication(for applicationURL: URL) {
+        guard let hostApplicationURL = Self.hostApplicationURL(from: Bundle.main.bundleURL) else {
+            return
+        }
+        guard let requestURL = FinderSelectionCacheRequestURL.make(for: applicationURL) else {
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        NSWorkspace.shared.open(
+            [requestURL],
+            withApplicationAt: hostApplicationURL,
+            configuration: configuration,
+            completionHandler: nil
+        )
+    }
+
+    @objc func closeAndTrash(_ sender: NSMenuItem) {
+        let controller = FIFinderSyncController.default()
+        guard Self.isAuthoritativeInstallation(),
+              let applicationURL = Self.selectedApplicationURL(
+                targetedURL: controller.targetedURL(),
+                selectedItemURLs: controller.selectedItemURLs()
+              ),
+              let requestURL = FinderCloseAndTrashRequestURL.make(
+                for: applicationURL,
+                forceQuit: sender.tag == 1
+              ),
+              let hostApplicationURL = Self.hostApplicationURL(
+                from: Bundle.main.bundleURL
+              ) else {
+            return
+        }
+
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.open(
+            [requestURL],
+            withApplicationAt: hostApplicationURL,
+            configuration: configuration,
+            completionHandler: nil
+        )
+    }
+
+    static func hostApplicationURL(from extensionBundleURL: URL) -> URL? {
+        let hostApplicationURL = extensionBundleURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .standardizedFileURL
+        guard hostApplicationURL.isFileURL,
+              hostApplicationURL.pathExtension.caseInsensitiveCompare("app") == .orderedSame else {
+            return nil
+        }
+        return hostApplicationURL
     }
 
     func destinationDirectory(for menuKind: FIMenuKind, targetedURL: URL?) -> URL? {
@@ -137,6 +280,9 @@ final class FinderSyncExtension: FIFinderSync {
         return directory
     }
 
+    private static func hasApplicationBundleExtension(_ url: URL) -> Bool {
+        url.isFileURL && url.pathExtension.caseInsensitiveCompare("app") == .orderedSame
+    }
     private static func isDirectoryURL(_ url: URL, rejectingPackages: Bool) -> Bool {
         guard url.isFileURL else { return false }
         let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
@@ -145,7 +291,7 @@ final class FinderSyncExtension: FIFinderSync {
     }
 
     @objc func createNewFile(_ sender: NSMenuItem) {
-        guard isIntegrationEnabled() else { return }
+        guard isIntegrationEnabled(), Self.isAuthoritativeInstallation() else { return }
         let targetedURL = FIFinderSyncController.default().targetedURL()
         guard let directoryURL = destinationDirectory(
             for: .contextualMenuForContainer,

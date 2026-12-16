@@ -21,7 +21,7 @@ final class PermissionsSettingsView: NSView {
     private let screenRecordingSettingsButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
     private let accessibilityStatusLabel = NSTextField(labelWithString: "Checking…")
     private let accessibilityDetailLabel = NSTextField(
-        wrappingLabelWithString: "Accessibility access is required for selected text and Finder file cut shortcuts."
+        wrappingLabelWithString: "Accessibility access is required for selected text, Finder file cut shortcuts, and Sidekick’s app-in-use Trash prompt."
     )
     private let accessibilityRequestButton = NSButton(title: "Request Access…", target: nil, action: nil)
     private let accessibilitySettingsButton = NSButton(title: "Open System Settings…", target: nil, action: nil)
@@ -401,9 +401,10 @@ final class PermissionsSettingsView: NSView {
         accessibilityStatusLabel.stringValue = isAllowed ? "Allowed" : "Not Allowed"
         accessibilityRequestButton.isEnabled = !isAllowed
         accessibilityDetailLabel.stringValue = isAllowed
-            ? "Access is enabled for selected text and Finder file cut shortcuts, for selections of up to \(itemLimit) items."
-            : "Required to read selected text in other apps and use Finder file cut shortcuts, " +
-                "for selections of up to \(itemLimit) items. " +
+            ? "Access is enabled for selected text and Finder file cut shortcuts (up to \(itemLimit) items), " +
+                "and for Sidekick’s app-in-use Trash prompt."
+            : "Required for selected text and Finder file cut shortcuts (up to \(itemLimit) items), " +
+                "and for Sidekick’s app-in-use Trash prompt. " +
                 "Enable Sidekick in System Settings → Privacy & Security → Accessibility."
     }
 

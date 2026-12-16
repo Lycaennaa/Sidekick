@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var clipboardMarkdownController: ClipboardMarkdownController?
     var clipboardClearURLsController: ClipboardClearURLsController?
     var finderCutPasteShortcutController: FinderCutPasteShortcutController?
+    var finderCloseAndTrashController: FinderCloseAndTrashController?
+    var finderOpenTrashAlertMonitor: FinderOpenTrashAlertMonitor?
     var browserLinkRoutingController: BrowserLinkRoutingController?
     var activeClipboardMutationGeneration: UInt64?
     var activeMarkdownCleaning: (generation: UInt64, trigger: MarkdownCleaningTrigger)?
@@ -79,6 +81,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FinderNewFileRequestHandler.handle(newFileURLs)
         }
 
+        let selectionCacheRequests = urls.filter {
+            $0.scheme?.lowercased() == FinderSelectionCacheRequestURL.scheme
+        }
+        let selectionCacheURLs = selectionCacheRequests.compactMap(
+            FinderSelectionCacheRequestURL.applicationURL(from:)
+        )
+        if !selectionCacheURLs.isEmpty, finderOpenTrashAlertMonitor == nil {
+            installFinderOpenTrashAlertMonitor()
+        }
+        for applicationURL in selectionCacheURLs {
+            finderOpenTrashAlertMonitor?.cacheSelectedApplication(at: applicationURL)
+        }
+        let closeAndTrashURLs = urls.filter {
+            $0.scheme?.lowercased() == FinderCloseAndTrashRequestURL.scheme
+        }
+        if !closeAndTrashURLs.isEmpty {
+            if finderCloseAndTrashController == nil {
+                finderCloseAndTrashController = FinderCloseAndTrashController()
+            }
+            finderCloseAndTrashController?.handle(closeAndTrashURLs)
+        }
+
         let webURLs = urls.filter {
             ["http", "https"].contains($0.scheme?.lowercased() ?? "")
         }
@@ -95,96 +119,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browserLinkRoutingController.handleIncoming(webURLs)
     }
 
-    func applicationDidBecomeActive(_ notification: Notification) {
-        twitchNotificationController?.retryAuthorizationIfNeeded()
-        textSelectionController?.refreshAccessibilityAuthorization()
-    }
-
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !applicationTerminationPending else { return .terminateLater }
-        let captureTask = screenshotCaptureTask
-        let waitForScreenshot = captureTask != nil && (
-            screenshotCaptureController?.hasPendingPasteboardMutation == true
-                || screenshotCaptureController?.hasPendingSavePreparation == true
-        )
-        let discordTask = toolsWindowController?.cancelDiscordOperationForTermination()
-
-        if let captureTask {
-            screenshotCaptureRequestID = nil
-            screenshotCaptureController?.terminate()
-            captureTask.cancel()
-            if !waitForScreenshot {
-                screenshotCaptureTask = nil
-            }
-        }
-        guard waitForScreenshot || discordTask != nil else { return .terminateNow }
-
-        applicationTerminationPending = true
-        isTerminating = true
-        stopGlobalHotKeys()
-        Task { @MainActor [weak self, sender, captureTask, discordTask] in
-            if waitForScreenshot, let captureTask {
-                await captureTask.value
-            }
-            _ = await discordTask?.value
-            guard let self else {
-                sender.reply(toApplicationShouldTerminate: true)
-                return
-            }
-            self.screenshotCaptureTask = nil
-            self.applicationTerminationPending = false
-            sender.reply(toApplicationShouldTerminate: true)
-        }
-        return .terminateLater
-    }
-
-    private func stopGlobalHotKeys() {
-        clipboardImageConversionHotKey?.stop()
-        clipboardMarkdownHotKey?.stop()
-        screenshotSaveAndClipboardHotKey?.stop()
-        appLauncherFeature?.stop()
-        finderCutPasteShortcutController?.stop()
-    }
-
-    func applicationWillTerminate(_ notification: Notification) {
-        isTerminating = true
-        stopGlobalHotKeys()
-        textSelectionController?.stop()
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
-        DistributedNotificationCenter.default().removeObserver(self)
-        temporaryVolumeFeature?.stop()
-        musicAutoLaunchController?.stop()
-        macArtifactCleanupCoordinator?.stop()
-        microphoneToastController?.stop()
-        clipboardUtilityImageWorker.cancelAll()
-        if let clipboardTokenizer {
-            Task {
-                await clipboardTokenizer.shutdown()
-            }
-        }
-        screenshotCaptureRequestID = nil
-        screenshotCaptureTask?.cancel()
-        screenshotCaptureTask = nil
-        screenshotCaptureController?.terminate()
-        clipboardMarkdownController?.terminate()
-        clipboardAutoImageConversionController?.terminate()
-        clipboardImageConversionController?.terminate()
-        clipboardImagePreviewOpener?.terminate()
-        clipboardToastController?.terminate()
-        clipboardClearURLsController?.terminate()
-        toastPresentationCoordinator?.hideAll()
-        twitchNotificationController?.terminate()
-        autoQuitController?.stop()
-    }
-
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showTools()
-        return true
-    }
-
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        false
-    }
 }
 extension AppDelegate {
     private func installClipboardFoundation() {
@@ -466,6 +400,7 @@ extension AppDelegate {
         syncFeatureAvailability()
         syncClearURLsClipboardCleaner()
         installWorkspaceObservers()
+        installFinderOpenTrashAlertMonitor()
         musicAutoLaunchController?.applySettings()
         clipboardToastController?.start()
         clipboardAutoImageConversionController?.start()

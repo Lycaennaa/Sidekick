@@ -41,6 +41,14 @@ targets:
             CFBundleURLName: sidekick-new-file
             CFBundleURLSchemes:
               - sidekick-new-file
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: sidekick-close-and-trash
+            CFBundleURLSchemes:
+              - sidekick-close-and-trash
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: sidekick-finder-selection-cache
+            CFBundleURLSchemes:
+              - sidekick-finder-selection-cache
           - CFBundleTypeRole: Viewer
             CFBundleURLName: Sidekick Web Links
             CFBundleURLSchemes:
@@ -116,6 +124,8 @@ targets:
       - path: SidekickFinderSyncExtension
       - path: SidekickFinderShared/FinderNewFileRequestURL.swift
       - path: SidekickFinderShared/FinderIntegrationSettings.swift
+      - path: SidekickFinderShared/FinderRunningApplicationLookup.swift
+      - path: SidekickFinderShared/FinderCloseAndTrashRequestURL.swift
     configFiles:
       Debug: Configuration/PublicIdentity.xcconfig
       Release: Configuration/PublicIdentity.xcconfig
@@ -143,6 +153,11 @@ targets:
         FINDER_SYNC_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER).FinderSync"
         PRODUCT_BUNDLE_IDENTIFIER: "$(FINDER_SYNC_BUNDLE_IDENTIFIER)"
         PRODUCT_NAME: "$(TARGET_NAME)"
+      configs:
+        Debug:
+          FINDER_SYNC_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER).FinderSync.Debug"
+        Release:
+          FINDER_SYNC_BUNDLE_IDENTIFIER: "$(APP_BUNDLE_IDENTIFIER).FinderSync"
   sidekickTests:
     type: bundle.unit-test
     platform: macOS
@@ -156,6 +171,12 @@ targets:
       - path: Sidekick/AutoQuit
       - path: SidekickFinderShared
       - path: Sidekick/App/FinderNewFileRequestHandler.swift
+      - path: Sidekick/App/FinderCloseAndTrashController.swift
+      - path: Sidekick/App/FinderCloseAndTrashConfirmation.swift
+      - path: Sidekick/App/FinderOpenTrashAlertMatcher.swift
+      - path: Sidekick/App/FinderOpenTrashAlertReader.swift
+      - path: Sidekick/App/FinderOpenTrashAlertMonitor.swift
+      - path: Sidekick/App/FinderOpenTrashAlertSelectionCache.swift
       - path: SidekickFinderSyncExtension
       - path: Sidekick/Clipboard
       - path: Sidekick/Microphone

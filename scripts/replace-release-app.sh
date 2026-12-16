@@ -36,6 +36,37 @@ case "${3-}" in
         ;;
 esac
 
+cleanup_stale_finder_sync_registrations() {
+    [ "$destination" = "/Applications/Sidekick.app" ] || return 0
+    extension_bundle="$destination/Contents/PlugIns/sidekickFinderSyncExtension.appex"
+    [ -d "$extension_bundle" ] || return 0
+    [ -x /usr/bin/pluginkit ] || return 1
+    extension_identifier=$(
+        /usr/libexec/PlistBuddy \
+            -c 'Print :CFBundleIdentifier' \
+            "$extension_bundle/Contents/Info.plist"
+    ) || return 1
+    /usr/bin/pluginkit -r "$extension_bundle" >/dev/null 2>&1 || true
+    /usr/bin/pluginkit -a "$extension_bundle" >/dev/null 2>&1 || return 1
+    /usr/bin/pluginkit -e use -i "$extension_identifier" >/dev/null 2>&1 || return 1
+    /usr/bin/pluginkit -m -A -D -v -i "$extension_identifier" 2>/dev/null |
+        /usr/bin/awk \
+            -v keep="$extension_bundle" \
+            -v identifier="$extension_identifier" '
+                index($0, identifier) {
+                    for (i = 1; i <= NF; i++) {
+                        candidate = $i
+                        if (candidate ~ /\.appex$/ && candidate != keep) {
+                            print candidate
+                        }
+                    }
+                }
+            ' |
+        while IFS= read -r stale_extension; do
+            /usr/bin/pluginkit -r "$stale_extension" >/dev/null 2>&1 || exit 1
+        done
+}
+
 staging="$parent/.$name.staging.$$"
 backup="$parent/.$name.previous.$$"
 committed=0
@@ -111,4 +142,8 @@ fi
 committed=1
 if [ -e "$backup" ]; then
     rm -rf "$backup"
+fi
+
+if ! cleanup_stale_finder_sync_registrations; then
+    printf 'Warning: stale FinderSync registrations could not be pruned.\n' >&2
 fi

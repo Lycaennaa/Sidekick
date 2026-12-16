@@ -6,7 +6,15 @@ nonisolated struct FinderAccessibilityMessageBudget {
     static let maximumRequests = 64
     static let requestTimeout: Float = 0.002
 
-    private var remainingRequests = maximumRequests
+    private var remainingRequests: Int
+
+    init() {
+        remainingRequests = Self.maximumRequests
+    }
+
+    init(maximumRequests: Int) {
+        remainingRequests = max(0, maximumRequests)
+    }
 
     mutating func beginRequest(on element: AXUIElement) -> Bool {
         guard remainingRequests > 0,
