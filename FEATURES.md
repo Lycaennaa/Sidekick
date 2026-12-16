@@ -12,6 +12,7 @@ Sidekick runs in the macOS menu bar and requires macOS 15 or later.
 - Preview copied images and files; open copied images with the selected application.
 - Convert a clipboard image to the selected WebP or AVIF format.
 - Automatically convert new clipboard images to the selected format when enabled.
+- Automatically clear converted clipboard images and remove their temporary files after a configurable delay, only while the conversion remains current.
 - Remove Markdown formatting or known tracking parameters from the clipboard.
 - Keep YouTube playlist parameters while cleaning URLs.
 - Pause clipboard toasts, change their display duration, and exclude apps from toast presentation.

@@ -189,6 +189,7 @@ extension AppDelegate {
 
     private func installImageConversionController() {
         clipboardImageConversionController = ClipboardImageConversionController(
+            expirationInterval: settings.clipboardImageConversionAutoDeleteInterval,
             outputFormat: { [weak self] in self?.settings.imageOutputFormat ?? .webP },
             outputQuality: { [weak self] in
                 self?.settings.clipboardImageQuality ?? ClipboardImageConversionPolicy.quality
@@ -354,6 +355,9 @@ extension AppDelegate {
     private func installSettingsChangeHandler() {
         settings.onChange = { [weak self] in
             guard let self else { return }
+            self.clipboardImageConversionController?.updateExpirationInterval(
+                self.settings.clipboardImageConversionAutoDeleteInterval
+            )
             self.clipboardToastController?.applySettings()
             self.textSelectionController?.applySettings()
             self.clipboardAutoImageConversionController?.applySettings()

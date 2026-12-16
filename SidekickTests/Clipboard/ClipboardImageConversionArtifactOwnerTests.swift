@@ -388,58 +388,59 @@ final class ClipboardImageConversionArtifactOwnerTests: XCTestCase {
         )
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
-}
-
-@MainActor
-private final class RestoreOwnershipGate {
-    let started = XCTestExpectation(description: "Lease ownership check suspended")
-    private var continuation: CheckedContinuation<Bool, Never>?
-
-    func check() async -> Bool {
-        started.fulfill()
-        return await withCheckedContinuation { continuation = $0 }
-    }
-
-    func resume(owned: Bool) {
-        continuation?.resume(returning: owned)
-        continuation = nil
-    }
-}
-@MainActor
-final class ClipboardImageConversionArtifactOwnerRestoreRaceTests: XCTestCase {
-    func testRestoreKeepsNewerLeaseClaimedDuringOwnershipValidation() async throws {
-        let pasteboard = makeTransactionalPasteboard()
+    func testExpirationSettingChangeDuringSuspendedExpiryPreservesRefreshedLease() async throws {
         let directory = try temporaryDirectory()
-        let previousURL = directory.appendingPathComponent("Previous1.webp")
-        let newerURL = directory.appendingPathComponent("Newer001.webp")
+        let pasteboard = makeTransactionalPasteboard()
+        let url = directory.appendingPathComponent("Expiry01.webp")
+        let expirationStarted = expectation(description: "Expiry ownership check suspended")
+        let staleDiscardCompleted = expectation(description: "Stale expiry snapshot discarded")
+        let cleanupCompleted = expectation(description: "Refreshed lease expired")
+        var expiryContinuation: CheckedContinuation<Void, Never>?
+        var shouldSuspendExpiry = true
         let owner = ClipboardImageConversionArtifactOwner(
-            expirationInterval: 60,
+            expirationInterval: 0.05,
             outputDirectory: directory,
             pasteboard: pasteboard,
+            onCleanupComplete: { cleanedURL in
+                if cleanedURL == url { cleanupCompleted.fulfill() }
+            },
             currentGeneration: { pasteboard.changeCount }
         )
+        owner.onExpired = { [weak owner] lease in
+            guard let owner else { return }
+            if shouldSuspendExpiry {
+                shouldSuspendExpiry = false
+                expirationStarted.fulfill()
+                await withCheckedContinuation { expiryContinuation = $0 }
+                owner.discard(lease)
+                staleDiscardCompleted.fulfill()
+                return
+            }
+            owner.discard(lease)
+        }
         defer {
             owner.terminate()
+            expiryContinuation?.resume()
             try? FileManager.default.removeItem(at: directory)
         }
 
-        try Data([1]).write(to: previousURL)
-        let previousLease = owner.claim(url: previousURL, changeCount: 1, token: 1)
-        let ownershipGate = RestoreOwnershipGate()
-        let restoreTask = Task { @MainActor in
-            await owner.restore(previousLease, changeCount: 2) {
-                await ownershipGate.check()
-            }
-        }
+        try Data([1]).write(to: url)
+        let originalLease = owner.claim(url: url, changeCount: pasteboard.changeCount, token: 1)
+        await fulfillment(of: [expirationStarted], timeout: 1)
 
-        await fulfillment(of: [ownershipGate.started], timeout: 1)
-        try Data([2]).write(to: newerURL)
-        pasteboard.changeCount = 2
-        let newerLease = owner.claim(url: newerURL, changeCount: 2, token: 2)
-        ownershipGate.resume(owned: true)
-        await restoreTask.value
+        owner.updateExpirationInterval(nil)
+        expiryContinuation?.resume()
+        expiryContinuation = nil
+        await fulfillment(of: [staleDiscardCompleted], timeout: 1)
 
-        XCTAssertEqual(owner.currentLease, newerLease)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: newerURL.path))
+        XCTAssertEqual(owner.currentLease?.token, originalLease.token)
+        XCTAssertNil(owner.currentLease?.expiresAt)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+
+        owner.updateExpirationInterval(0.05)
+        await fulfillment(of: [cleanupCompleted], timeout: 1)
+
+        XCTAssertNil(owner.currentLease)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 }

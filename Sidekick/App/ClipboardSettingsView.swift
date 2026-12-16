@@ -11,6 +11,9 @@ final class ClipboardSettingsView: NSView {
     private let markdownSwitch = NSSwitch()
     private let clearURLsSwitch = NSSwitch()
     private let clipboardToastSwitch = NSSwitch()
+    private let autoDeleteConvertedClipboardSwitch = NSSwitch()
+    private let autoDeleteDelaySlider = NSSlider()
+    private let autoDeleteDelayLabel = NSTextField(labelWithString: "")
     private let clipboardTokenCountsSwitch = NSSwitch()
 
     init(
@@ -35,6 +38,10 @@ final class ClipboardSettingsView: NSView {
     func refresh() {
         imageConversionSwitch.state = settings.imageConversionEnabled ? .on : .off
         automaticImageConversionSwitch.state = settings.automaticImageConversionEnabled ? .on : .off
+        autoDeleteConvertedClipboardSwitch.state =
+            settings.clipboardImageConversionAutoDeleteEnabled ? .on : .off
+        autoDeleteDelaySlider.integerValue = settings.clipboardImageConversionAutoDeleteMinutes
+        refreshAutoDeleteDelayControls()
         markdownSwitch.state = settings.markdownClipboardCleanerEnabled ? .on : .off
         clearURLsSwitch.state = clearURLsAvailable && settings.clearURLsClipboardEnabled ? .on : .off
         clearURLsSwitch.isEnabled = clearURLsAvailable
@@ -52,6 +59,17 @@ final class ClipboardSettingsView: NSView {
 
     @objc private func toggleAutomaticImageConversion() {
         settings.automaticImageConversionEnabled = automaticImageConversionSwitch.state == .on
+    }
+
+    @objc private func toggleAutoDeleteConvertedClipboard() {
+        settings.clipboardImageConversionAutoDeleteEnabled =
+            autoDeleteConvertedClipboardSwitch.state == .on
+        refreshAutoDeleteDelayControls()
+    }
+
+    @objc private func selectAutoDeleteDelay() {
+        settings.clipboardImageConversionAutoDeleteMinutes = autoDeleteDelaySlider.integerValue
+        refreshAutoDeleteDelayControls()
     }
 
     @objc private func selectImageOutputFormat() {
@@ -126,6 +144,23 @@ final class ClipboardSettingsView: NSView {
         automaticImageConversionSwitch.target = self
         automaticImageConversionSwitch.action = #selector(toggleAutomaticImageConversion)
         automaticImageConversionSwitch.setAccessibilityLabel("Automatically convert clipboard images")
+        autoDeleteConvertedClipboardSwitch.target = self
+        autoDeleteConvertedClipboardSwitch.action = #selector(toggleAutoDeleteConvertedClipboard)
+        autoDeleteConvertedClipboardSwitch.setAccessibilityLabel("Automatically delete converted clipboard images")
+        autoDeleteConvertedClipboardSwitch.identifier =
+            NSUserInterfaceItemIdentifier("AutoDeleteConvertedClipboard")
+        let minuteRange = AppSettings.clipboardImageConversionAutoDeleteMinuteRange
+        autoDeleteDelaySlider.target = self
+        autoDeleteDelaySlider.action = #selector(selectAutoDeleteDelay)
+        autoDeleteDelaySlider.minValue = Double(minuteRange.lowerBound)
+        autoDeleteDelaySlider.maxValue = Double(minuteRange.upperBound)
+        autoDeleteDelaySlider.numberOfTickMarks = minuteRange.count
+        autoDeleteDelaySlider.tickMarkPosition = .below
+        autoDeleteDelaySlider.allowsTickMarkValuesOnly = true
+        autoDeleteDelaySlider.isContinuous = false
+        autoDeleteDelaySlider.setAccessibilityLabel("Converted clipboard image deletion delay in minutes")
+        autoDeleteDelaySlider.identifier =
+            NSUserInterfaceItemIdentifier("ClipboardConversionAutoDeleteMinutes")
         imageOutputFormatPopup.target = self
         imageOutputFormatPopup.action = #selector(selectImageOutputFormat)
         imageOutputFormatPopup.setAccessibilityLabel("Image output format")
@@ -163,6 +198,44 @@ final class ClipboardSettingsView: NSView {
         row.alignment = .centerY
         row.spacing = 18
         return row
+    }
+
+    private func makeClipboardImageAutoDeleteSettings() -> NSView {
+        let toggleRow = makeToggleRow(
+            title: "Auto-delete converted clipboard images",
+            detail: """
+                Clear the clipboard and remove the temporary image after the selected delay,
+                if the conversion is still current.
+                """,
+            toggle: autoDeleteConvertedClipboardSwitch
+        )
+        let minuteRange = AppSettings.clipboardImageConversionAutoDeleteMinuteRange
+        let minimumLabel = NSTextField(labelWithString: "\(minuteRange.lowerBound) min")
+        let maximumLabel = NSTextField(labelWithString: "\(minuteRange.upperBound) min")
+        minimumLabel.textColor = .secondaryLabelColor
+        maximumLabel.textColor = .secondaryLabelColor
+
+        let sliderRow = NSStackView(views: [minimumLabel, autoDeleteDelaySlider, maximumLabel])
+        sliderRow.orientation = .horizontal
+        sliderRow.alignment = .centerY
+        sliderRow.spacing = 8
+        autoDeleteDelaySlider.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let stack = NSStackView(views: [toggleRow, autoDeleteDelayLabel, sliderRow])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        return stack
+    }
+
+    private func refreshAutoDeleteDelayControls() {
+        let minutes = settings.clipboardImageConversionAutoDeleteMinutes
+        autoDeleteDelaySlider.integerValue = minutes
+        autoDeleteDelaySlider.isEnabled = settings.clipboardImageConversionAutoDeleteEnabled
+        autoDeleteDelayLabel.stringValue = minutes == 1
+            ? "Delete after 1 minute"
+            : "Delete after \(minutes) minutes"
+        autoDeleteDelayLabel.isEnabled = settings.clipboardImageConversionAutoDeleteEnabled
     }
 
     private func makeClipboardNotificationSettings() -> NSView {
@@ -228,6 +301,8 @@ final class ClipboardSettingsView: NSView {
                 shortcutDescription: "Runs when new image content appears on the clipboard.",
                 toggle: automaticImageConversionSwitch
             ),
+            makeSeparator(),
+            makeClipboardImageAutoDeleteSettings(),
             makeSeparator(),
             makeToolRow(
                 title: "Clean clipboard Markdown",

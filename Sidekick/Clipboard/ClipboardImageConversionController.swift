@@ -25,7 +25,7 @@ final class ClipboardImageConversionController {
 
     init(
         pasteboard: any PasteboardAccess = NSPasteboard.general,
-        expirationInterval: TimeInterval = 60,
+        expirationInterval: TimeInterval? = 60,
         outputDirectory: URL = ClipboardImageConversionPolicy.defaultOutputDirectory,
         outputFormat: @escaping () -> ClipboardImageFormat = { .webP },
         outputQuality: @escaping () -> Double = { ClipboardImageConversionPolicy.quality },
@@ -127,6 +127,10 @@ final class ClipboardImageConversionController {
 
     func waitForTerminationCleanup() async {
         await installer.waitForTerminationCleanup()
+    }
+
+    func updateExpirationInterval(_ interval: TimeInterval?) {
+        installer.updateExpirationInterval(interval)
     }
 
     func cancelPendingConversion() {

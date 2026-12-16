@@ -39,6 +39,8 @@ final class AppSettings {
         static let imageConversionEnabled = "imageConversionEnabled"
         static let automaticImageConversionEnabled = "automaticImageConversionEnabled"
         static let imageOutputFormat = "imageOutputFormat"
+        static let clipboardImageConversionAutoDeleteEnabled = "clipboardImageConversionAutoDeleteEnabled"
+        static let clipboardImageConversionAutoDeleteMinutes = "clipboardImageConversionAutoDeleteMinutes"
         static let markdownClipboardCleanerEnabled = "markdownClipboardCleanerEnabled"
         static let clearURLsClipboardEnabled = "clearURLsClipboardEnabled"
         static let microphoneToastEnabled = "microphoneToastEnabled"
@@ -85,6 +87,8 @@ final class AppSettings {
             Key.screenshotImageQuality: ClipboardImageConversionPolicy.screenshotQuality,
             Key.imageConversionEnabled: true,
             Key.imageOutputFormat: ClipboardImageFormat.webP.rawValue,
+            Key.clipboardImageConversionAutoDeleteEnabled: true,
+            Key.clipboardImageConversionAutoDeleteMinutes: Self.defaultClipboardImageConversionAutoDeleteMinutes,
             Key.markdownClipboardCleanerEnabled: true,
             Key.clearURLsClipboardEnabled: true,
             Key.microphoneToastEnabled: true,

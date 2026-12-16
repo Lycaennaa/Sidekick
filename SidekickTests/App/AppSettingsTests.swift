@@ -359,6 +359,32 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(settings.screenshotImageQuality, 0.9)
     }
 
+    @MainActor
+    func testClipboardImageConversionAutoDeleteSettingsPersistAndClamp() {
+        let defaults = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        let settings = AppSettings(defaults: defaults)
+        var changeCount = 0
+        settings.onChange = { changeCount += 1 }
+
+        XCTAssertTrue(settings.clipboardImageConversionAutoDeleteEnabled)
+        XCTAssertEqual(settings.clipboardImageConversionAutoDeleteMinutes, 1)
+        XCTAssertEqual(settings.clipboardImageConversionAutoDeleteInterval, .some(60))
+
+        settings.clipboardImageConversionAutoDeleteMinutes = 15
+        settings.clipboardImageConversionAutoDeleteEnabled = false
+        let restored = AppSettings(defaults: defaults)
+        XCTAssertFalse(restored.clipboardImageConversionAutoDeleteEnabled)
+        XCTAssertEqual(restored.clipboardImageConversionAutoDeleteMinutes, 15)
+        XCTAssertNil(restored.clipboardImageConversionAutoDeleteInterval)
+
+        settings.clipboardImageConversionAutoDeleteMinutes = 0
+        XCTAssertEqual(settings.clipboardImageConversionAutoDeleteMinutes, 1)
+        settings.clipboardImageConversionAutoDeleteMinutes = 99
+        XCTAssertEqual(settings.clipboardImageConversionAutoDeleteMinutes, 60)
+        XCTAssertEqual(changeCount, 4)
+    }
+
     func testTwitchToastDurationDefaultsAndPersistsCustomValue() {
         let defaults = makeDefaults()
         defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }

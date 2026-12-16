@@ -79,6 +79,7 @@ final class ClipboardImageConversionLifecycleTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), "new clipboard value")
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
+
     @MainActor
     func testTerminationClearsAndDeletesUnchangedConvertedClipboard() async throws {
         let pasteboard = makeTransactionalPasteboard()
