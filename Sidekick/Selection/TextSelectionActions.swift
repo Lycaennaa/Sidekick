@@ -93,17 +93,18 @@ enum TextSelectionSearchEngine: String, CaseIterable, Identifiable, Sendable {
 
 @MainActor
 enum TextSelectionActionPerformer {
-    static func copyToClipboard(_ text: String) -> Bool {
-        let pasteboard = NSPasteboard.general
+    static var defaultPasteboard: NSPasteboard { .general }
+    static func copyToClipboard(_ text: String, pasteboard: NSPasteboard = defaultPasteboard) -> Bool {
         pasteboard.clearContents()
         return pasteboard.setString(text, forType: .string)
     }
 
     static func cutSelection(
         _ text: String,
+        pasteboard: NSPasteboard = .general,
         deleteSelection: @MainActor () async -> Bool
     ) async -> Bool {
-        guard copyToClipboard(text) else { return false }
+        guard copyToClipboard(text, pasteboard: pasteboard) else { return false }
         return await deleteSelection()
     }
 
@@ -124,7 +125,11 @@ enum TextSelectionActionPerformer {
         cancellationCheck: () throws -> Void
     ) rethrows -> URL? {
         let selectedPath = try unwrappedPath(from: selection, cancellationCheck: cancellationCheck)
-        guard !selectedPath.isEmpty else { return nil }
+        guard !selectedPath.isEmpty,
+              !selectedPath.hasPrefix("//"),
+              !selectedPath.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\0" }) else {
+            return nil
+        }
         try cancellationCheck()
 
         let candidateURL: URL
@@ -140,7 +145,11 @@ enum TextSelectionActionPerformer {
         }
 
         try cancellationCheck()
-        return candidateURL.standardizedFileURL
+        let standardizedURL = candidateURL.standardizedFileURL
+        guard FileManager.default.fileExists(atPath: standardizedURL.path) else {
+            return nil
+        }
+        return standardizedURL
     }
 
     nonisolated private static func unwrappedPath(
@@ -204,7 +213,10 @@ enum TextSelectionActionPerformer {
 
     nonisolated private static func isLocalPathCandidate(in text: Substring) -> Bool {
         guard let first = text.first else { return false }
-        return first == "/" || first == "~" || text.prefix(5).lowercased() == "file:"
+        if first == "/" {
+            return !text.hasPrefix("//")
+        }
+        return first == "~" || text.prefix(5).lowercased() == "file:"
     }
 
     nonisolated private static func trimmedRange(

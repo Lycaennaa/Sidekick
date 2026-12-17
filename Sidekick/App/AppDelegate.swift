@@ -382,6 +382,7 @@ extension AppDelegate {
             self.toastPresentationCoordinator?.refreshAppearance()
             self.appLauncherFeature?.refreshAppearance()
             self.toolsWindowController?.refreshAppearance()
+            self.textSelectionController?.refreshAppearance()
         }
     }
 
@@ -395,6 +396,7 @@ extension AppDelegate {
                 self.toastPresentationCoordinator?.refreshAppearance()
                 self.toolsWindowController?.refreshAppearance()
                 self.appLauncherFeature?.refreshAppearance()
+                self.textSelectionController?.refreshAppearance()
             }
         }
     }
@@ -429,7 +431,12 @@ extension AppDelegate {
         guard let clipboardTokenizer else {
             preconditionFailure("Clipboard tokenizer must be installed before text selection")
         }
-        let controller = TextSelectionController(settings: settings, tokenizer: clipboardTokenizer)
+        let reader = CrossAppTextSelectionReader()
+        let controller = TextSelectionController(
+            settings: settings,
+            tokenizer: clipboardTokenizer,
+            reader: reader
+        )
         textSelectionController = controller
         controller.start()
     }

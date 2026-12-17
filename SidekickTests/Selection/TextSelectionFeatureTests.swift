@@ -180,68 +180,50 @@ final class TextSelectionFeatureTests: XCTestCase {
 
         XCTAssertTrue(popup.isVisible)
     }
-    func testAccessibilityPixelBoundsConvertToAppKitPointsOnTargetScreen() throws {
-        _ = NSApplication.shared
-        let mainScreen = try XCTUnwrap(NSScreen.screens.first)
-        let accessibilityPixelBounds = CGRect(x: 30, y: 50, width: 160, height: 14)
+    func testAccessibilityPointBoundsConvertDirectlyToAppKitPointsOnPrimaryScreen() throws {
+        let primaryScreenFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let accessibilityBounds = CGRect(x: 30, y: 50, width: 160, height: 14)
 
         let appKitBounds = try XCTUnwrap(
-            CrossAppTextSelectionReader.appKitBounds(
-                fromAccessibilityPixelBounds: accessibilityPixelBounds,
-                screenFrame: mainScreen.frame,
-                backingScaleFactor: mainScreen.backingScaleFactor,
-                mainScreenFrame: mainScreen.frame,
-                mainScreenBackingScaleFactor: mainScreen.backingScaleFactor
+            TextSelectionPlacementResolver.appKitBounds(
+                fromAccessibilityPointBounds: accessibilityBounds,
+                primaryScreenFrame: primaryScreenFrame
             )
         )
-        let backingScaleFactor = mainScreen.backingScaleFactor
 
-        XCTAssertEqual(appKitBounds.minX, mainScreen.frame.minX + 30 / backingScaleFactor, accuracy: 1)
-        XCTAssertEqual(appKitBounds.maxY, mainScreen.frame.maxY - 50 / backingScaleFactor, accuracy: 1)
-        XCTAssertEqual(appKitBounds.width, 160 / backingScaleFactor, accuracy: 1)
-        XCTAssertEqual(appKitBounds.height, 14 / backingScaleFactor, accuracy: 1)
+        XCTAssertEqual(appKitBounds.minX, 30, accuracy: 0.5)
+        XCTAssertEqual(appKitBounds.maxY, 850, accuracy: 0.5)
+        XCTAssertEqual(appKitBounds.width, 160, accuracy: 0.5)
+        XCTAssertEqual(appKitBounds.height, 14, accuracy: 0.5)
     }
 
-    func testAccessibilityPixelBoundsRemoveTargetScreenGlobalPixelOrigin() throws {
-        let mainScreenFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let targetScreenFrame = CGRect(x: 1440, y: 0, width: 1920, height: 900)
-        let accessibilityPixelBounds = CGRect(x: 3280, y: 50, width: 160, height: 14)
+    func testAccessibilityPointBoundsPreserveSecondaryDisplayCoordinates() throws {
+        let primaryScreenFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let rightDisplayBounds = CGRect(x: 1840, y: 50, width: 160, height: 14)
+        let leftDisplayBounds = CGRect(x: -885, y: 180, width: 120, height: 18)
 
-        let appKitBounds = try XCTUnwrap(
-            CrossAppTextSelectionReader.appKitBounds(
-                fromAccessibilityPixelBounds: accessibilityPixelBounds,
-                screenFrame: targetScreenFrame,
-                backingScaleFactor: 1,
-                mainScreenFrame: mainScreenFrame,
-                mainScreenBackingScaleFactor: 2
+        let rightAppKit = try XCTUnwrap(
+            TextSelectionPlacementResolver.appKitBounds(
+                fromAccessibilityPointBounds: rightDisplayBounds,
+                primaryScreenFrame: primaryScreenFrame
+            )
+        )
+        let leftAppKit = try XCTUnwrap(
+            TextSelectionPlacementResolver.appKitBounds(
+                fromAccessibilityPointBounds: leftDisplayBounds,
+                primaryScreenFrame: primaryScreenFrame
             )
         )
 
-        XCTAssertEqual(appKitBounds.minX, 1840, accuracy: 1)
-        XCTAssertEqual(appKitBounds.minY, 836, accuracy: 1)
-        XCTAssertEqual(appKitBounds.width, 160, accuracy: 1)
-        XCTAssertEqual(appKitBounds.height, 14, accuracy: 1)
-    }
+        XCTAssertEqual(rightAppKit.minX, 1840, accuracy: 0.5)
+        XCTAssertEqual(rightAppKit.minY, 836, accuracy: 0.5)
+        XCTAssertEqual(rightAppKit.width, 160, accuracy: 0.5)
+        XCTAssertEqual(rightAppKit.height, 14, accuracy: 0.5)
 
-    func testAccessibilityPixelBoundsIncludeNonOriginDisplayFrame() throws {
-        let mainScreenFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let targetScreenFrame = CGRect(x: -900, y: 45, width: 900, height: 700)
-        let accessibilityPixelBounds = CGRect(x: -1770, y: 360, width: 160, height: 14)
-
-        let appKitBounds = try XCTUnwrap(
-            CrossAppTextSelectionReader.appKitBounds(
-                fromAccessibilityPixelBounds: accessibilityPixelBounds,
-                screenFrame: targetScreenFrame,
-                backingScaleFactor: 2,
-                mainScreenFrame: mainScreenFrame,
-                mainScreenBackingScaleFactor: 2
-            )
-        )
-
-        XCTAssertEqual(appKitBounds.minX, -885, accuracy: 1)
-        XCTAssertEqual(appKitBounds.minY, 713, accuracy: 1)
-        XCTAssertEqual(appKitBounds.width, 80, accuracy: 1)
-        XCTAssertEqual(appKitBounds.height, 7, accuracy: 1)
+        XCTAssertEqual(leftAppKit.minX, -885, accuracy: 0.5)
+        XCTAssertEqual(leftAppKit.minY, 702, accuracy: 0.5)
+        XCTAssertEqual(leftAppKit.width, 120, accuracy: 0.5)
+        XCTAssertEqual(leftAppKit.height, 18, accuracy: 0.5)
     }
 
     func testSelectionPlacementProbeTargetsTheMiddleOfASelection() {
@@ -297,23 +279,35 @@ final class TextSelectionFeatureTests: XCTestCase {
         XCTAssertNil(TextSelectionActionPerformer.localFileURL(for: "'\(path)"))
     }
 
-    func testCopyWritesSelectionToTheRealGeneralPasteboard() async throws {
-        try await withPreservedGeneralPasteboard {
-            XCTAssertTrue(TextSelectionActionPerformer.copyToClipboard("selection clipboard probe"))
-            XCTAssertEqual(NSPasteboard.general.string(forType: .string), "selection clipboard probe")
-        }
+    func testDefaultClipboardTargetIsSystemGeneralPasteboard() {
+        XCTAssertTrue(TextSelectionActionPerformer.defaultPasteboard === NSPasteboard.general)
     }
 
-    func testCutCopiesTextBeforeDeletingSelection() async throws {
+    func testCopyWritesSelectionToAnInjectedPasteboard() {
+        let pasteboard = NSPasteboard(name: .init("TextSelectionFeatureTests.Copy.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+
+        let didCopy = TextSelectionActionPerformer.copyToClipboard(
+            "selection clipboard probe",
+            pasteboard: pasteboard
+        )
+
+        XCTAssertTrue(didCopy)
+        XCTAssertEqual(pasteboard.string(forType: .string), "selection clipboard probe")
+    }
+
+    func testCutCopiesTextBeforeDeletingSelection() async {
         let selectedText = "cut selection probe"
+        let pasteboard = NSPasteboard(name: .init("TextSelectionFeatureTests.Cut.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
         var textSeenByDelete: String?
-        try await withPreservedGeneralPasteboard {
-            let didCut = await TextSelectionActionPerformer.cutSelection(selectedText) {
-                textSeenByDelete = NSPasteboard.general.string(forType: .string)
-                return true
-            }
-            XCTAssertTrue(didCut)
+
+        let didCut = await TextSelectionActionPerformer.cutSelection(selectedText, pasteboard: pasteboard) {
+            textSeenByDelete = pasteboard.string(forType: .string)
+            return true
         }
+
+        XCTAssertTrue(didCut)
         XCTAssertEqual(textSeenByDelete, selectedText)
     }
 
@@ -358,6 +352,17 @@ final class TextSelectionFeatureTests: XCTestCase {
         let selection = try XCTUnwrap(snapshot)
         XCTAssertEqual(selection.text, "selection")
         let selectedRange = try XCTUnwrap(selection.selectedRange)
+        XCTAssertTrue(selection.isEditable)
+        if let rawBounds = selection.selectedTextBounds,
+           let primaryScreen = NSScreen.screens.first {
+            let converted = try XCTUnwrap(
+                TextSelectionPlacementResolver.appKitBounds(
+                    fromAccessibilityPointBounds: rawBounds,
+                    primaryScreenFrame: primaryScreen.frame
+                )
+            )
+            XCTAssertTrue(window.frame.intersects(converted))
+        }
 
         let didDelete = await worker.deleteSelectedText(
             in: selection.focusedElement,
@@ -385,7 +390,8 @@ final class TextSelectionFeatureTests: XCTestCase {
             settings: settings,
             tokenizer: tokenizer,
             reader: reader,
-            popup: popup
+            popup: popup,
+            tokenGraceDuration: .seconds(5)
         )
         let element = AccessibilityElementReference(AXUIElementCreateSystemWide())
         func analysis(_ text: String) -> TextSelectionPresentationAnalysis {
@@ -443,37 +449,6 @@ final class TextSelectionFeatureTests: XCTestCase {
 
     }
 
-    private func withPreservedGeneralPasteboard(
-        _ action: () async throws -> Void
-    ) async throws {
-        let pasteboard = NSPasteboard.general
-        var savedItems: [[(NSPasteboard.PasteboardType, Data)]] = []
-        for item in pasteboard.pasteboardItems ?? [] {
-            var representations: [(NSPasteboard.PasteboardType, Data)] = []
-            for type in item.types {
-                guard let data = item.data(forType: type) else {
-                    throw XCTSkip("The current pasteboard contains a promised representation.")
-                }
-                representations.append((type, data))
-            }
-            savedItems.append(representations)
-        }
-
-        defer {
-            pasteboard.clearContents()
-            let restoredItems = savedItems.map { representations in
-                let item = NSPasteboardItem()
-                for (type, data) in representations {
-                    item.setData(data, forType: type)
-                }
-                return item
-            }
-            if !restoredItems.isEmpty {
-                pasteboard.writeObjects(restoredItems)
-            }
-        }
-        try await action()
-    }
 
     private func showPopup(
         _ popup: TextSelectionPopupController,

@@ -24,6 +24,7 @@ final class TextSelectionController {
         let baseMetrics: TextSelectionMetrics
         let localFileURL: URL?
         var tokenizationState: TokenizationState
+        var tokenGraceExpired = false
 
         var metrics: TextSelectionMetrics {
             TextSelectionMetrics(
@@ -34,24 +35,21 @@ final class TextSelectionController {
         }
     }
 
-    private static let dismissalMask: NSEvent.EventTypeMask = [
-        .leftMouseDown,
-        .rightMouseDown,
-        .otherMouseDown,
-        .keyDown
-    ]
+    private static let scrollDismissalThreshold: CGFloat = 0.5
+    private static let postReleaseSettleDelay: Duration = .milliseconds(50)
 
     private let settings: AppSettings
     private let tokenizer: any ClipboardTokenCounting
     private let reader: CrossAppTextSelectionReader
+    private let pasteboard: NSPasteboard
     private let analysisWorker = TextSelectionAnalysisWorker()
     private let popup: TextSelectionPopupController
+    private let tokenGraceDuration: Duration
 
-    private var pointerReleaseMonitor: Any?
-    private var globalDismissalMonitor: Any?
-    private var localDismissalMonitor: Any?
+    private var eventMonitor: TextSelectionEventMonitor?
     private var captureTask: Task<Void, Never>?
     private var tokenCountTask: Task<Void, Never>?
+    private var tokenGraceTask: Task<Void, Never>?
     private var selectionGeneration: UInt64 = 0
     private var activeSelection: ActiveSelection?
     private var activeCutAuthorization: AccessibilityDeleteAuthorization?
@@ -60,12 +58,16 @@ final class TextSelectionController {
         settings: AppSettings,
         tokenizer: any ClipboardTokenCounting,
         reader: CrossAppTextSelectionReader = CrossAppTextSelectionReader(),
-        popup: TextSelectionPopupController = TextSelectionPopupController()
+        popup: TextSelectionPopupController = TextSelectionPopupController(),
+        tokenGraceDuration: Duration = .milliseconds(120),
+        pasteboard: NSPasteboard = .general
     ) {
         self.settings = settings
         self.tokenizer = tokenizer
         self.reader = reader
+        self.pasteboard = pasteboard
         self.popup = popup
+        self.tokenGraceDuration = tokenGraceDuration
         popup.onAction = { [weak self] action in
             Task { @MainActor [weak self] in
                 await self?.perform(action)
@@ -78,18 +80,17 @@ final class TextSelectionController {
     }
 
     func stop() {
-        stopMonitoring()
+        eventMonitor?.stop()
         clearActiveSelection()
     }
 
+    func refreshAppearance() {
+        popup.refreshAppearance()
+    }
+
     func refreshAccessibilityAuthorization() {
-        guard settings.textSelectionEnabled else {
-            stopMonitoring()
-            clearActiveSelection()
-            return
-        }
-        guard reader.isAccessibilityTrusted else {
-            stopMonitoring()
+        guard settings.textSelectionEnabled, reader.isAccessibilityTrusted else {
+            eventMonitor?.stop()
             clearActiveSelection()
             return
         }
@@ -100,8 +101,7 @@ final class TextSelectionController {
         refreshAccessibilityAuthorization()
         guard let activeSelection else { return }
 
-        if let bundleIdentifier = activeSelection.capture.applicationBundleIdentifier,
-           settings.excludedSelectionApplicationBundleIdentifiers.contains(bundleIdentifier) {
+        if isExcluded(bundleIdentifier: activeSelection.capture.applicationBundleIdentifier) {
             clearActiveSelection()
             return
         }
@@ -114,115 +114,14 @@ final class TextSelectionController {
         }
     }
 
-    private func installMonitoringIfNeeded() {
-        guard pointerReleaseMonitor == nil else { return }
-
-        pointerReleaseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.captureAfterPointerRelease()
-            }
-        }
-        globalDismissalMonitor = NSEvent.addGlobalMonitorForEvents(matching: Self.dismissalMask) { [weak self] event in
-            let isKeyDown = event.type == .keyDown
-            let isEscape = isKeyDown && event.keyCode == 53
-            Task { @MainActor [weak self] in
-                self?.handleDismissalInput(isKeyDown: isKeyDown, isEscape: isEscape)
-            }
-        }
-        localDismissalMonitor = NSEvent.addLocalMonitorForEvents(matching: Self.dismissalMask) { [weak self] event in
-            let isKeyDown = event.type == .keyDown
-            let isEscape = isKeyDown && event.keyCode == 53
-            Task { @MainActor [weak self] in
-                self?.handleDismissalInput(isKeyDown: isKeyDown, isEscape: isEscape)
-            }
-            return event
-        }
-    }
-
-    private func stopMonitoring() {
-        if let pointerReleaseMonitor {
-            NSEvent.removeMonitor(pointerReleaseMonitor)
-            self.pointerReleaseMonitor = nil
-        }
-        if let globalDismissalMonitor {
-            NSEvent.removeMonitor(globalDismissalMonitor)
-            self.globalDismissalMonitor = nil
-        }
-        if let localDismissalMonitor {
-            NSEvent.removeMonitor(localDismissalMonitor)
-            self.localDismissalMonitor = nil
-        }
-    }
-
-    private func captureAfterPointerRelease() {
-        clearActiveSelection()
-        guard reader.isAccessibilityTrusted,
-              let frontmostApplication = NSWorkspace.shared.frontmostApplication,
-              frontmostApplication.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
-            return
-        }
-
-        let processIdentifier = frontmostApplication.processIdentifier
-        let generation = selectionGeneration
-        let excludedBundleIdentifiers = settings.excludedSelectionApplicationBundleIdentifiers
-        let reader = self.reader
-        captureTask = Task { @MainActor [weak self, reader] in
-            do {
-                try await Task.sleep(for: .milliseconds(120))
-            } catch {
-                return
-            }
-
-            guard !Task.isCancelled,
-                  NSWorkspace.shared.frontmostApplication?.processIdentifier == processIdentifier,
-                  let application = NSWorkspace.shared.runningApplications.first(
-                    where: { $0.processIdentifier == processIdentifier }
-                  ) else {
-                return
-            }
-
-            let capture = await reader.readSelection(
-                from: application,
-                excluding: excludedBundleIdentifiers
-            )
-            guard !Task.isCancelled,
-                  let self,
-                  self.selectionGeneration == generation,
-                  reader.isAccessibilityTrusted,
-                  NSWorkspace.shared.frontmostApplication?.processIdentifier == processIdentifier,
-                  let capture,
-                  Self.hasAtLeastTwoCharacters(capture.text),
-                  let bundleIdentifier = capture.applicationBundleIdentifier,
-                  !self.settings.excludedSelectionApplicationBundleIdentifiers.contains(bundleIdentifier) else {
-                return
-            }
-
-            let analysis: TextSelectionPresentationAnalysis
-            do {
-                analysis = try await analysisWorker.analyze(capture.text)
-            } catch {
-                return
-            }
-
-            guard !Task.isCancelled,
-                  self.selectionGeneration == generation,
-                  reader.isAccessibilityTrusted,
-                  NSWorkspace.shared.frontmostApplication?.processIdentifier == processIdentifier,
-                  !self.settings.excludedSelectionApplicationBundleIdentifiers.contains(bundleIdentifier) else {
-                return
-            }
-
-            self.captureTask = nil
-            self.present(capture, analysis: analysis)
-        }
-    }
-
     @discardableResult
     func present(
         _ capture: CrossAppTextSelection,
         analysis: TextSelectionPresentationAnalysis
     ) -> Task<Void, Never>? {
         invalidateCutAuthorization()
+        tokenGraceTask?.cancel()
+        tokenGraceTask = nil
         activeSelection = ActiveSelection(
             capture: capture,
             baseMetrics: analysis.metrics,
@@ -250,6 +149,203 @@ final class TextSelectionController {
         return authorization
     }
 
+    func perform(_ action: TextSelectionAction) async {
+        guard reader.isAccessibilityTrusted else {
+            clearActiveSelection()
+            return
+        }
+        guard let activeSelection,
+              settings.selectionEnabledActions.contains(action),
+              action != .cut || activeSelection.capture.canCut else {
+            return
+        }
+        let capture = activeSelection.capture
+        let generation = selectionGeneration
+        guard await executeAction(
+            action,
+            activeSelection: activeSelection,
+            generation: generation
+        ) else {
+            return
+        }
+        guard selectionGeneration == generation,
+              self.activeSelection?.capture.id == capture.id else {
+            return
+        }
+        clearActiveSelection()
+    }
+
+    private func executeAction(
+        _ action: TextSelectionAction,
+        activeSelection: ActiveSelection,
+        generation: UInt64
+    ) async -> Bool {
+        let capture = activeSelection.capture
+        switch action {
+        case .copy:
+            return TextSelectionActionPerformer.copyToClipboard(capture.text, pasteboard: pasteboard)
+        case .cut:
+            return await executeCutAction(capture: capture, generation: generation)
+        case .search:
+            return TextSelectionActionPerformer.openSearchInDefaultBrowser(
+                for: capture.text,
+                using: settings.selectionSearchEngine
+            )
+        case .openInFinder:
+            guard let fileURL = activeSelection.localFileURL else { return false }
+            TextSelectionActionPerformer.revealInFinder(fileURL)
+            return true
+        }
+    }
+
+    private func executeCutAction(capture: CrossAppTextSelection, generation: UInt64) async -> Bool {
+        guard let authorization = beginCutAuthorization(for: capture.id) else { return false }
+        let didCut = await TextSelectionActionPerformer.cutSelection(
+            capture.text,
+            pasteboard: pasteboard,
+            deleteSelection: {
+                await reader.deleteSelectedText(capture, authorization: authorization)
+            }
+        )
+        if activeCutAuthorization === authorization {
+            activeCutAuthorization = nil
+        }
+        return didCut
+            && selectionGeneration == generation
+            && self.activeSelection?.capture.id == capture.id
+    }
+
+    func handleDismissalInput(
+        isKeyDown: Bool,
+        isEscape: Bool,
+        pointerLocation: CGPoint? = nil
+    ) {
+        if isEscape || isKeyDown {
+            clearActiveSelection()
+            return
+        }
+        let pointerLocation = pointerLocation ?? NSEvent.mouseLocation
+        if popup.isVisible {
+            guard !popup.frame.contains(pointerLocation) else { return }
+            clearActiveSelection()
+            return
+        }
+        guard captureTask != nil || activeSelection != nil else { return }
+        clearActiveSelection()
+    }
+
+    func handleScrollDismissal(deltaX: CGFloat = 0, deltaY: CGFloat = 1) {
+        guard abs(deltaX) > Self.scrollDismissalThreshold
+            || abs(deltaY) > Self.scrollDismissalThreshold else {
+            return
+        }
+        guard popup.isVisible || captureTask != nil || activeSelection != nil else { return }
+        clearActiveSelection()
+    }
+
+    func handleWorkspaceChange() {
+        clearActiveSelection()
+    }
+
+    private func installMonitoringIfNeeded() {
+        if eventMonitor == nil {
+            eventMonitor = TextSelectionEventMonitor(handlers: TextSelectionEventMonitor.Handlers(
+                onSelectionGesture: { [weak self] gesture in
+                    self?.captureAfterPointerRelease(gesture: gesture)
+                },
+                onDismissalInput: { [weak self] isKeyDown, isEscape, pointerLocation in
+                    self?.handleDismissalInput(
+                        isKeyDown: isKeyDown,
+                        isEscape: isEscape,
+                        pointerLocation: pointerLocation
+                    )
+                },
+                onScrollDismissal: { [weak self] deltaX, deltaY in
+                    self?.handleScrollDismissal(deltaX: deltaX, deltaY: deltaY)
+                },
+                onWorkspaceChange: { [weak self] in
+                    self?.handleWorkspaceChange()
+                }
+            ))
+        }
+        eventMonitor?.startIfNeeded()
+    }
+
+    private func captureAfterPointerRelease(gesture: TextSelectionGesture) {
+        clearActiveSelection()
+        guard reader.isAccessibilityTrusted,
+              let frontmostApplication = NSWorkspace.shared.frontmostApplication,
+              frontmostApplication.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+            return
+        }
+
+        let processIdentifier = frontmostApplication.processIdentifier
+        let generation = selectionGeneration
+        let excludedBundleIdentifiers = settings.excludedSelectionApplicationBundleIdentifiers
+        let reader = self.reader
+        captureTask = Task { @MainActor [weak self, reader] in
+            try? await Task.sleep(for: Self.postReleaseSettleDelay)
+
+            guard !Task.isCancelled,
+                  let self,
+                  self.selectionGeneration == generation,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == processIdentifier,
+                  let application = NSWorkspace.shared.runningApplications.first(
+                    where: { $0.processIdentifier == processIdentifier }
+                  ) else {
+                return
+            }
+
+            let isStillValid: @MainActor () -> Bool = { [weak self] in
+                guard let self else { return false }
+                return self.selectionGeneration == generation
+                    && NSWorkspace.shared.frontmostApplication?.processIdentifier == processIdentifier
+            }
+            let capture = await reader.readSelection(
+                from: application,
+                excluding: excludedBundleIdentifiers,
+                gesture: gesture,
+                isStillValid: isStillValid
+            )
+            guard !Task.isCancelled,
+                  isStillValid(),
+                  reader.isAccessibilityTrusted,
+                  let capture,
+                  Self.hasAtLeastTwoCharacters(capture.text),
+                  !self.isExcluded(bundleIdentifier: capture.applicationBundleIdentifier) else {
+                return
+            }
+
+            guard let analysis = try? await analysisWorker.analyze(capture.text) else { return }
+
+            // The reader rechecks its AX snapshot after analysis; these checks revalidate ownership after that await.
+            guard await reader.matchesCurrentSelection(
+                capture,
+                from: application,
+                excluding: excludedBundleIdentifiers,
+                gesture: gesture,
+                isStillValid: isStillValid
+            ),
+                  !Task.isCancelled,
+                  isStillValid(),
+                  reader.isAccessibilityTrusted,
+                  !self.isExcluded(bundleIdentifier: capture.applicationBundleIdentifier) else {
+                return
+            }
+
+            self.captureTask = nil
+            self.present(capture, analysis: analysis)
+        }
+    }
+
+}
+
+extension TextSelectionController {
+    private func isExcluded(bundleIdentifier: String?) -> Bool {
+        guard let bundleIdentifier else { return false }
+        return settings.excludedSelectionApplicationBundleIdentifiers.contains(bundleIdentifier)
+    }
+
     private static func hasAtLeastTwoCharacters(_ text: String) -> Bool {
         text.first != nil && text.dropFirst().first != nil
     }
@@ -264,10 +360,16 @@ final class TextSelectionController {
         }
 
         tokenCountTask?.cancel()
+        tokenGraceTask?.cancel()
         let generation = selectionGeneration
         active.tokenizationState = .pending
+        active.tokenGraceExpired = tokenGraceDuration == .zero
         activeSelection = active
         render(active)
+
+        if !active.tokenGraceExpired {
+            scheduleTokenGraceExpiration(for: capture.id, generation: generation)
+        }
 
         let tokenizer = self.tokenizer
         let reader = self.reader
@@ -289,6 +391,8 @@ final class TextSelectionController {
                 return
             }
 
+            self.tokenGraceTask?.cancel()
+            self.tokenGraceTask = nil
             switch result {
             case let .success(count):
                 current.tokenizationState = .completed(count)
@@ -303,6 +407,30 @@ final class TextSelectionController {
         return task
     }
 
+    private func scheduleTokenGraceExpiration(for captureID: UUID, generation: UInt64) {
+        let graceDuration = tokenGraceDuration
+        tokenGraceTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: graceDuration)
+            } catch {
+                return
+            }
+            guard let self,
+                  !Task.isCancelled,
+                  self.selectionGeneration == generation,
+                  self.reader.isAccessibilityTrusted,
+                  var current = self.activeSelection,
+                  current.capture.id == captureID,
+                  current.tokenizationState.isPending else {
+                return
+            }
+            current.tokenGraceExpired = true
+            self.activeSelection = current
+            self.tokenGraceTask = nil
+            self.render(current)
+        }
+    }
+
     private func render(_ active: ActiveSelection) {
         let visibility = TextSelectionCountVisibility(
             words: settings.selectionWordCountsEnabled,
@@ -315,85 +443,25 @@ final class TextSelectionController {
             canCut: active.capture.canCut,
             hasLocalFilePath: active.localFileURL != nil
         )
-        let hasVisibleCounts = visibility.words
+        let hasImmediateContent = visibility.words
             || visibility.characters
             || (visibility.tokens && active.metrics.tokenCount != nil)
+            || !actions.isEmpty
         let waitingForTokenCount = visibility.tokens && active.tokenizationState.isPending
-        guard hasVisibleCounts || !actions.isEmpty || waitingForTokenCount else {
+        guard hasImmediateContent || waitingForTokenCount else {
             clearActiveSelection()
             return
         }
 
+        let deferForTokenCount = waitingForTokenCount
+            && (!active.tokenGraceExpired || !hasImmediateContent)
         popup.show(
             metrics: active.metrics,
             visibility: visibility,
-            tokenCountPending: active.tokenizationState.isPending,
+            tokenCountPending: deferForTokenCount,
             selectionBounds: active.capture.placementBounds,
             actions: actions
         )
-    }
-
-    func perform(_ action: TextSelectionAction) async {
-        guard reader.isAccessibilityTrusted else {
-            clearActiveSelection()
-            return
-        }
-        guard let activeSelection,
-              settings.selectionEnabledActions.contains(action),
-              action != .cut || activeSelection.capture.canCut else {
-            return
-        }
-        let capture = activeSelection.capture
-        let generation = selectionGeneration
-        switch action {
-        case .copy:
-            guard TextSelectionActionPerformer.copyToClipboard(capture.text) else { return }
-        case .cut:
-            guard let authorization = beginCutAuthorization(for: capture.id) else { return }
-            let didCut = await TextSelectionActionPerformer.cutSelection(
-                capture.text,
-                deleteSelection: {
-                    await reader.deleteSelectedText(capture, authorization: authorization)
-                }
-            )
-            if activeCutAuthorization === authorization {
-                activeCutAuthorization = nil
-            }
-            guard didCut,
-                  selectionGeneration == generation,
-                  self.activeSelection?.capture.id == capture.id else {
-                return
-            }
-        case .search:
-            guard TextSelectionActionPerformer.openSearchInDefaultBrowser(
-                for: capture.text,
-                using: settings.selectionSearchEngine
-            ) else {
-                return
-            }
-        case .openInFinder:
-            guard let fileURL = activeSelection.localFileURL else { return }
-            TextSelectionActionPerformer.revealInFinder(fileURL)
-        }
-        guard selectionGeneration == generation,
-              self.activeSelection?.capture.id == capture.id else {
-            return
-        }
-        clearActiveSelection()
-    }
-
-    func handleDismissalInput(
-        isKeyDown: Bool,
-        isEscape: Bool,
-        pointerLocation: CGPoint? = nil
-    ) {
-        if isEscape || isKeyDown {
-            clearActiveSelection()
-            return
-        }
-        let pointerLocation = pointerLocation ?? NSEvent.mouseLocation
-        guard popup.isVisible, !popup.frame.contains(pointerLocation) else { return }
-        clearActiveSelection()
     }
 
     private func clearActiveSelection() {
@@ -403,6 +471,8 @@ final class TextSelectionController {
         captureTask = nil
         tokenCountTask?.cancel()
         tokenCountTask = nil
+        tokenGraceTask?.cancel()
+        tokenGraceTask = nil
         activeSelection = nil
         popup.dismiss()
     }

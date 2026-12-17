@@ -3,7 +3,7 @@ import ApplicationServices
 import XCTest
 
 private struct ImmediateSelectionTokenCounter: ClipboardTokenCounting {
-    func countTokens(in text: String) async throws -> Int {
+    func countTokens(in text: String) async -> Int {
         text.count
     }
 }
@@ -21,8 +21,58 @@ private final class AccessibilityTrustProbe {
 }
 
 @MainActor
+private final class SelectionReadValidityProbe {
+    var isValid = true
+    var foregroundProcessIdentifier: pid_t?
+}
+
+private final class AccessibilitySelectionOutcomeSequence: @unchecked Sendable {
+    // SAFETY: The outcomes and invocation count are accessed only under `lock`; the sequence lives through worker reads.
+    private let lock = NSLock()
+    private var outcomes: [AccessibilitySelectionReadOutcome]
+    private var readCount = 0
+
+    init(_ outcomes: [AccessibilitySelectionReadOutcome]) {
+        self.outcomes = outcomes
+    }
+
+    var invocationCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return readCount
+    }
+
+    func next() -> AccessibilitySelectionReadOutcome {
+        lock.lock()
+        defer { lock.unlock() }
+        readCount += 1
+        guard !outcomes.isEmpty else { return .none }
+        return outcomes.removeFirst()
+    }
+}
+
+private func accessibilitySelectionOutcome(
+    text: String,
+    range: AccessibilityTextRange?,
+    bundleIdentifier: String?,
+    focusedElement: AccessibilityElementReference,
+    selectedTextBounds: CGRect? = nil
+) -> AccessibilitySelectionReadOutcome {
+    .selection(AccessibilitySelectionSnapshot(
+        id: UUID(),
+        text: text,
+        selectedRange: range,
+        applicationBundleIdentifier: bundleIdentifier,
+        selectedTextBounds: selectedTextBounds,
+        focusedElement: focusedElement,
+        isEditable: false
+    ))
+}
+
+@MainActor
 private struct SelectionControllerFixture {
     let suiteName: String
+    let pasteboard: NSPasteboard
     let defaults: UserDefaults
     let settings: AppSettings
     let trustProbe: AccessibilityTrustProbe
@@ -39,6 +89,7 @@ private struct SelectionControllerFixture {
     ) throws {
         _ = NSApplication.shared
         let suiteName = "TextSelectionAdversarialTests.\(UUID().uuidString)"
+        let pasteboard = NSPasteboard(name: .init("TextSelectionAdversarialTests.\(UUID().uuidString)"))
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
         let settings = AppSettings(defaults: defaults)
@@ -54,12 +105,14 @@ private struct SelectionControllerFixture {
         self.defaults = defaults
         self.settings = settings
         self.trustProbe = trustProbe
+        self.pasteboard = pasteboard
         self.popup = popup
         self.controller = TextSelectionController(
             settings: settings,
             tokenizer: tokenizer,
             reader: reader,
-            popup: popup
+            popup: popup,
+            pasteboard: pasteboard,
         )
     }
 
@@ -82,6 +135,7 @@ private struct SelectionControllerFixture {
 
     func cleanup() {
         controller.stop()
+        pasteboard.releaseGlobally()
         defaults.removePersistentDomain(forName: suiteName)
     }
 }
@@ -147,22 +201,20 @@ final class TextSelectionAdversarialRegressionTests: XCTestCase {
     func testAccessibilityWorkerWaitsForBusyReadInsteadOfDroppingNextSelection() async {
         let firstStarted = DispatchSemaphore(value: 0)
         let releaseFirst = DispatchSemaphore(value: 0)
-        let worker = AccessibilitySelectionWorker(readOperation: { processIdentifier, bundleIdentifier, _ in
-            if processIdentifier == 101 {
+        let worker = AccessibilitySelectionWorker(readOperation: { query in
+            if query.processIdentifier == 101 {
                 firstStarted.signal()
                 releaseFirst.wait()
             }
-            return AccessibilitySelectionSnapshot(
+            return .selection(AccessibilitySelectionSnapshot(
                 id: UUID(),
-                text: "process-\(processIdentifier)",
+                text: "process-\(query.processIdentifier)",
                 selectedRange: nil,
-                applicationBundleIdentifier: bundleIdentifier,
-                selectedRangeBounds: nil,
+                applicationBundleIdentifier: query.bundleIdentifier,
                 selectedTextBounds: nil,
-                focusedElementBounds: nil,
                 focusedElement: AccessibilityElementReference(AXUIElementCreateSystemWide()),
                 isEditable: false
-            )
+            ))
         })
 
         let firstTask = Task.detached {
@@ -189,6 +241,193 @@ final class TextSelectionAdversarialRegressionTests: XCTestCase {
         let secondResult = await secondTask.value
         XCTAssertEqual(secondResult?.text, "process-102")
         _ = await firstTask.value
+    }
+    func testAccessibilityMissDoesNotCreateSelectionWhileValidityRemainsTrue() async throws {
+        let application = try anotherRunningApplication()
+        let worker = AccessibilitySelectionWorker(readOperation: { _ in .none })
+        let reader = CrossAppTextSelectionReader(
+            worker: worker,
+            accessibilityTrustCheck: { true }
+        )
+
+        let selection = await reader.readSelection(
+            from: application,
+            excluding: [],
+            isStillValid: { true }
+        )
+
+        XCTAssertNil(selection)
+    }
+
+    func testInvalidatedAccessibilityReadRejectsLateSelection() async throws {
+        let application = try anotherRunningApplication()
+        let bundleIdentifier = application.bundleIdentifier
+        let readStarted = expectation(description: "Accessibility read started")
+        let releaseRead = DispatchSemaphore(value: 0)
+        let worker = AccessibilitySelectionWorker(readOperation: { _ in
+            readStarted.fulfill()
+            releaseRead.wait()
+            return .selection(AccessibilitySelectionSnapshot(
+                id: UUID(),
+                text: "stale selection",
+                selectedRange: nil,
+                applicationBundleIdentifier: bundleIdentifier,
+                selectedTextBounds: nil,
+                focusedElement: AccessibilityElementReference(AXUIElementCreateSystemWide()),
+                isEditable: false
+            ))
+        })
+        let reader = CrossAppTextSelectionReader(
+            worker: worker,
+            accessibilityTrustCheck: { true }
+        )
+        let validityProbe = SelectionReadValidityProbe()
+        let captureTask = Task { @MainActor in
+            await reader.readSelection(
+                from: application,
+                excluding: [],
+                isStillValid: { validityProbe.isValid }
+            )
+        }
+        defer { releaseRead.signal() }
+
+        await fulfillment(of: [readStarted], timeout: 2)
+        validityProbe.isValid = false
+        releaseRead.signal()
+
+        let selection = await captureTask.value
+        XCTAssertNil(selection)
+    }
+
+    func testForegroundChangeDuringAccessibilityReadRejectsLateSelection() async throws {
+        let application = try anotherRunningApplication()
+        let bundleIdentifier = application.bundleIdentifier
+        let targetProcessIdentifier = application.processIdentifier
+        let readStarted = expectation(description: "Accessibility read started")
+        let releaseRead = DispatchSemaphore(value: 0)
+        let worker = AccessibilitySelectionWorker(readOperation: { _ in
+            readStarted.fulfill()
+            releaseRead.wait()
+            return .selection(AccessibilitySelectionSnapshot(
+                id: UUID(),
+                text: "stale selection",
+                selectedRange: nil,
+                applicationBundleIdentifier: bundleIdentifier,
+                selectedTextBounds: nil,
+                focusedElement: AccessibilityElementReference(AXUIElementCreateSystemWide()),
+                isEditable: false
+            ))
+        })
+        let reader = CrossAppTextSelectionReader(
+            worker: worker,
+            accessibilityTrustCheck: { true }
+        )
+        let validityProbe = SelectionReadValidityProbe()
+        validityProbe.foregroundProcessIdentifier = targetProcessIdentifier
+        let captureTask = Task { @MainActor in
+            await reader.readSelection(
+                from: application,
+                excluding: [],
+                isStillValid: {
+                    validityProbe.foregroundProcessIdentifier == targetProcessIdentifier
+                }
+            )
+        }
+        defer { releaseRead.signal() }
+
+        await fulfillment(of: [readStarted], timeout: 2)
+        validityProbe.foregroundProcessIdentifier = ProcessInfo.processInfo.processIdentifier
+        releaseRead.signal()
+
+        let selection = await captureTask.value
+        XCTAssertNil(selection)
+    }
+
+    func testAXRevalidationRejectsChangedTextDuringSuspension() async throws {
+        try await assertAXSelectionChangeIsRejected(
+            initialText: "original selection",
+            initialRange: AccessibilityTextRange(location: 4, length: 8),
+            currentText: "changed selection",
+            currentRange: AccessibilityTextRange(location: 4, length: 8)
+        )
+    }
+
+    func testAXRevalidationRejectsChangedRangeDuringSuspension() async throws {
+        try await assertAXSelectionChangeIsRejected(
+            initialText: "unchanged selection",
+            initialRange: AccessibilityTextRange(location: 4, length: 8),
+            currentText: "unchanged selection",
+            currentRange: AccessibilityTextRange(location: 14, length: 8)
+        )
+    }
+    func testAXRevalidationRejectsChangedBoundsDuringSuspension() async throws {
+        try await assertAXSelectionChangeIsRejected(
+            initialText: "unchanged selection",
+            initialRange: AccessibilityTextRange(location: 4, length: 8),
+            currentText: "unchanged selection",
+            currentRange: AccessibilityTextRange(location: 4, length: 8),
+            initialSelectedTextBounds: CGRect(x: 80, y: 80, width: 72, height: 20),
+            currentSelectedTextBounds: CGRect(x: 180, y: 200, width: 72, height: 20)
+        )
+    }
+
+    private func assertAXSelectionChangeIsRejected(
+        initialText: String,
+        initialRange: AccessibilityTextRange,
+        currentText: String,
+        currentRange: AccessibilityTextRange,
+        initialSelectedTextBounds: CGRect? = nil,
+        currentSelectedTextBounds: CGRect? = nil
+    ) async throws {
+        let application = try anotherRunningApplication()
+        let focusedElement = AccessibilityElementReference(AXUIElementCreateSystemWide())
+        let bundleIdentifier = application.bundleIdentifier
+        let outcomes = AccessibilitySelectionOutcomeSequence([
+            accessibilitySelectionOutcome(
+                text: initialText,
+                range: initialRange,
+                bundleIdentifier: bundleIdentifier,
+                focusedElement: focusedElement,
+                selectedTextBounds: initialSelectedTextBounds
+            ),
+            accessibilitySelectionOutcome(
+                text: currentText,
+                range: currentRange,
+                bundleIdentifier: bundleIdentifier,
+                focusedElement: focusedElement,
+                selectedTextBounds: currentSelectedTextBounds
+            )
+        ])
+        let worker = AccessibilitySelectionWorker(readOperation: { _ in outcomes.next() })
+        let reader = CrossAppTextSelectionReader(
+            worker: worker,
+            accessibilityTrustCheck: { true }
+        )
+        guard let capture = await reader.readSelection(from: application, excluding: []) else {
+            XCTFail("The first AX selection should be captured.")
+            return
+        }
+
+        // This suspension stands in for presentation analysis before the controller's revalidation.
+        await Task.yield()
+        let selectionMatches = await reader.matchesCurrentSelection(
+            capture,
+            from: application,
+            excluding: [],
+            isStillValid: { true }
+        )
+
+        XCTAssertFalse(selectionMatches)
+        XCTAssertEqual(outcomes.invocationCount, 2)
+    }
+
+    private func anotherRunningApplication() throws -> NSRunningApplication {
+        guard let application = NSWorkspace.shared.runningApplications.first(where: {
+            $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+        }) else {
+            throw XCTSkip("A second running app is required to exercise cross-app selection.")
+        }
+        return application
     }
 
     func testControllerDropsSelectionWhenNoToolbarContentCanBeShown() throws {
@@ -228,30 +467,28 @@ final class TextSelectionAdversarialRegressionTests: XCTestCase {
         let fixture = try SelectionControllerFixture()
         defer { fixture.cleanup() }
 
-        try await withPreservedGeneralPasteboard {
-            NSPasteboard.general.clearContents()
-            XCTAssertTrue(NSPasteboard.general.setString("clipboard sentinel", forType: .string))
-            fixture.present("old selected text")
-            XCTAssertTrue(fixture.popup.isVisible)
+        fixture.pasteboard.clearContents()
+        XCTAssertTrue(fixture.pasteboard.setString("clipboard sentinel", forType: .string))
+        fixture.present("old selected text")
+        XCTAssertTrue(fixture.popup.isVisible)
 
-            let pointerOverPopup = CGPoint(x: fixture.popup.frame.midX, y: fixture.popup.frame.midY)
-            fixture.controller.handleDismissalInput(
-                isKeyDown: false,
-                isEscape: false,
-                pointerLocation: pointerOverPopup
-            )
-            XCTAssertTrue(fixture.popup.isVisible)
+        let pointerOverPopup = CGPoint(x: fixture.popup.frame.midX, y: fixture.popup.frame.midY)
+        fixture.controller.handleDismissalInput(
+            isKeyDown: false,
+            isEscape: false,
+            pointerLocation: pointerOverPopup
+        )
+        XCTAssertTrue(fixture.popup.isVisible)
 
-            fixture.controller.handleDismissalInput(
-                isKeyDown: true,
-                isEscape: false,
-                pointerLocation: pointerOverPopup
-            )
-            XCTAssertFalse(fixture.popup.isVisible)
-            await fixture.controller.perform(.copy)
+        fixture.controller.handleDismissalInput(
+            isKeyDown: true,
+            isEscape: false,
+            pointerLocation: pointerOverPopup
+        )
+        XCTAssertFalse(fixture.popup.isVisible)
+        await fixture.controller.perform(.copy)
 
-            XCTAssertEqual(NSPasteboard.general.string(forType: .string), "clipboard sentinel")
-        }
+        XCTAssertEqual(fixture.pasteboard.string(forType: .string), "clipboard sentinel")
     }
 
     func testRevokedAccessibilityTrustClearsPopupBeforeCopy() async throws {
@@ -259,49 +496,16 @@ final class TextSelectionAdversarialRegressionTests: XCTestCase {
         let fixture = try SelectionControllerFixture(trustProbe: trustProbe)
         defer { fixture.cleanup() }
 
-        try await withPreservedGeneralPasteboard {
-            NSPasteboard.general.clearContents()
-            XCTAssertTrue(NSPasteboard.general.setString("clipboard sentinel", forType: .string))
-            fixture.present("private selected text")
-            XCTAssertTrue(fixture.popup.isVisible)
+        fixture.pasteboard.clearContents()
+        XCTAssertTrue(fixture.pasteboard.setString("clipboard sentinel", forType: .string))
+        fixture.present("private selected text")
+        XCTAssertTrue(fixture.popup.isVisible)
 
-            trustProbe.isTrusted = false
-            await fixture.controller.perform(.copy)
+        trustProbe.isTrusted = false
+        await fixture.controller.perform(.copy)
 
-            XCTAssertFalse(fixture.popup.isVisible)
-            XCTAssertEqual(NSPasteboard.general.string(forType: .string), "clipboard sentinel")
-        }
+        XCTAssertFalse(fixture.popup.isVisible)
+        XCTAssertEqual(fixture.pasteboard.string(forType: .string), "clipboard sentinel")
     }
 
-    private func withPreservedGeneralPasteboard(
-        _ operation: () async throws -> Void
-    ) async throws {
-        let pasteboard = NSPasteboard.general
-        var savedItems: [[(NSPasteboard.PasteboardType, Data)]] = []
-        for item in pasteboard.pasteboardItems ?? [] {
-            var representations: [(NSPasteboard.PasteboardType, Data)] = []
-            for type in item.types {
-                guard let data = item.data(forType: type) else {
-                    throw XCTSkip("The current pasteboard contains a promised representation.")
-                }
-                representations.append((type, data))
-            }
-            savedItems.append(representations)
-        }
-
-        defer {
-            pasteboard.clearContents()
-            let restoredItems = savedItems.map { representations in
-                let item = NSPasteboardItem()
-                for (type, data) in representations {
-                    item.setData(data, forType: type)
-                }
-                return item
-            }
-            if !restoredItems.isEmpty {
-                pasteboard.writeObjects(restoredItems)
-            }
-        }
-        try await operation()
-    }
 }

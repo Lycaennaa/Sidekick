@@ -1,6 +1,6 @@
 import AppKit
-import CoreGraphics
 @preconcurrency import ApplicationServices
+import CoreGraphics
 
 @MainActor
 struct CrossAppTextSelection {
@@ -9,9 +9,33 @@ struct CrossAppTextSelection {
     let applicationBundleIdentifier: String?
     let placementBounds: CGRect?
     let selectedRange: AccessibilityTextRange?
-    let focusedElement: AccessibilityElementReference
+    let focusedElement: AccessibilityElementReference?
     let isEditable: Bool
-    var canCut: Bool { isEditable && selectedRange != nil }
+    let accessibilitySelectedTextBounds: CGRect?
+
+    init(
+        id: UUID,
+        text: String,
+        applicationBundleIdentifier: String?,
+        placementBounds: CGRect?,
+        selectedRange: AccessibilityTextRange?,
+        focusedElement: AccessibilityElementReference?,
+        isEditable: Bool,
+        accessibilitySelectedTextBounds: CGRect? = nil
+    ) {
+        self.id = id
+        self.text = text
+        self.applicationBundleIdentifier = applicationBundleIdentifier
+        self.placementBounds = placementBounds
+        self.selectedRange = selectedRange
+        self.focusedElement = focusedElement
+        self.isEditable = isEditable
+        self.accessibilitySelectedTextBounds = accessibilitySelectedTextBounds
+    }
+
+    var canCut: Bool {
+        isEditable && selectedRange != nil && focusedElement != nil
+    }
 }
 
 nonisolated struct TextSelectionPlacementProbe: Equatable, Sendable {
@@ -45,54 +69,105 @@ final class CrossAppTextSelectionReader {
 
     func readSelection(
         from application: NSRunningApplication,
-        excluding excludedBundleIdentifiers: Set<String>
+        excluding excludedBundleIdentifiers: Set<String>,
+        gesture: TextSelectionGesture? = nil,
+        isStillValid: (@MainActor () -> Bool)? = nil
     ) async -> CrossAppTextSelection? {
-        guard isAccessibilityTrusted,
-              application.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              let bundleIdentifier = application.bundleIdentifier,
-              !excludedBundleIdentifiers.contains(bundleIdentifier) else {
+        guard let request = selectionRequest(
+            from: application,
+            excluding: excludedBundleIdentifiers,
+            gesture: gesture
+        ) else {
             return nil
         }
 
-        let snapshot = await worker.readSelection(
+        let outcome = await worker.readSelection(query: request.query)
+        guard !Task.isCancelled,
+              isAccessibilityTrusted,
+              isStillValid?() ?? true else {
+            return nil
+        }
+
+        switch outcome {
+        case let .selection(snapshot):
+            return makeAccessibilitySelection(
+                from: snapshot,
+                primaryScreenFrame: request.primaryScreenFrame,
+                gesture: gesture
+            )
+        case .secureField, .ignoredControl, .none:
+            return nil
+        }
+    }
+
+    func matchesCurrentSelection(
+        _ capture: CrossAppTextSelection,
+        from application: NSRunningApplication,
+        excluding excludedBundleIdentifiers: Set<String>,
+        gesture: TextSelectionGesture? = nil,
+        isStillValid: (@MainActor () -> Bool)? = nil
+    ) async -> Bool {
+        guard isStillValid?() ?? true,
+              capture.applicationBundleIdentifier == application.bundleIdentifier,
+              let expectedFocusedElement = capture.focusedElement,
+              let request = selectionRequest(
+                from: application,
+                excluding: excludedBundleIdentifiers,
+                gesture: gesture
+              ) else {
+            return false
+        }
+
+        // Re-read after analysis so both the selection and its placement are still current.
+        let snapshot = await worker.selectionMatches(
+            query: request.query,
+            expectedText: capture.text,
+            expectedRange: capture.selectedRange,
+            expectedFocusedElement: expectedFocusedElement,
+            expectedIsEditable: capture.isEditable
+        )
+        guard !Task.isCancelled,
+              isAccessibilityTrusted,
+              isStillValid?() ?? true,
+              let snapshot,
+              snapshot.applicationBundleIdentifier == capture.applicationBundleIdentifier,
+              let refreshedCapture = makeAccessibilitySelection(
+                from: snapshot,
+                primaryScreenFrame: request.primaryScreenFrame,
+                gesture: gesture
+              ) else {
+            return false
+        }
+        return snapshot.selectedTextBounds == capture.accessibilitySelectedTextBounds
+            && refreshedCapture.placementBounds == capture.placementBounds
+    }
+
+    private func selectionRequest(
+        from application: NSRunningApplication,
+        excluding excludedBundleIdentifiers: Set<String>,
+        gesture: TextSelectionGesture?
+    ) -> (query: AccessibilitySelectionQuery, primaryScreenFrame: CGRect?)? {
+        guard !Task.isCancelled,
+              isAccessibilityTrusted,
+              application.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+            return nil
+        }
+        let bundleIdentifier = application.bundleIdentifier
+        if let bundleIdentifier, excludedBundleIdentifiers.contains(bundleIdentifier) {
+            return nil
+        }
+
+        let primaryScreenFrame = NSScreen.screens.first?.frame
+        let quartzSamplePoints = primaryScreenFrame.flatMap { frame in
+            gesture?.quartzSamplePoints(primaryScreenFrame: frame)
+        } ?? []
+        let query = AccessibilitySelectionQuery(
             processIdentifier: application.processIdentifier,
             bundleIdentifier: bundleIdentifier,
-            excluding: excludedBundleIdentifiers
+            excludedBundleIdentifiers: excludedBundleIdentifiers,
+            quartzSamplePoints: quartzSamplePoints
         )
-        guard isAccessibilityTrusted, let snapshot else { return nil }
-
-        let focusedElementAppKitBounds = snapshot.focusedElementBounds
-            .flatMap { Self.appKitBounds(fromAccessibilityPointBounds: $0) }
-        let placementScreen = focusedElementAppKitBounds.flatMap { Self.screen(containing: $0) }
-            ?? NSScreen.main
-            ?? NSScreen.screens.first
-        let convertPixelBounds: (CGRect) -> CGRect? = { bounds in
-            guard let placementScreen,
-                  let mainScreen = NSScreen.screens.first else {
-                return nil
-            }
-            return Self.appKitBounds(
-                fromAccessibilityPixelBounds: bounds,
-                screenFrame: placementScreen.frame,
-                backingScaleFactor: placementScreen.backingScaleFactor,
-                mainScreenFrame: mainScreen.frame,
-                mainScreenBackingScaleFactor: mainScreen.backingScaleFactor
-            )
-        }
-        let placementBounds = snapshot.selectedRangeBounds
-            .flatMap(convertPixelBounds)
-            ?? snapshot.selectedTextBounds.flatMap(convertPixelBounds)
-            ?? focusedElementAppKitBounds
-
-        return CrossAppTextSelection(
-            id: snapshot.id,
-            text: snapshot.text,
-            applicationBundleIdentifier: snapshot.applicationBundleIdentifier,
-            placementBounds: placementBounds,
-            selectedRange: snapshot.selectedRange,
-            focusedElement: snapshot.focusedElement,
-            isEditable: snapshot.isEditable
-        )
+        return (query, primaryScreenFrame)
     }
 
     func deleteSelectedText(
@@ -102,66 +177,47 @@ final class CrossAppTextSelectionReader {
         guard selection.canCut,
               isAccessibilityTrusted,
               !selection.text.isEmpty,
-              let selectedRange = selection.selectedRange else {
+              let selectedRange = selection.selectedRange,
+              let focusedElement = selection.focusedElement else {
             return false
         }
         return await worker.deleteSelectedText(
-            in: selection.focusedElement,
+            in: focusedElement,
             expectedText: selection.text,
             expectedRange: selectedRange,
             authorization: authorization
         )
     }
 
-    static func appKitBounds(
-        fromAccessibilityPixelBounds bounds: CGRect,
-        screenFrame: CGRect,
-        backingScaleFactor: CGFloat,
-        mainScreenFrame: CGRect,
-        mainScreenBackingScaleFactor: CGFloat
-    ) -> CGRect? {
-        guard isUsableScreenRect(bounds),
-              isUsableScreenRect(screenFrame),
-              isUsableScreenRect(mainScreenFrame),
-              backingScaleFactor.isFinite,
-              backingScaleFactor > 0,
-              mainScreenBackingScaleFactor.isFinite,
-              mainScreenBackingScaleFactor > 0 else {
-            return nil
+    private func makeAccessibilitySelection(
+        from snapshot: AccessibilitySelectionSnapshot,
+        primaryScreenFrame: CGRect?,
+        gesture: TextSelectionGesture?
+    ) -> CrossAppTextSelection? {
+        guard isAccessibilityTrusted else { return nil }
+        let accessibilityBounds = primaryScreenFrame.flatMap { primaryFrame in
+            snapshot.selectedTextBounds.flatMap {
+                TextSelectionPlacementResolver.appKitBounds(
+                    fromAccessibilityPointBounds: $0,
+                    primaryScreenFrame: primaryFrame
+                )
+            }
         }
-
-        // Translate global AX pixels to the target display before converting them to AppKit points.
-        let accessibilityScreenOrigin = CGPoint(
-            x: (screenFrame.minX - mainScreenFrame.minX) * mainScreenBackingScaleFactor,
-            y: (mainScreenFrame.maxY - screenFrame.maxY) * mainScreenBackingScaleFactor
+        let placementBounds = TextSelectionPlacementResolver.resolveAnchorBounds(
+            accessibilityBounds: accessibilityBounds,
+            gesture: gesture,
+            screenFrames: NSScreen.screens.map(\.frame)
         )
-        let localPixelBounds = CGRect(
-            x: bounds.minX - accessibilityScreenOrigin.x,
-            y: bounds.minY - accessibilityScreenOrigin.y,
-            width: bounds.width,
-            height: bounds.height
+        return CrossAppTextSelection(
+            id: snapshot.id,
+            text: snapshot.text,
+            applicationBundleIdentifier: snapshot.applicationBundleIdentifier,
+            placementBounds: placementBounds,
+            selectedRange: snapshot.selectedRange,
+            focusedElement: snapshot.focusedElement,
+            isEditable: snapshot.isEditable,
+            accessibilitySelectedTextBounds: snapshot.selectedTextBounds
         )
-        let convertedBounds = CGRect(
-            x: screenFrame.minX + localPixelBounds.minX / backingScaleFactor,
-            y: screenFrame.maxY - localPixelBounds.maxY / backingScaleFactor,
-            width: localPixelBounds.width / backingScaleFactor,
-            height: localPixelBounds.height / backingScaleFactor
-        )
-        return isUsableScreenRect(convertedBounds) ? convertedBounds : nil
-    }
-
-    private static func appKitBounds(fromAccessibilityPointBounds bounds: CGRect) -> CGRect? {
-        guard let mainScreenFrame = NSScreen.screens.first?.frame,
-              isUsableScreenRect(bounds) else {
-            return nil
-        }
-        let convertedBounds = CGRect(
-            x: mainScreenFrame.minX + bounds.minX,
-            y: mainScreenFrame.maxY - bounds.maxY,
-            width: bounds.width,
-            height: bounds.height
-        )
-        return isUsableScreenRect(convertedBounds) ? convertedBounds : nil
     }
 
     nonisolated static func placementProbe(in selectedText: String) -> String? {
@@ -212,21 +268,5 @@ final class CrossAppTextSelectionReader {
             location: selectedRange.location + probe.range.location,
             length: probe.range.length
         )
-    }
-
-    private static func screen(containing bounds: CGRect) -> NSScreen? {
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        return NSScreen.screens.first(where: { $0.frame.contains(center) })
-            ?? NSScreen.screens.first(where: { $0.frame.intersects(bounds) })
-    }
-
-    private static func isUsableScreenRect(_ rect: CGRect) -> Bool {
-        !rect.isNull
-            && !rect.isInfinite
-            && !rect.isEmpty
-            && rect.minX.isFinite
-            && rect.minY.isFinite
-            && rect.width.isFinite
-            && rect.height.isFinite
     }
 }
