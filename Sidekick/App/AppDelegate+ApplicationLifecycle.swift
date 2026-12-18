@@ -8,6 +8,14 @@ extension AppDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        applicationShouldTerminate(reply: { shouldTerminate in
+            sender.reply(toApplicationShouldTerminate: shouldTerminate)
+        })
+    }
+
+    func applicationShouldTerminate(
+        reply: @escaping @MainActor (Bool) -> Void
+    ) -> NSApplication.TerminateReply {
         guard !applicationTerminationPending else { return .terminateLater }
         let captureTask = screenshotCaptureTask
         let waitForScreenshot = captureTask != nil && (
@@ -16,6 +24,7 @@ extension AppDelegate {
         )
         let discordTask = toolsWindowController?.cancelDiscordOperationForTermination()
         let voiceIsolationTask = finderVoiceIsolationActionController.taskForTermination
+        let imageBackgroundRemovalTask = finderImageBackgroundRemovalRequestHandler?.taskForTermination
 
         if let captureTask {
             screenshotCaptureRequestID = nil
@@ -25,24 +34,30 @@ extension AppDelegate {
                 screenshotCaptureTask = nil
             }
         }
-        guard waitForScreenshot || discordTask != nil || voiceIsolationTask != nil else { return .terminateNow }
+        guard waitForScreenshot
+                || discordTask != nil
+                || voiceIsolationTask != nil
+                || imageBackgroundRemovalTask != nil else {
+            return .terminateNow
+        }
 
         applicationTerminationPending = true
         isTerminating = true
         stopGlobalHotKeys()
-        Task { @MainActor [weak self, sender, captureTask, discordTask, voiceIsolationTask] in
+        Task { @MainActor [weak self] in
             if waitForScreenshot, let captureTask {
                 await captureTask.value
             }
             _ = await discordTask?.value
             await voiceIsolationTask?.value
+            await imageBackgroundRemovalTask?.value
             guard let self else {
-                sender.reply(toApplicationShouldTerminate: true)
+                reply(true)
                 return
             }
             self.screenshotCaptureTask = nil
             self.applicationTerminationPending = false
-            sender.reply(toApplicationShouldTerminate: true)
+            reply(true)
         }
         return .terminateLater
     }

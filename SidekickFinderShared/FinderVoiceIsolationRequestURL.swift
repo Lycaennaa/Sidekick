@@ -38,6 +38,7 @@ nonisolated enum FinderVoiceIsolationRequestURL {
 
     static func mediaKind(for fileURL: URL) -> MediaKind? {
         guard fileURL.isFileURL,
+              (try? fileURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
               let type = UTType(filenameExtension: fileURL.pathExtension) else {
             return nil
         }
@@ -50,34 +51,77 @@ nonisolated enum FinderVoiceIsolationRequestURL {
         return nil
     }
 
-    static func make(action: Action, for fileURL: URL) -> URL? {
+    static func make(
+        action: Action,
+        for fileURL: URL,
+        requestDirectoryURL: URL? = nil
+    ) -> URL? {
         guard fileURL.isFileURL,
               fileURL.path.hasPrefix("/"),
               let mediaKind = mediaKind(for: fileURL),
-              isCompatible(action, with: mediaKind) else {
+              isCompatible(action, with: mediaKind),
+              let requestDirectoryURL = requestDirectoryURL
+                ?? FinderRequestRecordStore.defaultDirectoryURL,
+              let requestID = FinderRequestRecordStore.createVoiceIsolationRequest(
+                action: action.rawValue,
+                for: fileURL,
+                requestDirectoryURL: requestDirectoryURL
+              ) else {
             return nil
         }
         var components = URLComponents()
         components.scheme = scheme
         components.host = "process"
-        components.queryItems = [
-            URLQueryItem(name: "action", value: action.rawValue),
-            URLQueryItem(name: "file", value: fileURL.standardizedFileURL.path)
-        ]
+        components.queryItems = [URLQueryItem(name: "request", value: requestID)]
         return components.url
     }
 
-    static func make(finderMenuTag: Int, forSelectedItemURLs selectedItemURLs: [URL]?) -> URL? {
+    static func make(
+        finderMenuTag: Int,
+        forSelectedItemURLs selectedItemURLs: [URL]?,
+        requestDirectoryURL: URL? = nil
+    ) -> URL? {
         guard let action = Action(finderMenuTag: finderMenuTag),
               let selectedItemURLs,
               selectedItemURLs.count == 1,
               let sourceURL = selectedItemURLs.first else {
             return nil
         }
-        return make(action: action, for: sourceURL)
+        return make(action: action, for: sourceURL, requestDirectoryURL: requestDirectoryURL)
     }
 
-    static func request(from requestURL: URL) -> Request? {
+    static func request(
+        from requestURL: URL,
+        requestDirectoryURL: URL? = nil
+    ) -> Request? {
+        guard let requestDirectoryURL = requestDirectoryURL
+            ?? FinderRequestRecordStore.defaultDirectoryURL,
+              let requestID = requestID(from: requestURL),
+              let storedRequest = FinderRequestRecordStore.consumeVoiceIsolationRequest(
+                withID: requestID,
+                requestDirectoryURL: requestDirectoryURL
+              ),
+              let action = Action(rawValue: storedRequest.action),
+              let mediaKind = mediaKind(for: storedRequest.sourceURL),
+              isCompatible(action, with: mediaKind) else {
+            return nil
+        }
+        return Request(action: action, sourceURL: storedRequest.sourceURL)
+    }
+
+    static func discard(_ requestURL: URL, requestDirectoryURL: URL? = nil) {
+        guard let requestDirectoryURL = requestDirectoryURL
+            ?? FinderRequestRecordStore.defaultDirectoryURL,
+              let requestID = requestID(from: requestURL) else {
+            return
+        }
+        _ = FinderRequestRecordStore.consumeVoiceIsolationRequest(
+            withID: requestID,
+            requestDirectoryURL: requestDirectoryURL
+        )
+    }
+
+    private static func requestID(from requestURL: URL) -> String? {
         guard !requestURL.isFileURL,
               let components = URLComponents(url: requestURL, resolvingAgainstBaseURL: false),
               components.scheme?.lowercased() == scheme,
@@ -88,25 +132,12 @@ nonisolated enum FinderVoiceIsolationRequestURL {
               components.password == nil,
               components.port == nil,
               let queryItems = components.queryItems,
-              queryItems.count == 2 else {
+              queryItems.count == 1,
+              let queryItem = queryItems.first,
+              queryItem.name == "request" else {
             return nil
         }
-        let actionItems = queryItems.filter { $0.name == "action" }
-        let fileItems = queryItems.filter { $0.name == "file" }
-        guard actionItems.count == 1,
-              fileItems.count == 1,
-              let actionValue = actionItems[0].value,
-              let action = Action(rawValue: actionValue),
-              let path = fileItems[0].value,
-              path.hasPrefix("/") else {
-            return nil
-        }
-        let sourceURL = URL(fileURLWithPath: path).standardizedFileURL
-        guard let mediaKind = mediaKind(for: sourceURL),
-              isCompatible(action, with: mediaKind) else {
-            return nil
-        }
-        return Request(action: action, sourceURL: sourceURL)
+        return queryItem.value
     }
 
     private static func isCompatible(_ action: Action, with mediaKind: MediaKind) -> Bool {

@@ -77,6 +77,25 @@ final class VoiceIsolationMediaProcessorTests: XCTestCase {
         }
     }
 
+    func testOutputNameFitsFilesystemLimitForLongMultibyteStem() throws {
+        let baseName = String(repeating: "é", count: 125)
+        let boundedBaseName = try XCTUnwrap(
+            VoiceIsolationMediaProcessor.baseNameFittingOutputComponent(
+                baseName,
+                suffix: "-cleaned",
+                fileExtension: "wav",
+                maximumComponentBytes: 255
+            )
+        )
+        let longestOutputName = "\(boundedBaseName)-cleaned-10000.wav"
+        XCTAssertNotEqual(boundedBaseName, baseName)
+        XCTAssertTrue(baseName.hasPrefix(boundedBaseName))
+        XCTAssertLessThanOrEqual(
+            longestOutputName.decomposedStringWithCanonicalMapping.utf8.count,
+            255
+        )
+    }
+
     func testDefaultProcessorCleansRealAudioWhenModelIsAvailable() async throws {
         let modelURL = try configuredModelURL()
 

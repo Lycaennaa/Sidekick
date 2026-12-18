@@ -150,7 +150,8 @@ final class FeaturesSettingsView: NSView {
             FeatureSetting(
                 identifier: "finderIntegration",
                 title: "Finder integration",
-                detail: "Show Sidekick’s New File and image background removal actions, and Finder cut shortcut.",
+                detail: "Show Sidekick’s New File, image background removal, and voice isolation "
+                    + "actions, plus the Finder cut shortcut.",
                 isEnabled: { settings.finderIntegrationEnabled },
                 setEnabled: { settings.finderIntegrationEnabled = $0 }
             ),

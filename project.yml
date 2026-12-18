@@ -155,7 +155,7 @@ targets:
       - path: SidekickFinderShared/FinderVoiceIsolationCapability.swift
       - path: SidekickFinderShared/FinderVoiceIsolationRequestURL.swift
       - path: SidekickFinderShared/FinderImageBackgroundRemovalRequestURL.swift
-      - path: SidekickFinderShared/FinderImageBackgroundRemovalRequestStore.swift
+      - path: SidekickFinderShared/FinderRequestRecordStore.swift
 
     configFiles:
       Debug: Configuration/PublicIdentity.xcconfig

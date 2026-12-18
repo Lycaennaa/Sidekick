@@ -24,23 +24,26 @@ final class FinderImageBackgroundRemovalController {
     typealias StatusHandler = @MainActor (String, String?, FeedbackKind) -> Void
     typealias ProgressHandler = FinderImageBackgroundRemovalProcessor.ProgressHandler
     typealias Processor = @Sendable ([URL], URL?, @escaping ProgressHandler) async throws -> FinderImageBackgroundRemovalBatchResult
+    nonisolated static let defaultProcessor: Processor = { imageURLs, modelURL, progressHandler in
+        try await FinderImageBackgroundRemovalProcessor.process(
+            imageURLs,
+            modelURL,
+            progressHandler: progressHandler
+        )
+    }
 
     private let statusHandler: StatusHandler
     private let processor: Processor
     private let modelURLProvider: @MainActor () -> URL?
     private var activeRequestID: UUID?
     private var lastDownloadMarker: String?
+    private var activeProcessingTask: Task<Void, Never>?
+    var taskForTermination: Task<Void, Never>? { activeProcessingTask }
 
     init(
         statusHandler: @escaping StatusHandler,
         modelURLProvider: @escaping @MainActor () -> URL?,
-        processor: @escaping Processor = { imageURLs, modelURL, progressHandler in
-            try await FinderImageBackgroundRemovalProcessor.process(
-                imageURLs,
-                modelURL,
-                progressHandler: progressHandler
-            )
-        }
+        processor: @escaping Processor = FinderImageBackgroundRemovalController.defaultProcessor
     ) {
         self.statusHandler = statusHandler
         self.modelURLProvider = modelURLProvider
@@ -92,7 +95,13 @@ final class FinderImageBackgroundRemovalController {
             .started
         )
 
-        Task { @MainActor in
+        activeProcessingTask = Task { @MainActor [self] in
+            defer {
+                if activeRequestID == requestID {
+                    activeRequestID = nil
+                    activeProcessingTask = nil
+                }
+            }
             let progressHandler: ProgressHandler = { [self] progress in
                 Task { @MainActor [self] in
                     guard activeRequestID == requestID else { return }
@@ -102,7 +111,6 @@ final class FinderImageBackgroundRemovalController {
             do {
                 let result = try await processor(imageURLs, modelURL, progressHandler)
                 guard activeRequestID == requestID else { return }
-                activeRequestID = nil
                 Self.logger.info(
                     "Batch finished: succeeded=\(result.succeededCount, privacy: .public), failed=\(result.failedCount, privacy: .public)"
                 )
@@ -116,7 +124,7 @@ final class FinderImageBackgroundRemovalController {
                         .finished
                     )
                 } else if result.succeededCount == 0 {
-                    statusHandler("Couldn’t remove backgrounds", "\(result.failedCount) images failed", .finished)
+                    statusHandler("Could not remove backgrounds", "\(result.failedCount) images failed", .finished)
                 } else {
                     statusHandler(
                         "Background removal finished",
@@ -126,9 +134,8 @@ final class FinderImageBackgroundRemovalController {
                 }
             } catch {
                 guard activeRequestID == requestID else { return }
-                activeRequestID = nil
                 Self.logger.error("Background-removal batch failed: \(error.localizedDescription, privacy: .private)")
-                statusHandler("Couldn’t remove backgrounds", error.localizedDescription, .finished)
+                statusHandler("Could not remove backgrounds", error.localizedDescription, .finished)
             }
         }
     }
