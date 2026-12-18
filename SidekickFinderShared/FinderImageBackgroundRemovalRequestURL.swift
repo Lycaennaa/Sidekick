@@ -9,6 +9,21 @@ enum FinderImageBackgroundRemovalRequestURL {
         let imageURLs: [URL]
     }
 
+    static func canMakeRequest(
+        for imageURLs: [URL],
+        requestDirectoryURL: URL? = nil
+    ) -> Bool {
+        guard let requestDirectoryURL = requestDirectoryURL
+            ?? FinderRequestRecordStore.defaultDirectoryURL,
+              let standardizedURLs = validatedImageURLs(imageURLs) else {
+            return false
+        }
+        return FinderRequestRecordStore.canCreateRequest(
+            for: standardizedURLs,
+            requestDirectoryURL: requestDirectoryURL
+        )
+    }
+
     static func make(
         for imageURL: URL,
         requestDirectoryURL: URL? = nil
@@ -21,20 +36,14 @@ enum FinderImageBackgroundRemovalRequestURL {
         requestDirectoryURL: URL? = nil
     ) -> URL? {
         guard let requestDirectoryURL = requestDirectoryURL
-            ?? FinderImageBackgroundRemovalRequestStore.defaultDirectoryURL else {
-            return nil
-        }
-        let standardizedURLs = imageURLs.map(\.standardizedFileURL)
-        guard !standardizedURLs.isEmpty,
-              Set(standardizedURLs.map(\.path)).count == standardizedURLs.count,
-              standardizedURLs.allSatisfy(isImageURL),
-              let requestID = FinderImageBackgroundRemovalRequestStore.createRequest(
+            ?? FinderRequestRecordStore.defaultDirectoryURL,
+              let standardizedURLs = validatedImageURLs(imageURLs),
+              let requestID = FinderRequestRecordStore.createRequest(
                 for: standardizedURLs,
                 requestDirectoryURL: requestDirectoryURL
               ) else {
             return nil
         }
-
         var components = URLComponents()
         components.scheme = scheme
         components.host = "remove-background"
@@ -47,7 +56,7 @@ enum FinderImageBackgroundRemovalRequestURL {
         requestDirectoryURL: URL? = nil
     ) -> Request? {
         guard let requestDirectoryURL = requestDirectoryURL
-            ?? FinderImageBackgroundRemovalRequestStore.defaultDirectoryURL else {
+            ?? FinderRequestRecordStore.defaultDirectoryURL else {
             return nil
         }
         guard !requestURL.isFileURL,
@@ -64,7 +73,7 @@ enum FinderImageBackgroundRemovalRequestURL {
               let queryItem = queryItems.first,
               queryItem.name == "request",
               let requestID = queryItem.value,
-              let imageURLs = FinderImageBackgroundRemovalRequestStore.consumeRequest(
+              let imageURLs = FinderRequestRecordStore.consumeRequest(
                 withID: requestID,
                 requestDirectoryURL: requestDirectoryURL
               ),
@@ -73,7 +82,19 @@ enum FinderImageBackgroundRemovalRequestURL {
         }
         return Request(imageURLs: imageURLs)
     }
+    static func discard(_ requestURL: URL, requestDirectoryURL: URL? = nil) {
+        _ = request(from: requestURL, requestDirectoryURL: requestDirectoryURL)
+    }
 
+    private static func validatedImageURLs(_ imageURLs: [URL]) -> [URL]? {
+        let standardizedURLs = imageURLs.map(\.standardizedFileURL)
+        guard !standardizedURLs.isEmpty,
+              Set(standardizedURLs.map(\.path)).count == standardizedURLs.count,
+              standardizedURLs.allSatisfy(isImageURL) else {
+            return nil
+        }
+        return standardizedURLs
+    }
 
     nonisolated static func isImageURL(_ url: URL) -> Bool {
         guard url.isFileURL, url.path.hasPrefix("/") else { return false }

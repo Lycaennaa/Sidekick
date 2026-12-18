@@ -1,6 +1,6 @@
 import AVFoundation
 import CoreMedia
-import Foundation
+import Darwin
 import OSLog
 import VoiceIsolatorMetal
 
@@ -167,6 +167,30 @@ nonisolated struct VoiceIsolationMediaProcessor: Sendable {
         }
     }
 
+    static func baseNameFittingOutputComponent(
+        _ baseName: String,
+        suffix: String,
+        fileExtension: String,
+        maximumComponentBytes: Int
+    ) -> String? {
+        let numberedSuffix = "\(suffix)-10000"
+        let suffixBytes = numberedSuffix.decomposedStringWithCanonicalMapping.utf8.count
+            + 1
+            + fileExtension.decomposedStringWithCanonicalMapping.utf8.count
+        guard suffixBytes <= maximumComponentBytes else { return nil }
+
+        let maximumBaseNameBytes = maximumComponentBytes - suffixBytes
+        var boundedBaseName = ""
+        var usedBytes = 0
+        for character in baseName {
+            let characterBytes = String(character).decomposedStringWithCanonicalMapping.utf8.count
+            guard usedBytes + characterBytes <= maximumBaseNameBytes else { break }
+            boundedBaseName.append(character)
+            usedBytes += characterBytes
+        }
+        return boundedBaseName
+    }
+
     private func moveToOutput(
         _ temporaryURL: URL,
         sourceURL: URL,
@@ -175,10 +199,22 @@ nonisolated struct VoiceIsolationMediaProcessor: Sendable {
     ) throws -> URL {
         let directoryURL = sourceURL.deletingLastPathComponent()
         let baseName = sourceURL.deletingPathExtension().lastPathComponent
+        let maximumComponentBytes = directoryURL.path.withCString {
+            pathconf($0, _PC_NAME_MAX)
+        }
+        guard maximumComponentBytes > 0,
+              let boundedBaseName = Self.baseNameFittingOutputComponent(
+                baseName,
+                suffix: suffix,
+                fileExtension: fileExtension,
+                maximumComponentBytes: Int(maximumComponentBytes)
+              ) else {
+            throw ProcessingError.cannotCreateOutput
+        }
         for index in 1...10_000 {
             let numberedSuffix = index == 1 ? suffix : "\(suffix)-\(index)"
             let outputURL = directoryURL
-                .appendingPathComponent(baseName + numberedSuffix)
+                .appendingPathComponent(boundedBaseName + numberedSuffix)
                 .appendingPathExtension(fileExtension)
             do {
                 try FileManager.default.moveItem(at: temporaryURL, to: outputURL)

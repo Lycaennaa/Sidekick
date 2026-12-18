@@ -2,10 +2,8 @@ import AppKit
 import FinderSync
 import Foundation
 import OSLog
-import UniformTypeIdentifiers
 
 final class FinderSyncExtension: FIFinderSync {
-    private static let voiceIsolationLogger = Logger(subsystem: "Sidekick", category: "FinderVoiceIsolation")
     private static let backgroundRemovalLogger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.lycaennaa.sidekick",
         category: "FinderBackgroundRemovalFinderSync"
@@ -17,6 +15,8 @@ final class FinderSyncExtension: FIFinderSync {
     // Startup enables integration only after resolving a valid setting.
     private var integrationEnabled = false
     private var hasReceivedSettingsChange = false
+    private var imageBackgroundRemovalAction: FinderImageBackgroundRemovalFinderAction?
+    private var voiceIsolationAction: FinderVoiceIsolationFinderAction?
 
     private static let installedExtensionURL = URL(
         fileURLWithPath: "/Applications/Sidekick.app/Contents/PlugIns/sidekickFinderSyncExtension.appex",
@@ -28,7 +28,7 @@ final class FinderSyncExtension: FIFinderSync {
             == FinderRunningApplicationLookup.normalizedPath(installedExtensionURL)
     }
 
-    private static func isAuthoritativeInstallation() -> Bool {
+    static func isAuthoritativeInstallation() -> Bool {
         isAuthoritativeInstallation(
             extensionBundleURL: Bundle.main.bundleURL
         )
@@ -45,6 +45,12 @@ final class FinderSyncExtension: FIFinderSync {
             )
         }
         super.init()
+        imageBackgroundRemovalAction = FinderImageBackgroundRemovalFinderAction(
+            isIntegrationEnabled: { [weak self] in self?.isIntegrationEnabled() ?? false }
+        )
+        voiceIsolationAction = FinderVoiceIsolationFinderAction(
+            isIntegrationEnabled: { [weak self] in self?.isIntegrationEnabled() ?? false }
+        )
         let isAuthoritative = Self.isAuthoritativeInstallation()
         Self.backgroundRemovalLogger.info(
             "Finder Sync extension started at \(Bundle.main.bundleURL.path, privacy: .private); authoritative=\(isAuthoritative, privacy: .public)"
@@ -159,21 +165,20 @@ final class FinderSyncExtension: FIFinderSync {
             ), let applicationMenu = closeAndTrashMenu(for: applicationURL) {
                 return applicationMenu
             }
-            if let imageURLs = Self.selectedImageURLs(
+            if let backgroundRemovalMenu = imageBackgroundRemovalAction?.menu(
+                for: menuKind,
                 targetedURL: targetedURL,
                 selectedItemURLs: selectedItemURLs
             ) {
-                return removeBackgroundMenu(for: imageURLs, menuKind: menuKind)
+                return backgroundRemovalMenu
+            }
+            if let mediaMenu = voiceIsolationAction?.menu(for: selectedItemURLs) {
+                return mediaMenu
             }
         case .contextualMenuForContainer:
             break
         default:
             return nil
-        }
-
-        if menuKind == .contextualMenuForItems,
-           let mediaMenu = voiceIsolationMenu(for: selectedItemURLs) {
-            return mediaMenu
         }
 
         guard destinationDirectory(for: menuKind, targetedURL: targetedURL) != nil else {
@@ -202,28 +207,6 @@ final class FinderSyncExtension: FIFinderSync {
         return selectedItemURL
     }
 
-    static func selectedImageURLs(
-        targetedURL: URL?,
-        selectedItemURLs: [URL]?
-    ) -> [URL]? {
-        let imageURLs: [URL]
-        if let selectedItemURLs, !selectedItemURLs.isEmpty {
-            imageURLs = selectedItemURLs
-        } else if let targetedURL {
-            imageURLs = [targetedURL]
-        } else {
-            return nil
-        }
-
-        guard imageURLs.allSatisfy({ imageURL in
-            FinderImageBackgroundRemovalRequestURL.isImageURL(imageURL)
-                && (try? imageURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-        }) else {
-            return nil
-        }
-        return imageURLs.map(\.standardizedFileURL)
-    }
-
     private func closeAndTrashMenu(for applicationURL: URL) -> NSMenu? {
         let applications = FinderRunningApplicationLookup.applications(at: applicationURL)
         guard !applications.isEmpty else { return nil }
@@ -242,28 +225,6 @@ final class FinderSyncExtension: FIFinderSync {
             item.tag = forceQuit ? 1 : 0
             menu.addItem(item)
         }
-        return menu
-    }
-
-
-    private func removeBackgroundMenu(for imageURLs: [URL], menuKind: FIMenuKind) -> NSMenu {
-        let menu = NSMenu()
-        let processID = ProcessInfo.processInfo.processIdentifier
-        let menuKindDescription = String(describing: menuKind)
-        Self.backgroundRemovalLogger.info(
-            "Offering one Remove Background item for \(imageURLs.count, privacy: .public) selected image(s)"
-        )
-        Self.backgroundRemovalLogger.debug(
-            "Finder menu item pid=\(processID, privacy: .public), kind=\(menuKindDescription, privacy: .public)"
-        )
-        let item = NSMenuItem(
-            title: "Remove Background",
-            action: #selector(removeBackground(_:)),
-            keyEquivalent: ""
-        )
-        item.target = self
-        item.representedObject = imageURLs
-        menu.addItem(item)
         return menu
     }
 
@@ -363,65 +324,6 @@ final class FinderSyncExtension: FIFinderSync {
         return values?.isDirectory ?? url.hasDirectoryPath
     }
 
-    @objc func removeBackground(_ sender: NSMenuItem) {
-        Self.backgroundRemovalLogger.info("Finder Remove Background action invoked")
-        guard isIntegrationEnabled() else {
-            Self.backgroundRemovalLogger.error("Ignoring removal action because Finder integration is disabled")
-            return
-        }
-        guard Self.isAuthoritativeInstallation() else {
-            Self.backgroundRemovalLogger.error("Ignoring removal action from a non-authoritative Finder extension")
-            return
-        }
-
-        let finderController = FIFinderSyncController.default()
-        let currentSelection = Self.selectedImageURLs(
-            targetedURL: finderController.targetedURL(),
-            selectedItemURLs: finderController.selectedItemURLs()
-        )
-        let senderSelection = (sender.representedObject as? [URL]).flatMap {
-            Self.selectedImageURLs(targetedURL: nil, selectedItemURLs: $0)
-        }
-        guard let imageURLs = currentSelection ?? senderSelection else {
-            Self.backgroundRemovalLogger.error("Could not recover selected image URLs from Finder or the menu item")
-            return
-        }
-        let selectionSource = currentSelection == nil ? "menu item fallback" : "current Finder selection"
-        Self.backgroundRemovalLogger.info(
-            "Recovered \(imageURLs.count, privacy: .public) image(s) from \(selectionSource, privacy: .public)"
-        )
-
-        guard let requestURL = FinderImageBackgroundRemovalRequestURL.make(for: imageURLs) else {
-            Self.backgroundRemovalLogger.error("Could not create a background-removal request URL")
-            return
-        }
-        guard let hostApplicationURL = Self.hostApplicationURL(from: Bundle.main.bundleURL) else {
-            Self.backgroundRemovalLogger.error("Could not locate the Sidekick host application")
-            return
-        }
-
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        NSWorkspace.shared.open(
-            [requestURL],
-            withApplicationAt: hostApplicationURL,
-            configuration: configuration,
-            completionHandler: { application, error in
-                if let error {
-                    Self.backgroundRemovalLogger.error(
-                        "Failed to open Sidekick for background removal: \(error.localizedDescription, privacy: .private)"
-                    )
-                } else if let application {
-                    Self.backgroundRemovalLogger.info(
-                        "Sidekick accepted the Finder request; process id=\(application.processIdentifier, privacy: .public)"
-                    )
-                } else {
-                    Self.backgroundRemovalLogger.error("Sidekick open completed without an application handle")
-                }
-            }
-        )
-    }
-
     @objc func createNewFile(_ sender: NSMenuItem) {
         guard isIntegrationEnabled(), Self.isAuthoritativeInstallation() else { return }
         let targetedURL = FIFinderSyncController.default().targetedURL()
@@ -437,74 +339,6 @@ final class FinderSyncExtension: FIFinderSync {
         }
         Task { @MainActor in
             _ = NSWorkspace.shared.open(requestURL)
-        }
-    }
-    private func voiceIsolationMenu(for selectedItemURLs: [URL]?) -> NSMenu? {
-        guard let selectedItemURLs,
-              selectedItemURLs.count == 1,
-              let sourceURL = selectedItemURLs.first,
-              let mediaKind = FinderVoiceIsolationRequestURL.mediaKind(for: sourceURL) else {
-            return nil
-        }
-        guard FinderVoiceIsolationCapability.isAvailable else { return nil }
-
-        let actions: [(String, FinderVoiceIsolationRequestURL.Action)]
-        switch mediaKind {
-        case .audio:
-            actions = [("Clean Audio", .cleanAudio)]
-        case .video:
-            actions = [
-                ("Extract and Clean Audio", .extractAndCleanAudio),
-                ("Clean Audio in Video", .cleanAudioInVideo)
-            ]
-        }
-
-        let submenu = NSMenu()
-        for (title, action) in actions {
-            let item = NSMenuItem(
-                title: title,
-                action: #selector(processVoiceIsolationFile(_:)),
-                keyEquivalent: ""
-            )
-            item.target = self
-            item.tag = action.finderMenuTag
-            submenu.addItem(item)
-        }
-        guard !submenu.items.isEmpty else { return nil }
-
-        let menu = NSMenu()
-        let item = NSMenuItem(title: "Voice Isolation", action: nil, keyEquivalent: "")
-        item.submenu = submenu
-        menu.addItem(item)
-        return menu
-    }
-
-    @objc private func processVoiceIsolationFile(_ sender: NSMenuItem) {
-        Self.voiceIsolationLogger.info("Finder voice isolation action clicked.")
-        guard isIntegrationEnabled() else {
-            Self.voiceIsolationLogger.error("Finder action stopped because integration is disabled.")
-            return
-        }
-        guard Self.isAuthoritativeInstallation() else {
-            Self.voiceIsolationLogger.error("Finder action stopped because this is not the authoritative extension.")
-            return
-        }
-        let selectedItemURLs = FIFinderSyncController.default().selectedItemURLs()
-        guard let requestURL = FinderVoiceIsolationRequestURL.make(
-            finderMenuTag: sender.tag,
-            forSelectedItemURLs: selectedItemURLs
-        ) else {
-            Self.voiceIsolationLogger.error("Finder action could not resolve one supported selected file.")
-            return
-        }
-        Self.voiceIsolationLogger.info("Finder action reconstructed its request URL from the current selection.")
-        Task { @MainActor in
-            let didOpen = NSWorkspace.shared.open(requestURL)
-            if didOpen {
-                Self.voiceIsolationLogger.info("Launch Services accepted the voice isolation URL.")
-            } else {
-                Self.voiceIsolationLogger.error("Launch Services rejected the voice isolation URL.")
-            }
         }
     }
 

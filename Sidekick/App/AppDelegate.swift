@@ -5,10 +5,6 @@ import UniformTypeIdentifiers
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let voiceIsolationLogger = Logger(subsystem: "Sidekick", category: "FinderVoiceIsolation")
-    private static let finderBackgroundRemovalLogger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "com.lycaennaa.sidekick",
-        category: "FinderBackgroundRemovalHost"
-    )
     enum MarkdownCleaningTrigger: Equatable {
         case hotKey
         case manual
@@ -38,7 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var finderCloseAndTrashController: FinderCloseAndTrashController?
     var finderVoiceIsolationActionController = FinderVoiceIsolationActionController()
 
-    var finderImageBackgroundRemovalController: FinderImageBackgroundRemovalController?
+    var finderImageBackgroundRemovalRequestHandler: FinderImageBackgroundRemovalRequestHandler?
+    private var finderRequestCleanupTimer: Timer?
     var finderOpenTrashAlertMonitor: FinderOpenTrashAlertMonitor?
     var finderGatekeeperAlertController: FinderGatekeeperAlertController?
     var browserLinkRoutingController: BrowserLinkRoutingController?
@@ -67,6 +64,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         VoiceIsolationMediaProcessor.scheduleInterruptedJobCleanup()
+        FinderRequestRecordStore.cleanupStaleRequests()
+        finderRequestCleanupTimer = Timer.scheduledTimer(
+            withTimeInterval: 60 * 60,
+            repeats: true
+        ) { _ in
+            FinderRequestRecordStore.cleanupStaleRequests()
+        }
         AppTheme.apply(settings.appearance)
         observeSystemAppearanceChanges()
         installApplicationMenu()
@@ -92,55 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FinderNewFileRequestHandler.handle(newFileURLs)
         }
 
-        let imageBackgroundRemovalURLs = urls.filter {
-            $0.scheme?.lowercased() == FinderImageBackgroundRemovalRequestURL.scheme
-        }
-        if !imageBackgroundRemovalURLs.isEmpty {
-            let finderIntegrationEnabled = settings.finderIntegrationEnabled
-            Self.finderBackgroundRemovalLogger.info(
-                "Received \(imageBackgroundRemovalURLs.count, privacy: .public) image-removal URL(s)"
-            )
-            Self.finderBackgroundRemovalLogger.info(
-                "Finder integration enabled=\(finderIntegrationEnabled, privacy: .public)"
-            )
-            if finderIntegrationEnabled {
-                if finderImageBackgroundRemovalController == nil {
-                    Self.finderBackgroundRemovalLogger.info("Creating the background-removal request controller")
-                    var progressGeneration: UInt64?
-                    finderImageBackgroundRemovalController = FinderImageBackgroundRemovalController(
-                        statusHandler: { [weak self] message, footer, kind in
-                            guard let self else { return }
-                            Self.finderBackgroundRemovalLogger.info(
-                                "Feedback \(String(describing: kind), privacy: .public): \(message, privacy: .public)"
-                            )
-                            if let footer {
-                                Self.finderBackgroundRemovalLogger.debug("Feedback detail: \(footer, privacy: .private)")
-                            }
-                            let expectedGeneration = kind == .started ? nil : progressGeneration
-                            self.presentUtilityToast(
-                                message,
-                                style: .image,
-                                symbolName: "photo",
-                                footer: footer,
-                                duration: kind == .finished ? nil : 3600,
-                                expectedGeneration: expectedGeneration,
-                                interruptsPendingOperations: kind == .started
-                            )
-                            if kind == .started {
-                                progressGeneration = self.utilityToastGeneration
-                            }
-                        },
-                        modelURLProvider: { [weak self] in
-                            self?.settings.finderImageBackgroundRemovalModelURL
-                        }
-                    )
-                }
-                Self.finderBackgroundRemovalLogger.info("Forwarding the Finder request to the background-removal controller")
-                finderImageBackgroundRemovalController?.handle(imageBackgroundRemovalURLs)
-            } else {
-                Self.finderBackgroundRemovalLogger.error("Ignoring the Finder request because integration is disabled in Settings")
-            }
-        }
+        handleFinderImageBackgroundRemovalRequests(urls)
 
         let selectionCacheRequests = urls.filter {
             $0.scheme?.lowercased() == FinderSelectionCacheRequestURL.scheme
@@ -171,11 +127,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Self.voiceIsolationLogger.info("App received \(voiceIsolationURLs.count, privacy: .public) voice isolation URL(s).")
             if applicationTerminationPending || isTerminating {
                 Self.voiceIsolationLogger.error("Voice isolation URL ignored during application termination.")
+                for requestURL in voiceIsolationURLs {
+                    FinderVoiceIsolationRequestURL.discard(requestURL)
+                }
             } else if settings.finderIntegrationEnabled {
                 Self.voiceIsolationLogger.info("Dispatching voice isolation request to its controller.")
                 finderVoiceIsolationActionController.handle(voiceIsolationURLs)
             } else {
                 Self.voiceIsolationLogger.error("Voice isolation URL ignored because Finder integration is disabled.")
+                for requestURL in voiceIsolationURLs {
+                    FinderVoiceIsolationRequestURL.discard(requestURL)
+                }
             }
         }
 

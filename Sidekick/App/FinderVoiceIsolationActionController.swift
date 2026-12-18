@@ -15,7 +15,7 @@ final class FinderVoiceIsolationActionController {
     func handle(_ requestURLs: [URL]) {
         guard !requestURLs.isEmpty else { return }
         Self.logger.info("Controller received \(requestURLs.count, privacy: .public) request URL(s).")
-        let requests = requestURLs.compactMap(FinderVoiceIsolationRequestURL.request(from:))
+        let requests = requestURLs.compactMap { FinderVoiceIsolationRequestURL.request(from: $0) }
         guard requests.count == 1, let request = requests.first else {
             Self.logger.error("Request URL parsing failed.")
             presentError("The selected media request could not be read.")

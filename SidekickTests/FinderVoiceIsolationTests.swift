@@ -11,17 +11,42 @@ final class FinderVoiceIsolationTests: XCTestCase {
             .appendingPathComponent("build/test-tmp", isDirectory: true)
     }
 
-    func testRequestURLsRoundTripAndRejectIncompatibleActions() throws {
-        let audioURL = projectTempDirectory.appendingPathComponent("voice note.wav")
+    func testRequestURLsUseOneShotRecordsAndRejectForgedPaths() throws {
+        let fixtureDirectory = projectTempDirectory
+            .appendingPathComponent("voice-request-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: fixtureDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fixtureDirectory) }
+        let audioURL = fixtureDirectory.appendingPathComponent("voice note.wav")
+        try Data().write(to: audioURL)
         let audioRequestURL = try XCTUnwrap(
             FinderVoiceIsolationRequestURL.make(action: .cleanAudio, for: audioURL)
         )
+        XCTAssertFalse(audioRequestURL.absoluteString.contains(audioURL.path))
         let audioRequest = try XCTUnwrap(FinderVoiceIsolationRequestURL.request(from: audioRequestURL))
         XCTAssertEqual(audioRequest.action, .cleanAudio)
         XCTAssertEqual(audioRequest.sourceURL, audioURL.standardizedFileURL)
+        XCTAssertNil(FinderVoiceIsolationRequestURL.request(from: audioRequestURL))
         XCTAssertNil(FinderVoiceIsolationRequestURL.make(action: .cleanAudioInVideo, for: audioURL))
 
-        let videoURL = projectTempDirectory.appendingPathComponent("interview.mov")
+        var forgedTokenComponents = URLComponents()
+        forgedTokenComponents.scheme = FinderVoiceIsolationRequestURL.scheme
+        forgedTokenComponents.host = "process"
+        forgedTokenComponents.queryItems = [
+            URLQueryItem(name: "request", value: UUID().uuidString)
+        ]
+        XCTAssertNil(FinderVoiceIsolationRequestURL.request(from: try XCTUnwrap(forgedTokenComponents.url)))
+
+        var forgedPathComponents = URLComponents()
+        forgedPathComponents.scheme = FinderVoiceIsolationRequestURL.scheme
+        forgedPathComponents.host = "process"
+        forgedPathComponents.queryItems = [
+            URLQueryItem(name: "action", value: FinderVoiceIsolationRequestURL.Action.cleanAudio.rawValue),
+            URLQueryItem(name: "file", value: audioURL.path)
+        ]
+        XCTAssertNil(FinderVoiceIsolationRequestURL.request(from: try XCTUnwrap(forgedPathComponents.url)))
+
+        let videoURL = fixtureDirectory.appendingPathComponent("interview.mov")
+        try Data().write(to: videoURL)
         let videoRequestURL = try XCTUnwrap(
             FinderVoiceIsolationRequestURL.make(action: .cleanAudioInVideo, for: videoURL)
         )
@@ -32,14 +57,60 @@ final class FinderVoiceIsolationTests: XCTestCase {
         XCTAssertNil(FinderVoiceIsolationRequestURL.request(from: webURL))
     }
 
-    func testRequestParserRejectsUnexpectedQueryItems() throws {
-        let videoURL = projectTempDirectory.appendingPathComponent("interview.mov")
+    func testRequestParserRejectsUnexpectedQueryItemsWithoutConsumingValidRequest() throws {
+        let fixtureDirectory = projectTempDirectory
+            .appendingPathComponent("voice-parser-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: fixtureDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fixtureDirectory) }
+        let videoURL = fixtureDirectory.appendingPathComponent("interview.mov")
+        try Data().write(to: videoURL)
         let validURL = try XCTUnwrap(
             FinderVoiceIsolationRequestURL.make(action: .extractAndCleanAudio, for: videoURL)
         )
         var components = try XCTUnwrap(URLComponents(url: validURL, resolvingAgainstBaseURL: false))
         components.queryItems?.append(URLQueryItem(name: "unexpected", value: "1"))
         XCTAssertNil(FinderVoiceIsolationRequestURL.request(from: try XCTUnwrap(components.url)))
+        XCTAssertEqual(
+            try XCTUnwrap(FinderVoiceIsolationRequestURL.request(from: validURL)).action,
+            .extractAndCleanAudio
+        )
+        XCTAssertNil(FinderVoiceIsolationRequestURL.request(from: validURL))
+    }
+
+    func testRequestCreationRejectsDirectoryWithSupportedMediaExtension() throws {
+        let mediaDirectory = projectTempDirectory
+            .appendingPathComponent("recording.wav", isDirectory: true)
+        try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: mediaDirectory) }
+
+        XCTAssertEqual(mediaDirectory.pathExtension, "wav")
+        XCTAssertNil(FinderVoiceIsolationRequestURL.mediaKind(for: mediaDirectory))
+        XCTAssertNil(FinderVoiceIsolationRequestURL.make(action: .cleanAudio, for: mediaDirectory))
+    }
+
+    @MainActor
+    func testFinderMenuHidesDirectoryWithSupportedMediaExtension() throws {
+        guard FinderVoiceIsolationCapability.isAvailable else {
+            throw XCTSkip("Finder voice isolation actions require Metal tier-2 support.")
+        }
+        let directory = projectTempDirectory
+            .appendingPathComponent("finder-media-directory-\(UUID().uuidString)", isDirectory: true)
+        let mediaDirectory = directory.appendingPathComponent("recording.wav", isDirectory: true)
+        try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let finderExtension = FinderSyncExtension()
+        finderExtension.finderIntegrationSettingsDidChange(Notification(
+            name: FinderIntegrationSettings.didChangeNotification,
+            object: nil,
+            userInfo: [FinderIntegrationSettings.enabledNotificationKey: true]
+        ))
+
+        XCTAssertNil(finderExtension.menu(
+            for: .contextualMenuForItems,
+            targetedURL: mediaDirectory,
+            selectedItemURLs: [mediaDirectory]
+        ))
     }
 
     @MainActor
