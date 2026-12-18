@@ -1,8 +1,10 @@
 import AppKit
+import OSLog
 import UniformTypeIdentifiers
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private static let voiceIsolationLogger = Logger(subsystem: "Sidekick", category: "FinderVoiceIsolation")
     enum MarkdownCleaningTrigger: Equatable {
         case hotKey
         case manual
@@ -30,6 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var clipboardClearURLsController: ClipboardClearURLsController?
     var finderCutPasteShortcutController: FinderCutPasteShortcutController?
     var finderCloseAndTrashController: FinderCloseAndTrashController?
+    var finderVoiceIsolationActionController = FinderVoiceIsolationActionController()
+
     var finderOpenTrashAlertMonitor: FinderOpenTrashAlertMonitor?
     var finderGatekeeperAlertController: FinderGatekeeperAlertController?
     var browserLinkRoutingController: BrowserLinkRoutingController?
@@ -57,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var utilityToastPresentationToken: UInt64 = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        VoiceIsolationMediaProcessor.scheduleInterruptedJobCleanup()
         AppTheme.apply(settings.appearance)
         observeSystemAppearanceChanges()
         installApplicationMenu()
@@ -102,6 +107,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 finderCloseAndTrashController = FinderCloseAndTrashController()
             }
             finderCloseAndTrashController?.handle(closeAndTrashURLs)
+        }
+
+        let voiceIsolationURLs = urls.filter {
+            $0.scheme?.lowercased() == FinderVoiceIsolationRequestURL.scheme
+        }
+        if !voiceIsolationURLs.isEmpty {
+            Self.voiceIsolationLogger.info("App received \(voiceIsolationURLs.count, privacy: .public) voice isolation URL(s).")
+            if applicationTerminationPending || isTerminating {
+                Self.voiceIsolationLogger.error("Voice isolation URL ignored during application termination.")
+            } else if settings.finderIntegrationEnabled {
+                Self.voiceIsolationLogger.info("Dispatching voice isolation request to its controller.")
+                finderVoiceIsolationActionController.handle(voiceIsolationURLs)
+            } else {
+                Self.voiceIsolationLogger.error("Voice isolation URL ignored because Finder integration is disabled.")
+            }
         }
 
         let webURLs = urls.filter {

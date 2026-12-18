@@ -13,6 +13,9 @@ packages:
     from: 0.8.0
   TiktokenSwiftPort:
     path: TiktokenSwiftPort
+  VoiceIsolatorMetal:
+    path: Vendor/VoiceIsolatorMetal
+
 settings:
   base:
     SDKROOT: macosx
@@ -49,6 +52,11 @@ targets:
             CFBundleURLName: sidekick-finder-selection-cache
             CFBundleURLSchemes:
               - sidekick-finder-selection-cache
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: sidekick-voice-isolation
+            CFBundleURLSchemes:
+              - sidekick-voice-isolation
+
           - CFBundleTypeRole: Viewer
             CFBundleURLName: Sidekick Web Links
             CFBundleURLSchemes:
@@ -72,6 +80,9 @@ targets:
         product: Markdown
       - package: TiktokenSwiftPort
         product: TiktokenSwiftPort
+      - package: VoiceIsolatorMetal
+        product: VoiceIsolatorMetal
+
       - target: sidekickFinderSyncExtension
         embed: true
     settings:
@@ -126,6 +137,9 @@ targets:
       - path: SidekickFinderShared/FinderIntegrationSettings.swift
       - path: SidekickFinderShared/FinderRunningApplicationLookup.swift
       - path: SidekickFinderShared/FinderCloseAndTrashRequestURL.swift
+      - path: SidekickFinderShared/FinderVoiceIsolationCapability.swift
+      - path: SidekickFinderShared/FinderVoiceIsolationRequestURL.swift
+
     configFiles:
       Debug: Configuration/PublicIdentity.xcconfig
       Release: Configuration/PublicIdentity.xcconfig
@@ -186,6 +200,13 @@ targets:
       - path: Sidekick/App/FinderOpenTrashAlertHandoff.swift
       - path: Sidekick/App/FinderOpenTrashAlertMonitor.swift
       - path: Sidekick/App/FinderOpenTrashAlertSelectionCache.swift
+      - path: Sidekick/App/VoiceIsolationMediaProcessor.swift
+      - path: Sidekick/App/VoiceIsolationTemporaryJob.swift
+      - path: Sidekick/App/VoiceIsolationAudioCleaner.swift
+      - path: Sidekick/App/VoiceIsolationVideoRemuxer.swift
+
+
+      - path: Sidekick/App/FinderVoiceIsolationActionController.swift
       - path: SidekickFinderSyncExtension
       - path: Sidekick/Clipboard
       - path: Sidekick/Microphone
@@ -290,6 +311,9 @@ targets:
         product: Markdown
       - package: TiktokenSwiftPort
         product: TiktokenSwiftPort
+      - package: VoiceIsolatorMetal
+        product: VoiceIsolatorMetal
+
     settings:
       base:
         CODE_SIGNING_ALLOWED: YES

@@ -1,7 +1,10 @@
 import AppKit
 import FinderSync
 import Foundation
+import OSLog
+
 final class FinderSyncExtension: FIFinderSync {
+    private static let voiceIsolationLogger = Logger(subsystem: "Sidekick", category: "FinderVoiceIsolation")
     private let observedDirectoriesLock = NSLock()
     private var observedDirectories = Set<URL>()
     private let preferenceURL: URL?
@@ -9,7 +12,6 @@ final class FinderSyncExtension: FIFinderSync {
     // Startup enables integration only after resolving a valid setting.
     private var integrationEnabled = false
     private var hasReceivedSettingsChange = false
-
 
     private static let installedExtensionURL = URL(
         fileURLWithPath: "/Applications/Sidekick.app/Contents/PlugIns/sidekickFinderSyncExtension.appex",
@@ -145,6 +147,11 @@ final class FinderSyncExtension: FIFinderSync {
             break
         default:
             return nil
+        }
+
+        if menuKind == .contextualMenuForItems,
+           let mediaMenu = voiceIsolationMenu(for: selectedItemURLs) {
+            return mediaMenu
         }
 
         guard destinationDirectory(for: menuKind, targetedURL: targetedURL) != nil else {
@@ -307,4 +314,73 @@ final class FinderSyncExtension: FIFinderSync {
             _ = NSWorkspace.shared.open(requestURL)
         }
     }
+    private func voiceIsolationMenu(for selectedItemURLs: [URL]?) -> NSMenu? {
+        guard let selectedItemURLs,
+              selectedItemURLs.count == 1,
+              let sourceURL = selectedItemURLs.first,
+              let mediaKind = FinderVoiceIsolationRequestURL.mediaKind(for: sourceURL) else {
+            return nil
+        }
+        guard FinderVoiceIsolationCapability.isAvailable else { return nil }
+
+        let actions: [(String, FinderVoiceIsolationRequestURL.Action)]
+        switch mediaKind {
+        case .audio:
+            actions = [("Clean Audio", .cleanAudio)]
+        case .video:
+            actions = [
+                ("Extract and Clean Audio", .extractAndCleanAudio),
+                ("Clean Audio in Video", .cleanAudioInVideo)
+            ]
+        }
+
+        let submenu = NSMenu()
+        for (title, action) in actions {
+            let item = NSMenuItem(
+                title: title,
+                action: #selector(processVoiceIsolationFile(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.tag = action.finderMenuTag
+            submenu.addItem(item)
+        }
+        guard !submenu.items.isEmpty else { return nil }
+
+        let menu = NSMenu()
+        let item = NSMenuItem(title: "Voice Isolation", action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        menu.addItem(item)
+        return menu
+    }
+
+    @objc private func processVoiceIsolationFile(_ sender: NSMenuItem) {
+        Self.voiceIsolationLogger.info("Finder voice isolation action clicked.")
+        guard isIntegrationEnabled() else {
+            Self.voiceIsolationLogger.error("Finder action stopped because integration is disabled.")
+            return
+        }
+        guard Self.isAuthoritativeInstallation() else {
+            Self.voiceIsolationLogger.error("Finder action stopped because this is not the authoritative extension.")
+            return
+        }
+        let selectedItemURLs = FIFinderSyncController.default().selectedItemURLs()
+        guard let requestURL = FinderVoiceIsolationRequestURL.make(
+            finderMenuTag: sender.tag,
+            forSelectedItemURLs: selectedItemURLs
+        ) else {
+            Self.voiceIsolationLogger.error("Finder action could not resolve one supported selected file.")
+            return
+        }
+        Self.voiceIsolationLogger.info("Finder action reconstructed its request URL from the current selection.")
+        Task { @MainActor in
+            let didOpen = NSWorkspace.shared.open(requestURL)
+            if didOpen {
+                Self.voiceIsolationLogger.info("Launch Services accepted the voice isolation URL.")
+            } else {
+                Self.voiceIsolationLogger.error("Launch Services rejected the voice isolation URL.")
+            }
+        }
+    }
+
 }

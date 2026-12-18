@@ -15,6 +15,7 @@ extension AppDelegate {
                 || screenshotCaptureController?.hasPendingSavePreparation == true
         )
         let discordTask = toolsWindowController?.cancelDiscordOperationForTermination()
+        let voiceIsolationTask = finderVoiceIsolationActionController.taskForTermination
 
         if let captureTask {
             screenshotCaptureRequestID = nil
@@ -24,16 +25,17 @@ extension AppDelegate {
                 screenshotCaptureTask = nil
             }
         }
-        guard waitForScreenshot || discordTask != nil else { return .terminateNow }
+        guard waitForScreenshot || discordTask != nil || voiceIsolationTask != nil else { return .terminateNow }
 
         applicationTerminationPending = true
         isTerminating = true
         stopGlobalHotKeys()
-        Task { @MainActor [weak self, sender, captureTask, discordTask] in
+        Task { @MainActor [weak self, sender, captureTask, discordTask, voiceIsolationTask] in
             if waitForScreenshot, let captureTask {
                 await captureTask.value
             }
             _ = await discordTask?.value
+            await voiceIsolationTask?.value
             guard let self else {
                 sender.reply(toApplicationShouldTerminate: true)
                 return

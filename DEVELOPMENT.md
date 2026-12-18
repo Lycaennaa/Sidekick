@@ -5,6 +5,7 @@
 - macOS 15 or later with Xcode 16.4 or later.
 - Just, XcodeGen, and SwiftLint. Install Just with `brew install just`; `just setup` installs missing XcodeGen and SwiftLint packages using Homebrew.
 - Network access for Swift Package Manager and the build-time ClearURLs rules fetch.
+`VoiceIsolatorMetal` is vendored under `Vendor/VoiceIsolatorMetal`, so project generation does not require a machine-local package checkout. Its upstream snapshot provenance and license are kept with the package.
 
 ## Build and test
 
