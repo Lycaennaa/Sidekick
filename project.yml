@@ -4,6 +4,7 @@ options:
   deploymentTarget:
     macOS: "15.0"
   createIntermediateGroups: true
+  postGenCommand: "python3 -B scripts/fix-local-package-backlinks.py"
 packages:
   libwebp-Xcode:
     url: https://github.com/SDWebImage/libwebp-Xcode.git
@@ -15,11 +16,15 @@ packages:
     path: TiktokenSwiftPort
   VoiceIsolatorMetal:
     path: Vendor/VoiceIsolatorMetal
+  BEN3Swift:
+    path: /Users/Shared/AppSourceCode/BEN3Swift
 
 settings:
   base:
     SDKROOT: macosx
     SWIFT_VERSION: "6.0"
+    SIDEKICK_FINDER_IMAGE_REQUESTS_APP_GROUP_ID: "$(TeamIdentifierPrefix)com.lycaennaa.sidekick.finder"
+
   configs:
     Debug:
       SWIFT_COMPILATION_MODE: incremental
@@ -36,7 +41,9 @@ targets:
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        FinderImageBackgroundRemovalAppGroupIdentifier: "$(SIDEKICK_FINDER_IMAGE_REQUESTS_APP_GROUP_ID)"
         TwitchOAuthClientID: none
+
         NSScreenCaptureUsageDescription: "Sidekick needs screen recording access to list and capture on-screen windows."
         NSAppleEventsUsageDescription: "Sidekick reads Finder’s selected item URLs to confirm the files being cut before moving them."
         CFBundleURLTypes:
@@ -56,6 +63,10 @@ targets:
             CFBundleURLName: sidekick-voice-isolation
             CFBundleURLSchemes:
               - sidekick-voice-isolation
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: sidekick-remove-background
+            CFBundleURLSchemes:
+              - sidekick-remove-background
 
           - CFBundleTypeRole: Viewer
             CFBundleURLName: Sidekick Web Links
@@ -82,6 +93,8 @@ targets:
         product: TiktokenSwiftPort
       - package: VoiceIsolatorMetal
         product: VoiceIsolatorMetal
+      - package: BEN3Swift
+        product: BEN3Kit
 
       - target: sidekickFinderSyncExtension
         embed: true
@@ -91,7 +104,9 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGNING_ALLOWED: YES
         CODE_SIGNING_REQUIRED: YES
+        CODE_SIGN_ENTITLEMENTS: Configuration/Sidekick.entitlements
         CODE_SIGN_STYLE: Manual
+
         COMBINE_HIDPI_IMAGES: YES
         CURRENT_PROJECT_VERSION: 1
         ENABLE_APP_SANDBOX: NO
@@ -139,6 +154,8 @@ targets:
       - path: SidekickFinderShared/FinderCloseAndTrashRequestURL.swift
       - path: SidekickFinderShared/FinderVoiceIsolationCapability.swift
       - path: SidekickFinderShared/FinderVoiceIsolationRequestURL.swift
+      - path: SidekickFinderShared/FinderImageBackgroundRemovalRequestURL.swift
+      - path: SidekickFinderShared/FinderImageBackgroundRemovalRequestStore.swift
 
     configFiles:
       Debug: Configuration/PublicIdentity.xcconfig
@@ -148,6 +165,7 @@ targets:
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        FinderImageBackgroundRemovalAppGroupIdentifier: "$(SIDEKICK_FINDER_IMAGE_REQUESTS_APP_GROUP_ID)"
         NSExtension:
           NSExtensionAttributes: {}
           NSExtensionPointIdentifier: com.apple.FinderSync
@@ -185,6 +203,7 @@ targets:
       - path: Sidekick/AutoQuit
       - path: SidekickFinderShared
       - path: Sidekick/App/FinderNewFileRequestHandler.swift
+      - path: Sidekick/App/FinderImageBackgroundRemovalController.swift
       - path: Sidekick/App/FinderCloseAndTrashController.swift
       - path: Sidekick/App/FinderCloseAndTrashConfirmation.swift
       - path: Sidekick/App/FinderGatekeeperAlertController.swift
@@ -305,6 +324,8 @@ targets:
       Debug: Configuration/PublicTestIdentity.xcconfig
       Release: Configuration/PublicTestIdentity.xcconfig
     dependencies:
+      - target: sidekick
+
       - package: libwebp-Xcode
         product: libwebp
       - package: swift-markdown
@@ -313,9 +334,12 @@ targets:
         product: TiktokenSwiftPort
       - package: VoiceIsolatorMetal
         product: VoiceIsolatorMetal
-
+      - package: BEN3Swift
+        product: BEN3Kit
     settings:
       base:
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Sidekick.app/Contents/MacOS/Sidekick"
         CODE_SIGNING_ALLOWED: YES
         CODE_SIGNING_REQUIRED: YES
         CODE_SIGN_STYLE: Manual

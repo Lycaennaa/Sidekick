@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 @MainActor
 final class FeaturesSettingsView: NSView {
@@ -32,6 +33,9 @@ final class FeaturesSettingsView: NSView {
     private let featureSettings: [String: FeatureSetting]
     private let settings: AppSettings
     private var featureSwitches: [String: NSSwitch] = [:]
+    private let finderBEN3ModelLabel = NSTextField(
+        wrappingLabelWithString: "Automatic model (cached or downloaded on first use)"
+    )
     private let appLauncherShortcutRecorder: GlobalHotKeyRecorderView
 
     init(
@@ -146,7 +150,7 @@ final class FeaturesSettingsView: NSView {
             FeatureSetting(
                 identifier: "finderIntegration",
                 title: "Finder integration",
-                detail: "Show Sidekick’s New File menu item and Finder cut shortcut.",
+                detail: "Show Sidekick’s New File and image background removal actions, and Finder cut shortcut.",
                 isEnabled: { settings.finderIntegrationEnabled },
                 setEnabled: { settings.finderIntegrationEnabled = $0 }
             ),
@@ -178,6 +182,7 @@ final class FeaturesSettingsView: NSView {
             featureSwitch.state = setting.isEnabled() ? .on : .off
         }
         appLauncherShortcutRecorder.refresh(shortcut: settings.appLauncherShortcut)
+        refreshFinderBEN3ModelSetting()
     }
 
     @objc private func toggleFeature(_ sender: NSSwitch) {
@@ -213,6 +218,7 @@ final class FeaturesSettingsView: NSView {
                 stack.addArrangedSubview(makeToggleRow(for: feature))
             }
         }
+        stack.addArrangedSubview(makeFinderBEN3ModelSetting())
         stack.addArrangedSubview(makeAppLauncherShortcutSetting())
 
         configureSettingsPageStack(stack)
@@ -223,6 +229,85 @@ final class FeaturesSettingsView: NSView {
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
+    }
+
+    private func makeFinderBEN3ModelSetting() -> NSView {
+        let title = NSTextField(labelWithString: "Finder background removal model")
+        title.font = .systemFont(ofSize: 14, weight: .semibold)
+
+        let detail = NSTextField(
+            wrappingLabelWithString: "Choose an existing .ben3 file for Finder. "
+                + "If none is selected, Sidekick uses its cached model or downloads one on first use."
+        )
+        detail.textColor = .secondaryLabelColor
+        finderBEN3ModelLabel.textColor = .secondaryLabelColor
+
+        let labels = NSStackView(views: [title, detail, finderBEN3ModelLabel])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 4
+        labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        labels.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let chooseButton = NSButton(
+            title: "Choose .ben3…",
+            target: self,
+            action: #selector(chooseFinderBEN3Model)
+        )
+        let automaticButton = NSButton(
+            title: "Use Automatic Model",
+            target: self,
+            action: #selector(useAutomaticFinderBEN3Model)
+        )
+        let buttons = NSStackView(views: [chooseButton, automaticButton])
+        buttons.orientation = .horizontal
+        buttons.alignment = .centerY
+        buttons.spacing = 8
+
+        let row = NSStackView(views: [labels, buttons])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.distribution = .fill
+        row.spacing = 18
+        return row
+    }
+
+    private func refreshFinderBEN3ModelSetting() {
+        guard let modelURL = settings.finderImageBackgroundRemovalModelURL else {
+            finderBEN3ModelLabel.stringValue = "Automatic model (cached or downloaded on first use)"
+            return
+        }
+        if FinderImageBackgroundRemovalProcessor.isRegularBEN3ModelFile(modelURL) {
+            finderBEN3ModelLabel.stringValue = "Selected: \(modelURL.lastPathComponent)"
+        } else {
+            finderBEN3ModelLabel.stringValue = "Selected model is unavailable: \(modelURL.lastPathComponent)"
+        }
+    }
+
+    @objc private func chooseFinderBEN3Model() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "ben3") ?? .data]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.title = "Choose an Existing BEN3 Model"
+        panel.prompt = "Choose Model"
+        panel.message = "Choose the existing BEN3 model used by Finder’s Remove Background action."
+        panel.begin { [weak self] response in
+            guard let self,
+                  response == .OK,
+                  let modelURL = panel.url,
+                  FinderImageBackgroundRemovalProcessor.isRegularBEN3ModelFile(modelURL) else {
+                return
+            }
+            self.settings.finderImageBackgroundRemovalModelURL = modelURL
+            self.refreshFinderBEN3ModelSetting()
+        }
+    }
+
+    @objc private func useAutomaticFinderBEN3Model() {
+        settings.finderImageBackgroundRemovalModelURL = nil
+        refreshFinderBEN3ModelSetting()
     }
 
     private func makeAppLauncherShortcutSetting() -> NSView {

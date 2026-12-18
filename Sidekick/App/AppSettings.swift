@@ -45,6 +45,7 @@ final class AppSettings {
         static let clearURLsClipboardEnabled = "clearURLsClipboardEnabled"
         static let microphoneToastEnabled = "microphoneToastEnabled"
         static let clipboardImageOpeningApplicationPath = "clipboardImageOpeningApplicationPath"
+        static let finderImageBackgroundRemovalModelPath = "finderImageBackgroundRemovalModelPath"
         static let screenshotSaveDirectoryPath = "screenshotSaveDirectoryPath"
         static let screenshotFilenameTemplate = "screenshotFilenameTemplate"
         static let screenshotCursorIncludedByDefault = "screenshotCursorIncludedByDefault"
@@ -396,6 +397,40 @@ final class AppSettings {
             onChange?()
         }
     }
+    var finderImageBackgroundRemovalModelURL: URL? {
+        get {
+            guard let path = defaults.string(forKey: Key.finderImageBackgroundRemovalModelPath),
+                  !path.isEmpty else {
+                return nil
+            }
+            let url = URL(fileURLWithPath: path).standardizedFileURL
+            guard url.pathExtension.caseInsensitiveCompare("ben3") == .orderedSame else {
+                return nil
+            }
+            return url
+        }
+        set {
+            let normalizedURL: URL?
+            if let newValue {
+                guard newValue.isFileURL,
+                      newValue.pathExtension.caseInsensitiveCompare("ben3") == .orderedSame else {
+                    return
+                }
+                normalizedURL = newValue.standardizedFileURL
+            } else {
+                normalizedURL = nil
+            }
+            let storedPath = defaults.string(forKey: Key.finderImageBackgroundRemovalModelPath)
+            guard normalizedURL?.path != storedPath else { return }
+            if let normalizedURL {
+                defaults.set(normalizedURL.path, forKey: Key.finderImageBackgroundRemovalModelPath)
+            } else {
+                defaults.removeObject(forKey: Key.finderImageBackgroundRemovalModelPath)
+            }
+            onChange?()
+        }
+    }
+
 }
 
 extension AppSettings {
