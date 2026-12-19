@@ -8,7 +8,7 @@ extension ScreenshotCaptureController {
             onFailure(.capture)
             return
         }
-        let selection = WindowScreenshotSelection.Session()
+        let selection = WindowScreenshotSelection.Session(defaultMode: mode)
         defer { selection.close() }
         do {
             for attempt in 1...Self.windowInventoryAttemptLimit {
@@ -26,21 +26,21 @@ extension ScreenshotCaptureController {
                     return
                 }
                 selection.update(windows: inventory.windows)
-                guard let windowID = await selection.waitForSelection() else {
+                guard let choice = await selection.waitForSelection() else {
                     cancelWindowCaptureRequest(request)
                     return
                 }
                 guard isWindowCaptureRequestActive(request) else { return }
                 selection.close()
-                let windowTitle = inventory.windows.first(where: { $0.id == windowID })?.title ?? ""
+                let windowTitle = inventory.windows.first(where: { $0.id == choice.windowID })?.title ?? ""
                 let image = try await WindowScreenshotCapture.capture(
-                    windowID: windowID,
+                    windowID: choice.windowID,
                     from: inventory,
                     showsCursor: request.showsCursor
                 )
                 guard isWindowCaptureRequestActive(request) else { return }
                 request.windowTitle = windowTitle
-                await copyWindowImage(image, mode: mode, request: request)
+                await copyWindowImage(image, mode: choice.mode, request: request)
                 return
             }
         } catch {
