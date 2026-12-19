@@ -284,22 +284,37 @@ enum WindowCaptureError: Error {
 
 @MainActor
 enum WindowScreenshotSelection {
+    struct Choice {
+        let windowID: CGWindowID
+        let mode: ScreenshotCaptureMode
+    }
+
     private struct Surface {
         let screenFrame: CGRect
         let panel: WindowScreenshotSelectionPanel
         let view: WindowScreenshotSelectionView
     }
 
-    @MainActor
-    final class Session {
-        private let choices: AsyncStream<CGWindowID?>
-        private let continuation: AsyncStream<CGWindowID?>.Continuation
-        private var surfaces: [Surface] = []
-        private var isClosed = false
-        private(set) var isCancelled = false
+    private enum Outcome {
+        case waiting
+        case selected
+        case cancelled
+    }
 
-        init() {
-            let (choices, continuation) = AsyncStream<CGWindowID?>.makeStream(
+    final class Session {
+        private let choices: AsyncStream<Choice?>
+        private let continuation: AsyncStream<Choice?>.Continuation
+        private var surfaces: [Surface] = []
+        private var hoveredWindowID: CGWindowID?
+        private var outcome: Outcome = .waiting
+        private var isClosed = false
+        var isCancelled: Bool {
+            if case .cancelled = outcome { return true }
+            return false
+        }
+
+        init(defaultMode: ScreenshotCaptureMode = .saveAndCopy) {
+            let (choices, continuation) = AsyncStream<Choice?>.makeStream(
                 bufferingPolicy: .bufferingNewest(1)
             )
             self.choices = choices
@@ -322,28 +337,45 @@ enum WindowScreenshotSelection {
                     frame: NSRect(origin: .zero, size: screenFrame.size),
                     windows: []
                 )
-                view.onSelect = { continuation.yield($0) }
+                view.onSelect = { [weak self] windowID in
+                    self?.select(windowID: windowID, mode: defaultMode)
+                }
+                view.onHover = { [weak self] in self?.hoveredWindowID = $0 }
+                view.onCopyHoveredWindow = { [weak self] in self?.selectHoveredWindow(mode: .copy) }
+                view.onSaveHoveredWindow = { [weak self] in self?.selectHoveredWindow(mode: .saveAndCopy) }
+                view.onCancel = { [weak self] in self?.cancel() }
                 panel.contentView = view
                 panel.orderFrontRegardless()
                 return Surface(screenFrame: screenFrame, panel: panel, view: view)
             }
             self.surfaces = surfaces
 
-            surfaces.forEach { surface in
-                surface.view.onCancel = { [weak self] in self?.cancel() }
-            }
             NSApp.activate(ignoringOtherApps: true)
             surfaces.first?.panel.makeKeyAndOrderFront(nil)
         }
 
-        func update(windows: [ScreenshotWindow]) {
+        func update(
+            windows: [ScreenshotWindow],
+            pointerLocationOnScreen: CGPoint = NSEvent.mouseLocation
+        ) {
             let windowsByScreen = Dictionary(grouping: windows, by: \.screenFrame)
+            var hoveredWindowIDAtPointer: CGWindowID?
             for surface in surfaces {
-                surface.view.updateWindows(windowsByScreen[surface.screenFrame] ?? [], searching: false)
+                let screenWindows = windowsByScreen[surface.screenFrame] ?? []
+                let panelLocation = surface.panel.convertPoint(fromScreen: pointerLocationOnScreen)
+                let viewLocation = surface.view.convert(panelLocation, from: nil)
+                if let windowID = surface.view.updateWindows(
+                    screenWindows,
+                    searching: false,
+                    pointerLocation: viewLocation
+                ) {
+                    hoveredWindowIDAtPointer = windowID
+                }
             }
+            hoveredWindowID = hoveredWindowIDAtPointer
         }
 
-        func waitForSelection() async -> CGWindowID? {
+        func waitForSelection() async -> Choice? {
             await withTaskCancellationHandler {
                 for await choice in choices { return choice }
                 return nil
@@ -358,120 +390,30 @@ enum WindowScreenshotSelection {
             continuation.finish()
             surfaces.forEach { surface in
                 surface.view.onSelect = nil
+                surface.view.onHover = nil
+                surface.view.onCopyHoveredWindow = nil
+                surface.view.onSaveHoveredWindow = nil
                 surface.view.onCancel = nil
                 surface.panel.orderOut(nil)
             }
         }
 
+        private func selectHoveredWindow(mode: ScreenshotCaptureMode) {
+            guard let hoveredWindowID else { return }
+            select(windowID: hoveredWindowID, mode: mode)
+        }
+
+        private func select(windowID: CGWindowID, mode: ScreenshotCaptureMode) {
+            guard !isClosed, case .waiting = outcome else { return }
+            outcome = .selected
+            continuation.yield(Choice(windowID: windowID, mode: mode))
+        }
+
         private func cancel() {
-            guard !isClosed else { return }
-            isCancelled = true
+            guard !isClosed, case .waiting = outcome else { return }
+            outcome = .cancelled
             continuation.yield(nil)
             close()
         }
-    }
-}
-
-@MainActor
-private final class WindowScreenshotSelectionPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-}
-@MainActor
-private final class WindowScreenshotSelectionView: NSView {
-    var windows: [ScreenshotWindow]
-    var onSelect: ((CGWindowID) -> Void)?
-    var onCancel: (() -> Void)?
-    private var hoveredID: CGWindowID?
-    private var isSearchingForWindows = true
-
-    init(frame: NSRect, windows: [ScreenshotWindow]) {
-        self.windows = windows
-        super.init(frame: frame)
-        addTrackingArea(NSTrackingArea(
-            rect: bounds,
-            options: [.activeAlways, .mouseMoved, .inVisibleRect],
-            owner: self
-        ))
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    func updateWindows(_ windows: [ScreenshotWindow], searching: Bool) {
-        self.windows = windows
-        isSearchingForWindows = searching
-        hoveredID = nil
-        needsDisplay = true
-    }
-
-    override var acceptsFirstResponder: Bool { true }
-
-    override func mouseMoved(with event: NSEvent) {
-        updateHover(at: convert(event.locationInWindow, from: nil))
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        updateHover(at: convert(event.locationInWindow, from: nil))
-        if let hoveredID {
-            onSelect?(hoveredID)
-        } else {
-            onCancel?()
-        }
-    }
-
-    override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { onCancel?() } else { super.keyDown(with: event) }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.withAlphaComponent(0.28).setFill()
-        bounds.fill()
-        let instruction = (isSearchingForWindows
-            ? "Looking for capturable windows… • Escape or click to cancel"
-            : "Click a window to capture • Click elsewhere to cancel") as NSString
-        let instructionAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
-            .foregroundColor: NSColor.white
-        ]
-        let instructionSize = instruction.size(withAttributes: instructionAttributes)
-        instruction.draw(
-            at: CGPoint(x: (bounds.width - instructionSize.width) / 2, y: bounds.maxY - instructionSize.height - 24),
-            withAttributes: instructionAttributes
-        )
-        guard let hovered = windows.first(where: { $0.id == hoveredID }) else { return }
-        let rect = hovered.selectionFrame
-        let accent = NSColor.controlAccentColor
-        accent.withAlphaComponent(0.25).setFill()
-        rect.fill()
-        accent.setStroke()
-        let border = NSBezierPath(rect: rect)
-        border.lineWidth = 2
-        border.stroke()
-        let label = "\(hovered.applicationName) — \(hovered.title)" as NSString
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
-            .foregroundColor: NSColor.white
-        ]
-        let labelHeight = min(26, rect.height)
-        let labelRect = CGRect(
-            x: rect.minX,
-            y: rect.maxY - labelHeight,
-            width: max(1, rect.width),
-            height: labelHeight
-        )
-        NSColor.black.withAlphaComponent(0.8).setFill()
-        NSBezierPath(roundedRect: labelRect, xRadius: 5, yRadius: 5).fill()
-        label.draw(
-            with: labelRect.insetBy(dx: 8, dy: 4),
-            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
-            attributes: attributes,
-            context: nil
-        )
-    }
-
-    private func updateHover(at point: CGPoint) {
-        let found = ScreenshotWindowHitTesting.frontmostWindowID(at: point, windows: windows)
-        guard found != hoveredID else { return }
-        hoveredID = found
-        needsDisplay = true
     }
 }
