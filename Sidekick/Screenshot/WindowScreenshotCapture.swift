@@ -301,6 +301,7 @@ enum WindowScreenshotSelection {
         case cancelled
     }
 
+    @MainActor
     final class Session {
         private let choices: AsyncStream<Choice?>
         private let continuation: AsyncStream<Choice?>.Continuation
