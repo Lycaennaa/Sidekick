@@ -37,6 +37,11 @@ enum AppLauncherSearch {
         .sorted(by: isBetterMatch)
         .map(\.application)
     }
+    static func matches(_ query: String, against text: String) -> Bool {
+        let normalizedQuery = normalize(query)
+        guard !normalizedQuery.isEmpty else { return false }
+        return score(normalizedQuery, against: normalize(text)) != nil
+    }
 
     private static func isBetterMatch(
         _ lhs: ScoredApplication,

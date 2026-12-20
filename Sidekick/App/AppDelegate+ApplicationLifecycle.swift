@@ -5,6 +5,7 @@ extension AppDelegate {
         twitchNotificationController?.retryAuthorizationIfNeeded()
         textSelectionController?.refreshAccessibilityAuthorization()
         finderOpenTrashAlertMonitor?.refreshAccessibilityAuthorization()
+        clipboardHistoryFeature?.refreshPermissionStatus()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -67,6 +68,7 @@ extension AppDelegate {
         clipboardMarkdownHotKey?.stop()
         screenshotSaveAndClipboardHotKey?.stop()
         appLauncherFeature?.stop()
+        clipboardHistoryFeature?.stop()
         finderCutPasteShortcutController?.stop()
     }
 

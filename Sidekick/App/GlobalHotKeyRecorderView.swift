@@ -109,7 +109,7 @@ final class GlobalHotKeyRecorderView: NSView {
                 statusLabel.stringValue = ""
             } else {
                 shortcutLabel.stringValue = currentShortcut.displayName
-                statusLabel.stringValue = "Shortcut unavailable; previous setting retained."
+                statusLabel.stringValue = "Shortcut unavailable. Choose another; previous setting retained."
             }
         } else {
             shortcutLabel.stringValue = currentShortcut.displayName

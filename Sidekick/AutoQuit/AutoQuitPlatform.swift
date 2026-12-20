@@ -176,10 +176,16 @@ final class MacAutoQuitPlatform: AutoQuitPlatform {
     func removeInteractionMonitor(_ token: Any) { NSEvent.removeMonitor(token) }
 
     func inspect(processIdentifiers: [pid_t]) async -> [pid_t: AutoQuitInspection] {
-        await Task.detached(priority: .utility) {
+        let currentProcessIdentifier = getpid()
+        // Querying this process can re-enter AppKit accessibility callbacks, so keep it out of
+        // the detached scan where those main-actor callbacks would trap.
+        let inspectedProcessIdentifiers = processIdentifiers.filter {
+            $0 != currentProcessIdentifier
+        }
+        return await Task.detached(priority: .utility) {
             let audioInspection = AutoQuitCoreAudioInspector.inspect()
             var inspections: [pid_t: AutoQuitInspection] = [:]
-            for processIdentifier in processIdentifiers {
+            for processIdentifier in inspectedProcessIdentifiers {
                 inspections[processIdentifier] = Self.inspectProcess(
                     processIdentifier,
                     isPlaybackActive: audioInspection.activeProcessIdentifiers.contains(processIdentifier),

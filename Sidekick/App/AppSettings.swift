@@ -317,29 +317,17 @@ final class AppSettings {
 
     var screenshotSaveAndCopyShortcut: GlobalHotKey.Shortcut {
         get {
-            guard let stored = defaults.dictionary(forKey: Key.screenshotSaveAndCopyShortcut),
-                  let keyCodeValue = stored["keyCode"] as? Int,
-                  let modifiersValue = stored["modifiers"] as? Int,
-                  let keyCode = UInt32(exactly: keyCodeValue),
-                  let modifiers = UInt32(exactly: modifiersValue),
-                  let keyName = stored["keyName"] as? String,
-                  let shortcut = GlobalHotKey.Shortcut.recorded(
-                    keyCode: keyCode,
-                    modifiers: modifiers,
-                    keyName: keyName
-                  ) else {
-                return .screenshotSaveAndClipboard
-            }
-            return shortcut
+            storedShortcut(
+                forKey: Key.screenshotSaveAndCopyShortcut,
+                fallback: .screenshotSaveAndClipboard
+            )
         }
         set {
-            guard newValue != screenshotSaveAndCopyShortcut else { return }
-            defaults.set([
-                "keyCode": Int(newValue.keyCode),
-                "modifiers": Int(newValue.modifiers),
-                "keyName": newValue.keyName
-            ], forKey: Key.screenshotSaveAndCopyShortcut)
-            onChange?()
+            storeShortcut(
+                newValue,
+                forKey: Key.screenshotSaveAndCopyShortcut,
+                current: screenshotSaveAndCopyShortcut
+            )
         }
     }
 
@@ -474,5 +462,62 @@ extension AppSettings {
             guard imageOutputFormat != previousFormat else { return }
             onChange?()
         }
+    }
+}
+
+enum AppGlobalShortcutOwner {
+    case appLauncher
+    case clipboardHistory
+}
+
+extension AppSettings {
+    func storedShortcut(
+        forKey key: String,
+        fallback: GlobalHotKey.Shortcut
+    ) -> GlobalHotKey.Shortcut {
+        guard let stored = defaults.dictionary(forKey: key),
+              let keyCodeValue = stored["keyCode"] as? Int,
+              let modifiersValue = stored["modifiers"] as? Int,
+              let keyCode = UInt32(exactly: keyCodeValue),
+              let modifiers = UInt32(exactly: modifiersValue),
+              let keyName = stored["keyName"] as? String,
+              let shortcut = GlobalHotKey.Shortcut.recorded(
+                keyCode: keyCode,
+                modifiers: modifiers,
+                keyName: keyName
+              ) else {
+            return fallback
+        }
+        return shortcut
+    }
+
+    func storeShortcut(
+        _ shortcut: GlobalHotKey.Shortcut,
+        forKey key: String,
+        current: GlobalHotKey.Shortcut
+    ) {
+        guard shortcut != current else { return }
+        defaults.set([
+            "keyCode": Int(shortcut.keyCode),
+            "modifiers": Int(shortcut.modifiers),
+            "keyName": shortcut.keyName
+        ], forKey: key)
+        onChange?()
+    }
+
+    func shortcutConflictsWithSidekickShortcut(
+        _ shortcut: GlobalHotKey.Shortcut,
+        excluding owner: AppGlobalShortcutOwner
+    ) -> Bool {
+        if shortcut.hasSameChord(as: screenshotSaveAndCopyShortcut)
+            || shortcut.hasSameChord(as: .clipboardImageConversion)
+            || shortcut.hasSameChord(as: .cleanMarkdown) {
+            return true
+        }
+        if owner != .appLauncher, shortcut.hasSameChord(as: appLauncherShortcut) {
+            return true
+        }
+        return owner != .clipboardHistory
+            && shortcut.hasSameChord(as: clipboardHistoryShortcut)
     }
 }

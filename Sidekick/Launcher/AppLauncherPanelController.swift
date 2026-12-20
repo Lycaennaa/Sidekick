@@ -4,6 +4,7 @@ import Carbon.HIToolbox
 @MainActor
 final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSSearchFieldDelegate {
     var onLaunchApplication: ((AppLauncherApplication) -> Void)?
+    var onLaunchCommand: ((AppLauncherCommand) -> Void)?
     var onHiddenApplicationPathsChange: ((Set<String>) -> Void)?
 
     let panel: AppLauncherPanel
@@ -12,10 +13,11 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
     private let scrollView = NSScrollView()
     let tableView = AppLauncherTableView()
     private var applications: [AppLauncherApplication] = []
-    private var rows: [AppLauncherPanelRow] = []
+    private var includesClipboardHistoryCommand = false
+    var rows: [AppLauncherPanelRow] = []
     let calculatorHistory: AppLauncherCalculatorHistoryStore
     var isShowingCalculatorHistory = false
-    private var hiddenApplicationPaths: Set<String> = []
+    var hiddenApplicationPaths: Set<String> = []
     private var showsHiddenApplications = false
     private var scrollViewHeightConstraint: NSLayoutConstraint?
     private static let compactPanelHeight: CGFloat = 78
@@ -40,16 +42,27 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         configureContent()
     }
 
-    func toggle(applications: [AppLauncherApplication]) {
+    func toggle(
+        applications: [AppLauncherApplication],
+        includingClipboardHistoryCommand: Bool = false
+    ) {
+        self.includesClipboardHistoryCommand = includingClipboardHistoryCommand
         if panel.isVisible {
             closePalette()
         } else {
-            open(applications: applications)
+            open(
+                applications: applications,
+                includingClipboardHistoryCommand: includingClipboardHistoryCommand
+            )
         }
     }
 
-    func open(applications: [AppLauncherApplication]) {
+    func open(
+        applications: [AppLauncherApplication],
+        includingClipboardHistoryCommand: Bool = false
+    ) {
         self.applications = applications
+        self.includesClipboardHistoryCommand = includingClipboardHistoryCommand
         isShowingCalculatorHistory = false
 
         searchField.stringValue = ""
@@ -61,8 +74,12 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         installKeyEventMonitor()
     }
 
-    func updateApplications(_ applications: [AppLauncherApplication]) {
+    func updateApplications(
+        _ applications: [AppLauncherApplication],
+        includingClipboardHistoryCommand: Bool = false
+    ) {
         self.applications = applications
+        self.includesClipboardHistoryCommand = includingClipboardHistoryCommand
         guard panel.isVisible else { return }
         updateResults(preservingSelection: selectedRowIdentifier)
     }
@@ -106,26 +123,6 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         rows.count
     }
 
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard rows.indices.contains(row) else { return nil }
-        switch rows[row] {
-        case .calculator(let result, let isAlternative):
-            return AppLauncherCalculatorResultRowView(
-                result: result,
-                isHistory: isShowingCalculatorHistory,
-                isAlternative: isAlternative
-            )
-        case .application(let application):
-            return AppLauncherResultRowView(
-                application: application,
-                isHidden: hiddenApplicationPaths.contains(application.id)
-            )
-        }
-    }
-
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-        AppLauncherTableRowView()
-    }
 
 
     func controlTextDidChange(_ notification: Notification) {
@@ -137,6 +134,11 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
     @objc private func launchSelectedApplication() {
         if let result = selectedCalculatorResult {
             performCalculatorAction(result, paste: false)
+            return
+        }
+        if let row = selectedPanelRow, case .command(let command) = row {
+            closePalette()
+            onLaunchCommand?(command)
             return
         }
         guard let application = selectedApplication else { return }
@@ -277,17 +279,13 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
             }
         } else {
             isShowingCalculatorHistory = false
-            let calculatorRows = AppLauncherCalculatorQueryParser.results(for: query)
-                .enumerated()
-                .map { offset, result in
-                    AppLauncherPanelRow.calculator(result, isAlternative: offset > 0)
-                }
-            let searchableApplications = showsHiddenApplications
-                ? applications
-                : applications.filter { !hiddenApplicationPaths.contains($0.id) }
-            let applicationRows = AppLauncherSearch.results(for: query, in: searchableApplications)
-                .map { AppLauncherPanelRow.application($0) }
-            rows = calculatorRows + applicationRows
+            rows = AppLauncherPanelRow.searchResults(
+                query: query,
+                applications: applications,
+                hiddenApplicationPaths: hiddenApplicationPaths,
+                showsHiddenApplications: showsHiddenApplications,
+                includesClipboardHistoryCommand: includesClipboardHistoryCommand
+            )
         }
         tableView.reloadData()
 
@@ -361,6 +359,8 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
                 ))
             case .calculator(let result, _):
                 appendCalculatorResultActions(to: menu, for: result)
+            case .command:
+                break
             }
         }
 

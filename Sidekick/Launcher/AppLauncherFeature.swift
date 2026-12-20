@@ -16,6 +16,7 @@ final class AppLauncherFeature: NSObject {
     var onShortcutUnavailable: (() -> Void)?
     var onCatalogUnavailable: (() -> Void)?
     var onLaunchFailure: ((String) -> Void)?
+    var onOpenClipboardHistory: (() -> Void)?
 
     init(
         settings: AppSettings,
@@ -33,13 +34,23 @@ final class AppLauncherFeature: NSObject {
         panelController.updateHiddenApplicationPaths(settings.appLauncherHiddenApplicationPaths)
 
         catalog.onApplicationsChanged = { [weak self] applications in
-            self?.panelController.updateApplications(applications)
+            guard let self else { return }
+            self.panelController.updateApplications(
+                applications,
+                includingClipboardHistoryCommand: self.settings.clipboardHistoryEnabled
+            )
         }
         catalog.onUnavailable = { [weak self] in
             self?.onCatalogUnavailable?()
         }
         panelController.onLaunchApplication = { [weak self] application in
             self?.launch(application)
+        }
+        panelController.onLaunchCommand = { [weak self] command in
+            switch command {
+            case .clipboardHistory:
+                self?.onOpenClipboardHistory?()
+            }
         }
     }
 
@@ -51,6 +62,10 @@ final class AppLauncherFeature: NSObject {
         }
 
         catalog.start()
+        panelController.updateApplications(
+            catalog.applications,
+            includingClipboardHistoryCommand: settings.clipboardHistoryEnabled
+        )
         guard shortcutsEnabled else {
             globalHotKey?.stop()
             globalHotKey = nil
@@ -60,7 +75,10 @@ final class AppLauncherFeature: NSObject {
     }
 
     func updateShortcut(_ shortcut: GlobalHotKey.Shortcut) -> Bool {
-        guard !conflictsWithSidekickShortcut(shortcut) else { return false }
+        guard !settings.shortcutConflictsWithSidekickShortcut(
+            shortcut,
+            excluding: .appLauncher
+        ) else { return false }
         if globalHotKey?.hasShortcut(shortcut) == true {
             settings.appLauncherShortcut = shortcut
             return true
@@ -83,7 +101,10 @@ final class AppLauncherFeature: NSObject {
     @objc
     func toggleFromMenu(_ sender: Any?) {
         guard settings.appLauncherEnabled else { return }
-        panelController.toggle(applications: catalog.applications)
+        panelController.toggle(
+            applications: catalog.applications,
+            includingClipboardHistoryCommand: settings.clipboardHistoryEnabled
+        )
     }
 
     func refreshAppearance() {
@@ -121,18 +142,17 @@ final class AppLauncherFeature: NSObject {
         lastUnavailableShortcut = nil
     }
 
-    private func conflictsWithSidekickShortcut(_ shortcut: GlobalHotKey.Shortcut) -> Bool {
-        shortcut.hasSameChord(as: settings.screenshotSaveAndCopyShortcut)
-            || shortcut.hasSameChord(as: .clipboardImageConversion)
-            || shortcut.hasSameChord(as: .cleanMarkdown)
-    }
 
     private func makeHotKey(_ shortcut: GlobalHotKey.Shortcut) -> GlobalHotKey {
         GlobalHotKey(shortcut: shortcut) { [weak self] in
             guard let self else { return }
-            panelController.toggle(applications: catalog.applications)
+            panelController.toggle(
+                applications: catalog.applications,
+                includingClipboardHistoryCommand: settings.clipboardHistoryEnabled
+            )
         }
     }
+
 
     func launch(_ application: AppLauncherApplication) {
         guard settings.appLauncherEnabled else { return }

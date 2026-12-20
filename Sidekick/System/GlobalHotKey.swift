@@ -45,6 +45,11 @@ import Carbon.HIToolbox
             modifiers: UInt32(optionKey),
             keyName: "SPACE"
         )
+        static let clipboardHistory = Self(
+            keyCode: UInt32(kVK_ANSI_V),
+            modifiers: UInt32(cmdKey | shiftKey),
+            keyName: "V"
+        )
 
         private init(keyCode: UInt32, modifiers: UInt32, keyName: String) {
             self.keyCode = keyCode

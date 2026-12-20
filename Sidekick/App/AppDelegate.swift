@@ -21,7 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var screenshotSaveAndClipboardHotKey: GlobalHotKey?
     var isScreenshotSaveAndCopyHotKeyRecording = false
     var isAppLauncherShortcutRecording = false
+    var isClipboardHistoryShortcutRecording = false
     var appLauncherFeature: AppLauncherFeature?
+    var clipboardHistoryFeature: ClipboardHistoryFeature?
     var isTerminating = false
     var screenshotCaptureTask: Task<Void, Never>?
     var screenshotCaptureRequestID: UUID?
@@ -84,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installTemporaryVolumeFeature()
         installMacArtifactCleanup()
         installMusicAutoLaunchController()
+        installClipboardHistoryFeature()
         installAppLauncherFeature()
         installStatusMenu()
         installSettingsChangeHandler()
