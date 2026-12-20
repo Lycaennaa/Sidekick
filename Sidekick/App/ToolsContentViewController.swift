@@ -9,6 +9,11 @@ final class ToolsContentViewController: NSViewController {
     private let onScreenshotShortcutRecordingChanged: (Bool) -> Void
     private let onAppLauncherShortcutChange: (GlobalHotKey.Shortcut) -> Bool
     private let onAppLauncherShortcutRecordingChanged: (Bool) -> Void
+    private let onClipboardHistoryShortcutChange: (GlobalHotKey.Shortcut) -> Bool
+    private let onClipboardHistoryShortcutRecordingChanged: (Bool) -> Void
+    private let onClipboardHistoryDirectPasteChange: (Bool) -> Void
+    private let isClipboardHistoryPermissionGranted: () -> Bool
+    private let onOpenClipboardHistoryPermissionSettings: () -> Void
     private let clearURLsClipboardAvailable: Bool
     private let linkRoutingController: BrowserLinkRoutingController?
     private let microphoneToastOptionsMenu: NSMenu
@@ -45,6 +50,11 @@ final class ToolsContentViewController: NSViewController {
         onScreenshotShortcutRecordingChanged: @escaping (Bool) -> Void,
         onAppLauncherShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
         onAppLauncherShortcutRecordingChanged: @escaping (Bool) -> Void,
+        onClipboardHistoryShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
+        onClipboardHistoryShortcutRecordingChanged: @escaping (Bool) -> Void,
+        onClipboardHistoryDirectPasteChange: @escaping (Bool) -> Void,
+        isClipboardHistoryPermissionGranted: @escaping () -> Bool,
+        onOpenClipboardHistoryPermissionSettings: @escaping () -> Void,
         clearURLsClipboardAvailable: Bool,
         linkRoutingController: BrowserLinkRoutingController? = nil,
         microphoneToastOptionsMenu: NSMenu,
@@ -61,6 +71,11 @@ final class ToolsContentViewController: NSViewController {
         self.onScreenshotShortcutRecordingChanged = onScreenshotShortcutRecordingChanged
         self.onAppLauncherShortcutChange = onAppLauncherShortcutChange
         self.onAppLauncherShortcutRecordingChanged = onAppLauncherShortcutRecordingChanged
+        self.onClipboardHistoryShortcutChange = onClipboardHistoryShortcutChange
+        self.onClipboardHistoryShortcutRecordingChanged = onClipboardHistoryShortcutRecordingChanged
+        self.onClipboardHistoryDirectPasteChange = onClipboardHistoryDirectPasteChange
+        self.isClipboardHistoryPermissionGranted = isClipboardHistoryPermissionGranted
+        self.onOpenClipboardHistoryPermissionSettings = onOpenClipboardHistoryPermissionSettings
         self.clearURLsClipboardAvailable = clearURLsClipboardAvailable
         self.linkRoutingController = linkRoutingController
         self.microphoneToastOptionsMenu = microphoneToastOptionsMenu
@@ -249,7 +264,12 @@ final class ToolsContentViewController: NSViewController {
             let view = FeaturesSettingsView(
                 settings: settings,
                 onAppLauncherShortcutChange: onAppLauncherShortcutChange,
-                onAppLauncherShortcutRecordingChanged: onAppLauncherShortcutRecordingChanged
+                onAppLauncherShortcutRecordingChanged: onAppLauncherShortcutRecordingChanged,
+                onClipboardHistoryShortcutChange: onClipboardHistoryShortcutChange,
+                onClipboardHistoryShortcutRecordingChanged: onClipboardHistoryShortcutRecordingChanged,
+                onClipboardHistoryDirectPasteChange: onClipboardHistoryDirectPasteChange,
+                isClipboardHistoryPermissionGranted: isClipboardHistoryPermissionGranted,
+                onOpenClipboardHistoryPermissionSettings: onOpenClipboardHistoryPermissionSettings
             )
             featuresView = view
             content = view

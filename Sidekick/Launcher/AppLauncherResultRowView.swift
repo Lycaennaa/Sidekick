@@ -2,29 +2,47 @@ import AppKit
 
 @MainActor
 final class AppLauncherResultRowView: NSView {
-    init(application: AppLauncherApplication, isHidden: Bool = false) {
+    convenience init(application: AppLauncherApplication, isHidden: Bool = false) {
+        self.init(
+            displayName: isHidden ? "\(application.name) (Hidden)" : application.name,
+            detail: application.url.path,
+            icon: NSWorkspace.shared.icon(forFile: application.url.path)
+        )
+    }
+
+    convenience init(command: AppLauncherCommand) {
+        self.init(
+            displayName: command.title,
+            detail: command.detail,
+            icon: NSImage(
+                systemSymbolName: command.symbolName,
+                accessibilityDescription: command.title
+            ) ?? NSImage()
+        )
+    }
+
+    private init(displayName: String, detail: String, icon: NSImage) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
         let iconView = NSImageView()
-        iconView.image = NSWorkspace.shared.icon(forFile: application.url.path)
+        iconView.image = icon
         iconView.imageScaling = .scaleProportionallyUpOrDown
         iconView.translatesAutoresizingMaskIntoConstraints = false
         iconView.setAccessibilityElement(false)
 
-        let displayName = isHidden ? "\(application.name) (Hidden)" : application.name
         let nameLabel = NSTextField(labelWithString: displayName)
         nameLabel.font = .systemFont(ofSize: 15, weight: .medium)
         nameLabel.textColor = AppTheme.primaryText
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.setAccessibilityLabel(displayName)
 
-        let pathLabel = NSTextField(labelWithString: application.url.path)
+        let pathLabel = NSTextField(labelWithString: detail)
         pathLabel.font = .systemFont(ofSize: 11)
         pathLabel.textColor = AppTheme.secondaryText
         pathLabel.lineBreakMode = .byTruncatingMiddle
-        pathLabel.toolTip = application.url.path
-        pathLabel.setAccessibilityLabel(application.url.path)
+        pathLabel.toolTip = detail
+        pathLabel.setAccessibilityLabel(detail)
 
         let detailsStack = NSStackView(views: [nameLabel, pathLabel])
         detailsStack.orientation = .vertical

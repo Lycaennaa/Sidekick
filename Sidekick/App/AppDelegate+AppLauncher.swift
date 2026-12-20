@@ -2,11 +2,22 @@ import AppKit
 
 extension AppDelegate {
     var isAnyGlobalShortcutRecording: Bool {
-        isScreenshotSaveAndCopyHotKeyRecording || isAppLauncherShortcutRecording
+        isScreenshotSaveAndCopyHotKeyRecording
+            || isAppLauncherShortcutRecording
+            || isClipboardHistoryShortcutRecording
+    }
+
+    var areGlobalShortcutsEnabled: Bool {
+        !isAnyGlobalShortcutRecording
+            && !isTerminating
+            && !applicationTerminationPending
     }
 
     func installAppLauncherFeature() {
         let feature = AppLauncherFeature(settings: settings)
+        feature.onOpenClipboardHistory = { [weak self] in
+            self?.clipboardHistoryFeature?.openHistoryFromLauncher()
+        }
         feature.onShortcutUnavailable = { [weak self] in
             self?.presentUtilityToast(
                 "App launcher shortcut unavailable; open the launcher from Sidekick’s menu.",
@@ -46,19 +57,19 @@ extension AppDelegate {
         clipboardMarkdownHotKey?.stop()
         screenshotSaveAndClipboardHotKey?.stop()
         appLauncherFeature?.applySettings(shortcutsEnabled: false)
+        clipboardHistoryFeature?.applySettings(shortcutsEnabled: false)
         finderCutPasteShortcutController?.stop()
     }
 
     func resumeGlobalHotKeysAfterShortcutRecording() {
-        guard !isAnyGlobalShortcutRecording,
-              !isTerminating,
-              !applicationTerminationPending else {
+        guard areGlobalShortcutsEnabled else {
             return
         }
         syncImageConversionHotKey()
         syncMarkdownHotKey()
         startScreenshotSaveAndClipboardHotKey()
         appLauncherFeature?.applySettings(shortcutsEnabled: true)
+        clipboardHistoryFeature?.applySettings(shortcutsEnabled: true)
         syncFinderIntegration()
     }
 }

@@ -27,6 +27,21 @@ extension AppDelegate {
             onAppLauncherShortcutRecordingChanged: { [weak self] isRecording in
                 self?.setAppLauncherShortcutRecording(isRecording)
             },
+            onClipboardHistoryShortcutChange: { [weak self] shortcut in
+                self?.clipboardHistoryFeature?.updateShortcut(shortcut) ?? false
+            },
+            onClipboardHistoryShortcutRecordingChanged: { [weak self] isRecording in
+                self?.setClipboardHistoryShortcutRecording(isRecording)
+            },
+            onClipboardHistoryDirectPasteChange: { [weak self] enabled in
+                self?.clipboardHistoryFeature?.setDirectPasteEnabled(enabled)
+            },
+            isClipboardHistoryPermissionGranted: { [weak self] in
+                self?.clipboardHistoryFeature?.isDirectPastePermissionGranted ?? false
+            },
+            onOpenClipboardHistoryPermissionSettings: { [weak self] in
+                self?.clipboardHistoryFeature?.openAccessibilitySettings()
+            },
             clearURLsClipboardAvailable: clipboardClearURLsController != nil,
             linkRoutingController: browserLinkRoutingController,
             microphoneToastOptionsMenu: statusMenuController.microphoneToastOptionsMenu,

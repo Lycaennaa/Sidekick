@@ -59,27 +59,40 @@ actor KeychainStore {
         self.service = service
     }
 
-    func read(account: String) throws -> String? {
-        try readRecord(account: account, allowsAuthenticationUI: false)?.value
+    func read(account: String, authenticationReason: String? = nil) throws -> String? {
+        try readRecord(
+            account: account,
+            allowsAuthenticationUI: authenticationReason != nil,
+            authenticationReason: authenticationReason
+        )?.value
     }
 
     func promptForAccess(account: String) throws -> String? {
-        try readRecord(account: account, allowsAuthenticationUI: true)?.value
+        try read(
+            account: account,
+            authenticationReason: "Allow Sidekick to access your Twitch token."
+        )
     }
 
     func write(
         _ value: String,
         replacing expectedValue: String?,
         account: String,
-        authorization: KeychainMutationAuthorization = KeychainMutationAuthorization()
+        authorization: KeychainMutationAuthorization = KeychainMutationAuthorization(),
+        authenticationReason: String? = nil
     ) throws {
         try Task.checkCancellation()
         guard let data = value.data(using: .utf8) else {
             throw KeychainStoreError.invalidData
         }
+        let allowsAuthenticationUI = authenticationReason != nil
 
         // The marker below makes this re-read a compare-and-swap boundary after async validation.
-        let current = try readRecord(account: account)
+        let current = try readRecord(
+            account: account,
+            allowsAuthenticationUI: allowsAuthenticationUI,
+            authenticationReason: authenticationReason
+        )
         try Task.checkCancellation()
         guard current?.value == expectedValue else {
             throw KeychainStoreError.conflict
@@ -92,7 +105,7 @@ actor KeychainStore {
             let marker = Data(UUID().uuidString.utf8)
             try Task.checkCancellation()
             let status = try Self.keychainInteractionQueue.sync {
-                try Self.withKeychainUserInteractionAllowed(false) {
+                try Self.withKeychainUserInteractionAllowed(allowsAuthenticationUI) {
                     try authorization.checkBeforeMutation()
                     var query = self.baseQuery(account: account)
                     query[kSecAttrGeneric as String] = currentMarker
@@ -117,7 +130,7 @@ actor KeychainStore {
         let marker = Data(UUID().uuidString.utf8)
         try Task.checkCancellation()
         let addStatus = try Self.keychainInteractionQueue.sync {
-            try Self.withKeychainUserInteractionAllowed(false) {
+            try Self.withKeychainUserInteractionAllowed(allowsAuthenticationUI) {
                 var query = self.baseQuery(account: account)
                 try authorization.checkBeforeMutation()
                 query[kSecAttrGeneric as String] = marker
@@ -176,7 +189,11 @@ actor KeychainStore {
         }
     }
 
-    private func readRecord(account: String, allowsAuthenticationUI: Bool = false) throws -> Record? {
+    private func readRecord(
+        account: String,
+        allowsAuthenticationUI: Bool = false,
+        authenticationReason: String? = nil
+    ) throws -> Record? {
         try Self.keychainInteractionQueue.sync {
             try Self.withKeychainUserInteractionAllowed(allowsAuthenticationUI) {
                 var query = self.baseQuery(account: account)
@@ -186,7 +203,8 @@ actor KeychainStore {
                 let authenticationContext = LAContext()
                 authenticationContext.interactionNotAllowed = !allowsAuthenticationUI
                 if allowsAuthenticationUI {
-                    authenticationContext.localizedReason = "Allow Sidekick to access your Twitch token."
+                    authenticationContext.localizedReason = authenticationReason
+                        ?? "Allow Sidekick to access your Twitch token."
                 }
                 query[kSecUseAuthenticationContext as String] = authenticationContext
                 var result: CFTypeRef?
