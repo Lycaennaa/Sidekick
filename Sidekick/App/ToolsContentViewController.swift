@@ -248,7 +248,7 @@ final class ToolsContentViewController: NSViewController {
             featuresView?.refresh()
         case .links:
             linkRoutingView?.refresh()
-        case .clipboard, .screenshots, .audio, .outputVolume, .appearance:
+        case .clipboard, .screenshots, .audio, .outputVolume, .appearance, .regexBuilder:
             break
         case .autoQuit:
             autoQuitView?.refresh()
@@ -331,6 +331,8 @@ final class ToolsContentViewController: NSViewController {
             )
             linkRoutingView = view
             content = view
+        case .regexBuilder:
+            content = RegexBuilderView()
         }
         return Self.makeScrollablePage(content: content)
     }
