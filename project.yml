@@ -309,6 +309,7 @@ targets:
       - path: Sidekick/App/MacArtifactCleanupPromptPanel.swift
       - path: Sidekick/Screenshot/ScreenCaptureService.swift
       - path: Sidekick/Screenshot/WindowScreenshotCapture.swift
+      - path: Sidekick/Screenshot/WindowScreenshotPickerView.swift
       - path: Sidekick/Screenshot/ScreenshotWindowGeometry.swift
       - path: Sidekick/Screenshot/ScreenshotCaptureController.swift
       - path: Sidekick/Screenshot/ScreenshotCaptureController+Window.swift
