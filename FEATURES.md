@@ -38,6 +38,9 @@ Sidekick runs in the macOS menu bar and requires macOS 15 or later.
 
 - In Tools > Tunables, choose a preset or type clipboard and screenshot image quality (0–100%), utility and Twitch toast durations (positive seconds), and Twitch poll frequency (30 seconds minimum, 150-second default).
 
+## Regex Builder
+
+- In Tools > Regex Builder, build a regular expression without learning regex syntax: pick a preset family (email addresses, phone numbers, ZIP codes, dates, hex colors, file paths, UUIDs, and more, each with variations), paste one example and click **Match this** to build a pattern shaped like it, or add pieces one at a time. The pattern field is editable; matches are highlighted live in test text you paste in, and the finished pattern copies to the clipboard.
 ## Discord Client Mod Injection
 
 - The Tools dropdown lists installed Discord, PTB, Canary, and Development apps. Choose **Release** for the prebuilt Equicord bundle or **Dev** to build from retained source, then use the single Install/Update action. “Choose Other” accepts any macOS app bundle containing Contents/Resources/app.asar. Releases are SHA-256 verified against GitHub metadata; published SLSA provenance is verified with GitHub CLI, while releases without attestations continue with SHA-256 checks. Sidekick records channel, version, date, and the release publication date or dev commit and date.

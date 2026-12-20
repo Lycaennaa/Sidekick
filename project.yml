@@ -282,6 +282,11 @@ targets:
       - path: Sidekick/App/OutputVolumeSettingsView.swift
       - path: Sidekick/App/AppearanceSettingsView.swift
       - path: Sidekick/App/ClipboardImageOpeningApplicationPickerView.swift
+      - path: Sidekick/App/RegexBuilderView.swift
+      - path: Sidekick/App/RegexBuilderVariationPopover.swift
+      - path: Sidekick/RegexBuilder/RegexBuilderEngine.swift
+      - path: Sidekick/RegexBuilder/RegexBuilderPresets.swift
+      - path: Sidekick/RegexBuilder/RegexBuilderState.swift
       - path: Sidekick/App/TunablesSettingsView.swift
       - path: Sidekick/Twitch/TwitchNotificationView.swift
       - path: Sidekick/App/SettingsPageStackLayout.swift
