@@ -14,6 +14,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
     case tunables
     case links
     case selection
+    case regexBuilder
     case features
 
     static let sidebarOrder = allCases.sorted {
@@ -36,6 +37,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
         case .links: "Link Routing"
         case .selection: "Selection"
         case .features: "Features"
+        case .regexBuilder: "Regex Builder"
         }
     }
 
@@ -55,6 +57,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
         case .links: "link"
         case .selection: "text.cursor"
         case .features: "switch.2"
+        case .regexBuilder: "textformat.abc"
         }
     }
     @MainActor
@@ -78,7 +81,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
             settings.macArtifactCleanupEnabled
         case .selection:
             settings.textSelectionEnabled
-        case .appearance, .permissions, .tunables, .features:
+        case .appearance, .permissions, .tunables, .features, .regexBuilder:
             true
         }
     }
