@@ -13,8 +13,10 @@ enum AppLauncherSearch {
         }
     }
 
-    private struct ScoredApplication {
-        let application: AppLauncherApplication
+    private struct ScoredResult<Value> {
+        let value: Value
+        let name: String
+        let id: String
         let score: MatchScore
     }
 
@@ -22,20 +24,38 @@ enum AppLauncherSearch {
         for query: String,
         in applications: [AppLauncherApplication]
     ) -> [AppLauncherApplication] {
+        rankedResults(for: query, in: applications, name: { $0.name }, id: { $0.id })
+    }
+
+    static func androidEmulatorResults(
+        for query: String,
+        in emulators: [AppLauncherAndroidEmulator]
+    ) -> [AppLauncherAndroidEmulator] {
+        let normalizedQuery = normalize(query)
+        if normalizedQuery == "android" || normalizedQuery == "avd" {
+            return emulators.sorted {
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+        }
+        return rankedResults(for: query, in: emulators, name: { $0.name }, id: { $0.id })
+    }
+
+    private static func rankedResults<Item>(
+        for query: String,
+        in items: [Item],
+        name: (Item) -> String,
+        id: (Item) -> String
+    ) -> [Item] {
         let normalizedQuery = normalize(query)
         guard !normalizedQuery.isEmpty else { return [] }
 
-        return applications.compactMap { application in
-            guard let score = score(
-                normalizedQuery,
-                against: normalize(application.name)
-            ) else {
-                return nil
-            }
-            return ScoredApplication(application: application, score: score)
+        return items.compactMap { item -> ScoredResult<Item>? in
+            let itemName = name(item)
+            guard let score = score(normalizedQuery, against: normalize(itemName)) else { return nil }
+            return ScoredResult(value: item, name: itemName, id: id(item), score: score)
         }
         .sorted(by: isBetterMatch)
-        .map(\.application)
+        .map(\.value)
     }
     static func matches(_ query: String, against text: String) -> Bool {
         let normalizedQuery = normalize(query)
@@ -43,14 +63,14 @@ enum AppLauncherSearch {
         return score(normalizedQuery, against: normalize(text)) != nil
     }
 
-    private static func isBetterMatch(
-        _ lhs: ScoredApplication,
-        _ rhs: ScoredApplication
+    private static func isBetterMatch<Value>(
+        _ lhs: ScoredResult<Value>,
+        _ rhs: ScoredResult<Value>
     ) -> Bool {
         if lhs.score != rhs.score { return lhs.score < rhs.score }
-        let nameOrder = lhs.application.name.localizedStandardCompare(rhs.application.name)
+        let nameOrder = lhs.name.localizedStandardCompare(rhs.name)
         if nameOrder != .orderedSame { return nameOrder == .orderedAscending }
-        return lhs.application.id.localizedStandardCompare(rhs.application.id) == .orderedAscending
+        return lhs.id.localizedStandardCompare(rhs.id) == .orderedAscending
     }
 
     private static func score(_ query: String, against name: String) -> MatchScore? {

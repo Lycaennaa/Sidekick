@@ -16,6 +16,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let settings: AppSettings
     private let appLauncherFeature: AppLauncherFeature
     private let appLauncherItem = NSMenuItem(title: "Open App Launcher", action: nil, keyEquivalent: "")
+    private let androidAVDsItem = NSMenuItem(title: "Android AVDs", action: nil, keyEquivalent: "")
+    private let androidAVDsMenu: AppLauncherAndroidEmulatorMenu
+
     private let screenshotCaptureMenu: ScreenshotCaptureMenu
     private let onShowTools: () -> Void
     private let onShowAutoQuit: () -> Void
@@ -107,6 +110,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     ) {
         self.settings = settings
         self.appLauncherFeature = appLauncherFeature
+        self.androidAVDsMenu = AppLauncherAndroidEmulatorMenu(
+            emulators: { appLauncherFeature.androidEmulators },
+            onActivate: { appLauncherFeature.activateAndroidEmulator($0) }
+        )
         self.screenshotCaptureMenu = ScreenshotCaptureMenu(onCaptureScreen: onCaptureScreen)
         self.clearURLsClipboardAvailable = clearURLsClipboardAvailable
         self.onShowTools = onShowTools
@@ -131,6 +138,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     func refresh(toolState: ToolState) {
         screenshotCaptureMenu.refresh(isEnabled: settings.screenshotCaptureEnabled)
         appLauncherItem.isHidden = !settings.appLauncherEnabled
+        androidAVDsItem.isHidden = !settings.appLauncherEnabled
         let enabled = toolState != .disabled
         clipboardToastItem.state = enabled ? .on : .off
         clipboardToastItem.isEnabled = settings.clipboardFeaturesEnabled
@@ -372,6 +380,8 @@ extension StatusMenuController {
         appLauncherItem.action = #selector(AppLauncherFeature.toggleFromMenu(_:))
         appLauncherItem.target = appLauncherFeature
         menu.addItem(appLauncherItem)
+        androidAVDsItem.submenu = androidAVDsMenu.menu
+        menu.addItem(androidAVDsItem)
 
         let showToolsItem = NSMenuItem(
             title: "Show Tools…",

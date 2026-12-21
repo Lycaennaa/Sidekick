@@ -32,11 +32,32 @@ extension AppDelegate {
                 symbolName: "app"
             )
         }
-        feature.onLaunchFailure = { [weak self] name in
+        feature.onAndroidCatalogUnavailable = { [weak self] in
             self?.presentUtilityToast(
-                "Couldn’t open \(name).",
+                "Sidekick could not read Android AVDs. Check the Android SDK path in Settings.",
                 style: .generic,
-                symbolName: "app"
+                symbolName: "exclamationmark.triangle"
+            )
+        }
+        feature.onLaunchFailure = { [weak self] message in
+            self?.presentUtilityToast(
+                message,
+                style: .generic,
+                symbolName: "exclamationmark.triangle"
+            )
+        }
+        feature.onLaunchProgress = { [weak self] message in
+            self?.presentUtilityToast(
+                message,
+                style: .generic,
+                symbolName: "cpu"
+            )
+        }
+        feature.onLaunchSuccess = { [weak self] message in
+            self?.presentUtilityToast(
+                message,
+                style: .generic,
+                symbolName: "checkmark.circle.fill"
             )
         }
         appLauncherFeature = feature
