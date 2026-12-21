@@ -22,6 +22,10 @@ final class ToolsContentViewController: NSViewController {
     private let macArtifactCleanupCoordinator: MacArtifactCleanupCoordinator
     private let onCaptureScreenshot: () -> Void
 
+    private let onPauseClipboardToasts: (TimeInterval?) -> Void
+    private let onResumeClipboardToasts: () -> Void
+    private let clipboardToastStatus: () -> ClipboardToastState.Status?
+    private let onCleanMarkdownNow: () -> Void
     private weak var pageHost: ToolsSettingsPageHost?
     private weak var clipboardView: ClipboardSettingsView?
     private weak var screenshotView: ScreenshotSettingsView?
@@ -56,6 +60,10 @@ final class ToolsContentViewController: NSViewController {
         onClipboardHistoryDirectPasteChange: @escaping (Bool) -> Void,
         isClipboardHistoryPermissionGranted: @escaping () -> Bool,
         onOpenClipboardHistoryPermissionSettings: @escaping () -> Void,
+        onPauseClipboardToasts: @escaping (TimeInterval?) -> Void,
+        onResumeClipboardToasts: @escaping () -> Void,
+        clipboardToastStatus: @escaping () -> ClipboardToastState.Status?,
+        onCleanMarkdownNow: @escaping () -> Void,
         clearURLsClipboardAvailable: Bool,
         linkRoutingController: BrowserLinkRoutingController? = nil,
         microphoneToastOptionsMenu: NSMenu,
@@ -78,6 +86,10 @@ final class ToolsContentViewController: NSViewController {
         self.isClipboardHistoryPermissionGranted = isClipboardHistoryPermissionGranted
         self.onOpenClipboardHistoryPermissionSettings = onOpenClipboardHistoryPermissionSettings
         self.clearURLsClipboardAvailable = clearURLsClipboardAvailable
+        self.onPauseClipboardToasts = onPauseClipboardToasts
+        self.onResumeClipboardToasts = onResumeClipboardToasts
+        self.clipboardToastStatus = clipboardToastStatus
+        self.onCleanMarkdownNow = onCleanMarkdownNow
         self.linkRoutingController = linkRoutingController
         self.microphoneToastOptionsMenu = microphoneToastOptionsMenu
         self.outputVolumeMenu = outputVolumeMenu
@@ -252,7 +264,9 @@ final class ToolsContentViewController: NSViewController {
             featuresView?.refresh()
         case .links:
             linkRoutingView?.refresh()
-        case .clipboard, .screenshots, .audio, .outputVolume, .appearance, .regexBuilder:
+        case .clipboard:
+            clipboardView?.refresh()
+        case .screenshots, .audio, .outputVolume, .appearance, .regexBuilder:
             break
         case .autoQuit:
             autoQuitView?.refresh()
@@ -282,7 +296,7 @@ final class ToolsContentViewController: NSViewController {
             androidView = view
             content = view
         case .autoQuit:
-            let view = AutoQuitSettingsView(controller: autoQuitController)
+            let view = AutoQuitSettingsView(controller: autoQuitController, settings: settings)
             autoQuitView = view
             content = view
         case .clipboard:
@@ -290,7 +304,11 @@ final class ToolsContentViewController: NSViewController {
             let view = ClipboardSettingsView(
                 settings: settings,
                 imageOpeningApplicationPicker: picker,
-                clearURLsAvailable: clearURLsClipboardAvailable
+                clearURLsAvailable: clearURLsClipboardAvailable,
+                onPauseClipboardToasts: onPauseClipboardToasts,
+                onResumeClipboardToasts: onResumeClipboardToasts,
+                clipboardToastStatus: clipboardToastStatus,
+                onCleanMarkdownNow: onCleanMarkdownNow
             )
             clipboardView = view
             content = view

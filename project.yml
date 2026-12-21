@@ -204,6 +204,7 @@ targets:
       - path: SidekickFinderShared
       - path: Sidekick/App/FinderNewFileRequestHandler.swift
       - path: Sidekick/App/FinderImageBackgroundRemovalController.swift
+      - path: Sidekick/App/FinderImageBackgroundRemovalRequestHandler.swift
       - path: Sidekick/App/FinderCloseAndTrashController.swift
       - path: Sidekick/App/FinderCloseAndTrashConfirmation.swift
       - path: Sidekick/App/FinderGatekeeperAlertController.swift
@@ -255,6 +256,12 @@ targets:
       - path: Sidekick/Launcher
       - path: Sidekick/App/AppSettings+Tunables.swift
       - path: Sidekick/App/AppSettings+Clipboard.swift
+      - path: Sidekick/ClipboardHistory/ClipboardHistoryCaptureAuthorization.swift
+      - path: Sidekick/ClipboardHistory/ClipboardHistoryEnricher.swift
+      - path: Sidekick/ClipboardHistory/ClipboardHistoryModels.swift
+      - path: Sidekick/ClipboardHistory/ClipboardHistoryPasteboardCapture.swift
+      - path: Sidekick/ClipboardHistory/ClipboardHistoryStore.swift
+      - path: Sidekick/App/AppSettings+ClipboardHistory.swift
       - path: Sidekick/App/AppSettings+MusicAutoLaunch.swift
       - path: Sidekick/MusicAutoLaunch
       - path: Sidekick/App/AppSettings+LinkRouting.swift
@@ -277,6 +284,9 @@ targets:
       - path: Sidekick/Selection
       - path: Sidekick/App/ToolsSettingsPageHost.swift
       - path: Sidekick/App/ClipboardSettingsView.swift
+      - path: Sidekick/App/ClipboardPauseOptions.swift
+      - path: Sidekick/App/ClipboardPauseSettingsView.swift
+      - path: Sidekick/App/ClipboardExcludedApplicationsView.swift
       - path: Sidekick/App/ScreenshotSettingsView.swift
       - path: Sidekick/App/ScreenshotSaveSettingsView.swift
       - path: Sidekick/App/TwitchSettingsView.swift

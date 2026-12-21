@@ -16,14 +16,29 @@ final class ClipboardSettingsView: NSView {
     private let autoDeleteDelayLabel = NSTextField(labelWithString: "")
     private let clipboardTokenCountsSwitch = NSSwitch()
 
+    private let pauseSettingsView: ClipboardPauseSettingsView
+    private let exclusionApplicationsView: ClipboardExcludedApplicationsView
+
     init(
         settings: AppSettings,
         imageOpeningApplicationPicker: ClipboardImageOpeningApplicationPickerView,
-        clearURLsAvailable: Bool
+        clearURLsAvailable: Bool,
+        onPauseClipboardToasts: @escaping (TimeInterval?) -> Void,
+        onResumeClipboardToasts: @escaping () -> Void,
+        clipboardToastStatus: @escaping () -> ClipboardToastState.Status?,
+        onCleanMarkdownNow: @escaping () -> Void
     ) {
         self.settings = settings
         self.imageOpeningApplicationPicker = imageOpeningApplicationPicker
         self.clearURLsAvailable = clearURLsAvailable
+        self.pauseSettingsView = ClipboardPauseSettingsView(
+            settings: settings,
+            onPauseClipboardToasts: onPauseClipboardToasts,
+            onResumeClipboardToasts: onResumeClipboardToasts,
+            clipboardToastStatus: clipboardToastStatus,
+            onCleanMarkdownNow: onCleanMarkdownNow
+        )
+        self.exclusionApplicationsView = ClipboardExcludedApplicationsView(settings: settings)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         buildView()
@@ -50,8 +65,13 @@ final class ClipboardSettingsView: NSView {
         let selectedFormat = ClipboardImageFormat.availableForEncoding
             .firstIndex(of: settings.imageOutputFormat) ?? 0
         imageOutputFormatPopup.selectItem(at: selectedFormat)
+        pauseSettingsView.refresh()
+        exclusionApplicationsView.refresh()
         imageOpeningApplicationPicker.refresh()
     }
+
+
+
 
     @objc private func toggleImageConversion() {
         settings.imageConversionEnabled = imageConversionSwitch.state == .on
@@ -121,12 +141,15 @@ final class ClipboardSettingsView: NSView {
                 makeSeparator()
             ] + makeToolRows() + [
                 makeSeparator(),
-                makeClipboardNotificationSettings()
+                makeClipboardNotificationSettings(),
+                makeSeparator(),
+                pauseSettingsView,
+                makeSeparator(),
+                exclusionApplicationsView
             ]
         )
-        stack.orientation = .vertical
-        configureSettingsPageStack(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
+        configureSettingsPageStack(stack)
         addSubview(stack)
 
         NSLayoutConstraint.activate([

@@ -42,6 +42,16 @@ extension AppDelegate {
             onOpenClipboardHistoryPermissionSettings: { [weak self] in
                 self?.clipboardHistoryFeature?.openAccessibilitySettings()
             },
+            onPauseClipboardToasts: { [weak clipboardToastController] interval in
+                clipboardToastController?.pause(for: interval)
+            },
+            onResumeClipboardToasts: { [weak clipboardToastController] in
+                clipboardToastController?.resume()
+            },
+            clipboardToastStatus: { [weak clipboardToastController] in
+                clipboardToastController?.status
+            },
+            onCleanMarkdownNow: { [weak self] in self?.cleanMarkdownClipboard() },
             clearURLsClipboardAvailable: clipboardClearURLsController != nil,
             linkRoutingController: browserLinkRoutingController,
             microphoneToastOptionsMenu: statusMenuController.microphoneToastOptionsMenu,

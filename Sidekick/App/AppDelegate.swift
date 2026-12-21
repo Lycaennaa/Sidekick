@@ -195,7 +195,10 @@ extension AppDelegate {
         clipboardToastController = ClipboardToastController(
             settings: settings,
             screenshotMetadataRegistry: screenshotClipboardMetadataRegistry,
-            onStateChange: { [weak self] _ in self?.refreshStatusMenu() },
+            onStateChange: { [weak self] _ in
+                self?.refreshStatusMenu()
+                self?.toolsWindowController?.refreshSettings()
+            },
             onToastChange: { [weak self] model in
                 guard let self else { return }
                 if let model {
