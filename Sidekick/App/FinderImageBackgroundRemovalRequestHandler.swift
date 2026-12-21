@@ -22,15 +22,19 @@ final class FinderImageBackgroundRemovalRequestHandler {
 
     var taskForTermination: Task<Void, Never>? { controller?.taskForTermination }
 
+    private let requestDirectoryURL: URL?
+
     init(
         toastPresenter: @escaping ToastPresenter,
         modelURLProvider: @escaping @MainActor () -> URL?,
         processor: @escaping FinderImageBackgroundRemovalController.Processor =
-            FinderImageBackgroundRemovalController.defaultProcessor
+            FinderImageBackgroundRemovalController.defaultProcessor,
+        requestDirectoryURL: URL? = nil
     ) {
         self.toastPresenter = toastPresenter
         self.modelURLProvider = modelURLProvider
         self.processor = processor
+        self.requestDirectoryURL = requestDirectoryURL
     }
 
     static func discardRequestsDuringTermination(_ requestURLs: [URL]) {
@@ -47,7 +51,10 @@ final class FinderImageBackgroundRemovalRequestHandler {
         guard integrationEnabled else {
             Self.logger.error("Ignoring the Finder request because integration is disabled in Settings")
             for requestURL in requestURLs {
-                FinderImageBackgroundRemovalRequestURL.discard(requestURL)
+                FinderImageBackgroundRemovalRequestURL.discard(
+                    requestURL,
+                    requestDirectoryURL: requestDirectoryURL
+                )
             }
             return
         }
@@ -76,7 +83,8 @@ final class FinderImageBackgroundRemovalRequestHandler {
                 }
             },
             modelURLProvider: modelURLProvider,
-            processor: processor
+            processor: processor,
+            requestDirectoryURL: requestDirectoryURL
         )
     }
 }

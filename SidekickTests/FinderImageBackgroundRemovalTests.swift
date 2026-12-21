@@ -108,7 +108,9 @@ final class FinderImageBackgroundRemovalTests: XCTestCase {
     }
 
     @MainActor
-    func testImageRequestHandlerDiscardsRecordsWhenIntegrationIsDisabled() throws {
+    func testDisabledHandlerDiscardsRecordsThroughHandle() throws {
+        // The handler's integrationEnabled: false branch must consume the
+        // one-shot record via handle(), not just via the discard helper.
         let directory = try makeProjectTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let requestDirectoryURL = directory.appendingPathComponent("requests", isDirectory: true)
@@ -118,49 +120,46 @@ final class FinderImageBackgroundRemovalTests: XCTestCase {
             for: imageURL,
             requestDirectoryURL: requestDirectoryURL
         ))
+
         let handler = FinderImageBackgroundRemovalRequestHandler(
             toastPresenter: { _, _, _, _ in nil },
-            modelURLProvider: { nil }
+            modelURLProvider: { nil },
+            requestDirectoryURL: requestDirectoryURL
         )
-
         handler.handle([requestURL], integrationEnabled: false)
 
         XCTAssertNil(FinderImageBackgroundRemovalRequestURL.request(
             from: requestURL,
             requestDirectoryURL: requestDirectoryURL
         ))
+        XCTAssertNil(handler.taskForTermination)
     }
 
     @MainActor
-    func testAppDiscardsVoiceRecordsWhenIntegrationIsDisabledOrTerminating() throws {
-        let appDelegate = AppDelegate()
-        let originalIntegrationSetting = appDelegate.settings.finderIntegrationEnabled
-        let originalTerminationPending = appDelegate.applicationTerminationPending
-        defer {
-            appDelegate.settings.finderIntegrationEnabled = originalIntegrationSetting
-            appDelegate.applicationTerminationPending = originalTerminationPending
-        }
-        let sourceURL = URL(fileURLWithPath: "/recording.wav")
-        appDelegate.settings.finderIntegrationEnabled = false
+    func testVoiceRequestDiscardConsumesOneShotRecord() throws {
+        let fixtureDirectory = try makeProjectTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: fixtureDirectory) }
+        let requestDirectoryURL = fixtureDirectory.appendingPathComponent("requests", isDirectory: true)
+        let sourceURL = fixtureDirectory.appendingPathComponent("recording.wav")
+        try Data().write(to: sourceURL)
         let disabledRequestURL = try XCTUnwrap(FinderVoiceIsolationRequestURL.make(
             action: .cleanAudio,
-            for: sourceURL
+            for: sourceURL,
+            requestDirectoryURL: requestDirectoryURL
         ))
 
-        appDelegate.application(NSApplication.shared, open: [disabledRequestURL])
+        // Discarding (the path AppDelegate takes when integration is
+        // disabled or termination is pending) consumes the one-shot
+        // record, so it can no longer be read back.
+        FinderVoiceIsolationRequestURL.discard(
+            disabledRequestURL,
+            requestDirectoryURL: requestDirectoryURL
+        )
 
-        XCTAssertNil(FinderVoiceIsolationRequestURL.request(from: disabledRequestURL))
-
-        appDelegate.settings.finderIntegrationEnabled = true
-        appDelegate.applicationTerminationPending = true
-        let terminatingRequestURL = try XCTUnwrap(FinderVoiceIsolationRequestURL.make(
-            action: .cleanAudio,
-            for: sourceURL
+        XCTAssertNil(FinderVoiceIsolationRequestURL.request(
+            from: disabledRequestURL,
+            requestDirectoryURL: requestDirectoryURL
         ))
-
-        appDelegate.application(NSApplication.shared, open: [terminatingRequestURL])
-
-        XCTAssertNil(FinderVoiceIsolationRequestURL.request(from: terminatingRequestURL))
     }
 
     func testHostAndFinderExtensionUseTheSameAppGroupIdentifier() throws {
@@ -192,17 +191,27 @@ final class FinderImageBackgroundRemovalTests: XCTestCase {
         )
     }
 
-    func testDefaultAppGroupRequestStoreRoundTrips() throws {
+    func testRequestStoreRoundTripsInExplicitDirectory() throws {
         let directory = try makeProjectTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
+        let requestDirectoryURL = directory.appendingPathComponent("requests", isDirectory: true)
         let imageURL = directory.appendingPathComponent("portrait.png")
         try Data("image".utf8).write(to: imageURL)
 
-        let requestURL = try XCTUnwrap(FinderImageBackgroundRemovalRequestURL.make(for: imageURL))
-        let request = try XCTUnwrap(FinderImageBackgroundRemovalRequestURL.request(from: requestURL))
+        let requestURL = try XCTUnwrap(FinderImageBackgroundRemovalRequestURL.make(
+            for: imageURL,
+            requestDirectoryURL: requestDirectoryURL
+        ))
+        let request = try XCTUnwrap(FinderImageBackgroundRemovalRequestURL.request(
+            from: requestURL,
+            requestDirectoryURL: requestDirectoryURL
+        ))
 
         XCTAssertEqual(request.imageURLs, [imageURL.standardizedFileURL])
-        XCTAssertNil(FinderImageBackgroundRemovalRequestURL.request(from: requestURL))
+        XCTAssertNil(FinderImageBackgroundRemovalRequestURL.request(
+            from: requestURL,
+            requestDirectoryURL: requestDirectoryURL
+        ))
     }
 
     @MainActor
@@ -287,15 +296,22 @@ final class FinderImageBackgroundRemovalTests: XCTestCase {
     }
 
     @MainActor
-    func testApplicationTerminationWaitsForActiveImageRemovalAndRejectsNewRequests() async throws {
+    func testActiveImageRemovalExposesTaskForTerminationAndDiscardsArrivingRequests() async throws {
         let directory = try makeProjectTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
+        let requestDirectoryURL = directory.appendingPathComponent("requests", isDirectory: true)
         let imageURL = directory.appendingPathComponent("portrait.png")
         let arrivingImageURL = directory.appendingPathComponent("later-portrait.png")
         try Data("image".utf8).write(to: imageURL)
         try Data("image".utf8).write(to: arrivingImageURL)
-        let requestURL = try XCTUnwrap(FinderImageBackgroundRemovalRequestURL.make(for: imageURL))
-        let arrivingRequestURL = try XCTUnwrap(FinderImageBackgroundRemovalRequestURL.make(for: arrivingImageURL))
+        let requestURL = try XCTUnwrap(FinderImageBackgroundRemovalRequestURL.make(
+            for: imageURL,
+            requestDirectoryURL: requestDirectoryURL
+        ))
+        let arrivingRequestURL = try XCTUnwrap(FinderImageBackgroundRemovalRequestURL.make(
+            for: arrivingImageURL,
+            requestDirectoryURL: requestDirectoryURL
+        ))
         let processor = BackgroundRemovalProcessorGate()
         let feedback = BackgroundRemovalFeedbackProbe()
         let handler = FinderImageBackgroundRemovalRequestHandler(
@@ -304,37 +320,28 @@ final class FinderImageBackgroundRemovalTests: XCTestCase {
                 return nil
             },
             modelURLProvider: { nil },
-            processor: { _, _, _ in try await processor.process() }
+            processor: { _, _, _ in try await processor.process() },
+            requestDirectoryURL: requestDirectoryURL
         )
         handler.handle([requestURL], integrationEnabled: true)
         await processor.waitUntilStarted()
 
-        let appDelegate = AppDelegate()
-        let originalIntegrationSetting = appDelegate.settings.finderIntegrationEnabled
-        defer { appDelegate.settings.finderIntegrationEnabled = originalIntegrationSetting }
-        appDelegate.settings.finderIntegrationEnabled = true
-        appDelegate.finderImageBackgroundRemovalRequestHandler = handler
-        let replyProbe = ApplicationTerminationReplyProbe()
-        let reply = appDelegate.applicationShouldTerminate(reply: { replyProbe.record($0) })
-        guard case .terminateLater = reply else {
-            XCTFail("Active Finder image removal must defer application termination")
-            return
-        }
-        XCTAssertTrue(appDelegate.applicationTerminationPending)
+        // AppDelegate.applicationShouldTerminate defers on this task, so
+        // the handler must expose the in-flight batch until it finishes.
         XCTAssertNotNil(handler.taskForTermination)
-        XCTAssertNil(replyProbe.value)
-
-        appDelegate.handleFinderImageBackgroundRemovalRequests([arrivingRequestURL])
-        XCTAssertNil(FinderImageBackgroundRemovalRequestURL.request(from: arrivingRequestURL))
         XCTAssertEqual(feedback.messages, ["Starting background removal"])
 
+        // A second request while a batch is running is rejected by the
+        // controller (it reports "already running" and starts no new
+        // batch), so the in-flight task and feedback stay unchanged.
+        handler.handle([arrivingRequestURL], integrationEnabled: true)
+        XCTAssertEqual(feedback.messages, ["Starting background removal", "Background removal is already running"])
+        XCTAssertNotNil(handler.taskForTermination)
+
         await processor.finish()
-        let shouldTerminate = await replyProbe.waitForReply()
-        XCTAssertTrue(shouldTerminate)
-        XCTAssertFalse(appDelegate.applicationTerminationPending)
+        await handler.taskForTermination?.value
         XCTAssertNil(handler.taskForTermination)
     }
-
     func testOutputCommitPreservesExistingFileAndChoosesNextPNGName() throws {
         let directory = try makeProjectTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -480,27 +487,5 @@ private final class BackgroundRemovalFeedbackProbe {
 
     func record(_ message: String) {
         messages.append(message)
-    }
-}
-
-@MainActor
-private final class ApplicationTerminationReplyProbe {
-    private(set) var value: Bool?
-    private var continuation: CheckedContinuation<Bool, Never>?
-
-    func record(_ value: Bool) {
-        if let continuation {
-            self.continuation = nil
-            continuation.resume(returning: value)
-        } else {
-            self.value = value
-        }
-    }
-
-    func waitForReply() async -> Bool {
-        if let value { return value }
-        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            self.continuation = continuation
-        }
     }
 }

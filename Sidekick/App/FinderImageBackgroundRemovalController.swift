@@ -40,19 +40,28 @@ final class FinderImageBackgroundRemovalController {
     private var activeProcessingTask: Task<Void, Never>?
     var taskForTermination: Task<Void, Never>? { activeProcessingTask }
 
+    private let requestDirectoryURL: URL?
+
     init(
         statusHandler: @escaping StatusHandler,
         modelURLProvider: @escaping @MainActor () -> URL?,
-        processor: @escaping Processor = FinderImageBackgroundRemovalController.defaultProcessor
+        processor: @escaping Processor = FinderImageBackgroundRemovalController.defaultProcessor,
+        requestDirectoryURL: URL? = nil
     ) {
         self.statusHandler = statusHandler
         self.modelURLProvider = modelURLProvider
         self.processor = processor
+        self.requestDirectoryURL = requestDirectoryURL
     }
 
     func handle(_ requestURLs: [URL]) {
         Self.logger.info("Received \(requestURLs.count, privacy: .public) background-removal URL(s)")
-        let requests = requestURLs.compactMap { FinderImageBackgroundRemovalRequestURL.request(from: $0) }
+        let requests = requestURLs.compactMap {
+            FinderImageBackgroundRemovalRequestURL.request(
+                from: $0,
+                requestDirectoryURL: requestDirectoryURL
+            )
+        }
         guard !requests.isEmpty else {
             Self.logger.error("No valid image requests were found in the Finder URL(s)")
             return
