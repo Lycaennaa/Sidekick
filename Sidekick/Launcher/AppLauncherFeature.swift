@@ -6,25 +6,40 @@ final class AppLauncherFeature: NSObject {
     private let catalog: AppLauncherCatalog
     private let panelController: AppLauncherPanelController
     private let opener: any AppLauncherApplicationOpening
+    private let androidEmulatorManager: AppLauncherAndroidEmulatorManager
+    private let androidEmulatorCatalog: AppLauncherAndroidEmulatorCatalog
     private var globalHotKey: GlobalHotKey?
     private var shortcutsEnabled = false
     private var lastUnavailableShortcut: GlobalHotKey.Shortcut?
     private var launchGeneration: UInt64 = 0
     private var launchTask: Task<Void, Never>?
-    private var activeLaunchApplicationID: String?
+    private var activeLaunchItemID: String?
 
     var onShortcutUnavailable: (() -> Void)?
     var onCatalogUnavailable: (() -> Void)?
-    var onLaunchFailure: ((String) -> Void)?
     var onOpenClipboardHistory: (() -> Void)?
+    var onAndroidCatalogUnavailable: (() -> Void)?
+    var androidEmulators: [AppLauncherAndroidEmulator] { androidEmulatorCatalog.emulators }
 
+    var onLaunchFailure: ((String) -> Void)?
+    var onLaunchProgress: ((String) -> Void)?
+    var onLaunchSuccess: ((String) -> Void)?
     init(
         settings: AppSettings,
-        opener: any AppLauncherApplicationOpening = WorkspaceAppLauncherApplicationOpener()
+        opener: any AppLauncherApplicationOpening = WorkspaceAppLauncherApplicationOpener(),
+        androidEmulatorManager: AppLauncherAndroidEmulatorManager? = nil
     ) {
         self.settings = settings
         self.opener = opener
         catalog = AppLauncherCatalog()
+        let androidManager = androidEmulatorManager ?? AppLauncherAndroidEmulatorManager()
+        self.androidEmulatorManager = androidManager
+        androidEmulatorCatalog = AppLauncherAndroidEmulatorCatalog(
+            sdkPath: settings.appLauncherAndroidSDKPath?.path,
+            discover: { sdkPath in
+                await androidManager.availableEmulators(sdkPath: sdkPath)
+            }
+        )
         panelController = AppLauncherPanelController()
         super.init()
 
@@ -40,6 +55,12 @@ final class AppLauncherFeature: NSObject {
                 includingClipboardHistoryCommand: self.settings.clipboardHistoryEnabled
             )
         }
+        androidEmulatorCatalog.onEmulatorsChanged = { [weak self] emulators in
+            self?.panelController.updateAndroidEmulators(emulators)
+        }
+        androidEmulatorCatalog.onUnavailable = { [weak self] in
+            self?.onAndroidCatalogUnavailable?()
+        }
         catalog.onUnavailable = { [weak self] in
             self?.onCatalogUnavailable?()
         }
@@ -52,6 +73,9 @@ final class AppLauncherFeature: NSObject {
                 self?.onOpenClipboardHistory?()
             }
         }
+        panelController.onActivateAndroidEmulator = { [weak self] emulator in
+            self?.activateAndroidEmulator(emulator)
+        }
     }
 
     func applySettings(shortcutsEnabled: Bool) {
@@ -61,11 +85,13 @@ final class AppLauncherFeature: NSObject {
             return
         }
 
+        androidEmulatorCatalog.updateSDKPath(settings.appLauncherAndroidSDKPath?.path)
         catalog.start()
         panelController.updateApplications(
             catalog.applications,
             includingClipboardHistoryCommand: settings.clipboardHistoryEnabled
         )
+        androidEmulatorCatalog.start()
         guard shortcutsEnabled else {
             globalHotKey?.stop()
             globalHotKey = nil
@@ -116,11 +142,12 @@ final class AppLauncherFeature: NSObject {
         globalHotKey?.stop()
         globalHotKey = nil
         catalog.stop()
+        androidEmulatorCatalog.stop()
         panelController.closePalette()
         launchGeneration &+= 1
         launchTask?.cancel()
         launchTask = nil
-        activeLaunchApplicationID = nil
+        activeLaunchItemID = nil
     }
 
     private func synchronizeShortcut() {
@@ -155,28 +182,83 @@ final class AppLauncherFeature: NSObject {
 
 
     func launch(_ application: AppLauncherApplication) {
+        let opener = self.opener
+        performLaunch(id: application.id, name: application.name) {
+            try await opener.open(application)
+        }
+    }
+
+    func activateAndroidEmulator(_ emulator: AppLauncherAndroidEmulator) {
+        let isRunning: Bool
+        if case .running = emulator.status {
+            isRunning = true
+        } else {
+            isRunning = false
+        }
+        let activity = isRunning ? "Stopping" : "Starting"
+        let action = isRunning ? "stop" : "start"
+        let successMessage: String
+        if isRunning {
+            successMessage = "Shutdown requested for Android AVD \(emulator.name)."
+        } else if emulator.adbURL == nil {
+            successMessage = "Launch requested for Android AVD \(emulator.name); boot status is unverified because ADB is unavailable."
+        } else {
+            successMessage = "Android AVD \(emulator.name) booted."
+        }
+        let manager = androidEmulatorManager
+        performLaunch(
+            id: "android:\(emulator.id)",
+            name: emulator.name,
+            progressMessage: "\(activity) Android AVD \(emulator.name)…",
+            successMessage: successMessage,
+            failureMessage: "Couldn’t \(action) Android AVD \(emulator.name)."
+        ) {
+            try await manager.activate(emulator)
+        }
+    }
+
+    private func performLaunch(
+        id: String,
+        name: String,
+        progressMessage: String? = nil,
+        successMessage: String? = nil,
+        failureMessage: String? = nil,
+        operation: @escaping @MainActor () async throws -> Void
+    ) {
         guard settings.appLauncherEnabled else { return }
         launchGeneration &+= 1
         let requestGeneration = launchGeneration
-        activeLaunchApplicationID = application.id
+        activeLaunchItemID = id
         launchTask?.cancel()
-        let opener = self.opener
 
         launchTask = Task { @MainActor [weak self] in
             do {
-                try await opener.open(application)
+                try await operation()
             } catch {
                 guard let self,
                       !Task.isCancelled,
                       self.launchGeneration == requestGeneration,
                       self.settings.appLauncherEnabled,
-                      self.activeLaunchApplicationID == application.id else {
+                      self.activeLaunchItemID == id else {
                     return
                 }
                 self.launchGeneration &+= 1
                 self.launchTask = nil
-                self.activeLaunchApplicationID = nil
-                self.onLaunchFailure?(application.name)
+                self.activeLaunchItemID = nil
+                let reportedFailure: String
+                if let commandError = error as? AppLauncherAndroidEmulatorCommandError {
+                    switch commandError {
+                    case .bootConfirmationTimedOut:
+                        reportedFailure = "Android AVD \(name) is still starting; Sidekick couldn’t confirm boot."
+                    case .emulatorExited(let status):
+                        reportedFailure = "Android AVD \(name) exited before boot completed (status \(status))."
+                    default:
+                        reportedFailure = failureMessage ?? "Couldn’t open \(name)."
+                    }
+                } else {
+                    reportedFailure = failureMessage ?? "Couldn’t open \(name)."
+                }
+                self.onLaunchFailure?(reportedFailure)
                 return
             }
 
@@ -184,12 +266,18 @@ final class AppLauncherFeature: NSObject {
                   !Task.isCancelled,
                   self.launchGeneration == requestGeneration,
                   self.settings.appLauncherEnabled,
-                  self.activeLaunchApplicationID == application.id else {
+                  self.activeLaunchItemID == id else {
                 return
             }
             self.launchGeneration &+= 1
             self.launchTask = nil
-            self.activeLaunchApplicationID = nil
+            self.activeLaunchItemID = nil
+            if let successMessage {
+                self.onLaunchSuccess?(successMessage)
+            }
+        }
+        if let progressMessage {
+            onLaunchProgress?(progressMessage)
         }
     }
 }

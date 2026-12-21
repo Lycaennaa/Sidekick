@@ -38,6 +38,7 @@ final class ToolsContentViewController: NSViewController {
     private weak var autoQuitView: AutoQuitSettingsView?
     private weak var linkRoutingView: LinkRoutingSettingsView?
     private weak var featuresView: FeaturesSettingsView?
+    private weak var androidView: AndroidSettingsView?
     private(set) var selectedPage: ToolsSettingsPage
     private var previousFeatureAvailability: [ToolsSettingsPage: Bool]?
     private var isWindowClosedForPageEviction = false
@@ -136,6 +137,7 @@ final class ToolsContentViewController: NSViewController {
         autoQuitView?.refresh()
         linkRoutingView?.refresh()
         featuresView?.refresh()
+        androidView?.refresh()
         if selectedPage == .permissions {
             permissionsView?.refresh()
         }
@@ -244,6 +246,8 @@ final class ToolsContentViewController: NSViewController {
             macCleanupView?.refresh()
         case .tunables:
             tunablesView?.refresh()
+        case .android:
+            androidView?.refresh()
         case .features:
             featuresView?.refresh()
         case .links:
@@ -272,6 +276,10 @@ final class ToolsContentViewController: NSViewController {
                 onOpenClipboardHistoryPermissionSettings: onOpenClipboardHistoryPermissionSettings
             )
             featuresView = view
+            content = view
+        case .android:
+            let view = AndroidSettingsView(settings: settings)
+            androidView = view
             content = view
         case .autoQuit:
             let view = AutoQuitSettingsView(controller: autoQuitController)

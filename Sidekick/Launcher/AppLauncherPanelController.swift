@@ -5,6 +5,7 @@ import Carbon.HIToolbox
 final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSSearchFieldDelegate {
     var onLaunchApplication: ((AppLauncherApplication) -> Void)?
     var onLaunchCommand: ((AppLauncherCommand) -> Void)?
+    var onActivateAndroidEmulator: ((AppLauncherAndroidEmulator) -> Void)?
     var onHiddenApplicationPathsChange: ((Set<String>) -> Void)?
 
     let panel: AppLauncherPanel
@@ -14,11 +15,12 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
     let tableView = AppLauncherTableView()
     private var applications: [AppLauncherApplication] = []
     private var includesClipboardHistoryCommand = false
+    private var androidEmulators: [AppLauncherAndroidEmulator] = []
     var rows: [AppLauncherPanelRow] = []
     let calculatorHistory: AppLauncherCalculatorHistoryStore
     var isShowingCalculatorHistory = false
     var hiddenApplicationPaths: Set<String> = []
-    private var showsHiddenApplications = false
+    var showsHiddenApplications = false
     private var scrollViewHeightConstraint: NSLayoutConstraint?
     private static let compactPanelHeight: CGFloat = 78
     private static let maximumResultsHeight: CGFloat = 310
@@ -83,6 +85,12 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         guard panel.isVisible else { return }
         updateResults(preservingSelection: selectedRowIdentifier)
     }
+    func updateAndroidEmulators(_ emulators: [AppLauncherAndroidEmulator]) {
+        androidEmulators = emulators
+        guard panel.isVisible else { return }
+        updateResults(preservingSelection: selectedRowIdentifier)
+    }
+
 
 
     func updateHiddenApplicationPaths(_ paths: Set<String>) {
@@ -141,6 +149,11 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
             onLaunchCommand?(command)
             return
         }
+        if let emulator = selectedAndroidEmulator {
+            closePalette()
+            onActivateAndroidEmulator?(emulator)
+            return
+        }
         guard let application = selectedApplication else { return }
         closePalette()
         onLaunchApplication?(application)
@@ -154,6 +167,14 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         }
         return application
     }
+    var selectedAndroidEmulator: AppLauncherAndroidEmulator? {
+        guard rows.indices.contains(tableView.selectedRow),
+              case .androidEmulator(let emulator) = rows[tableView.selectedRow] else {
+            return nil
+        }
+        return emulator
+    }
+
 
     var selectedCalculatorResult: AppLauncherCalculatorResult? {
         guard rows.indices.contains(tableView.selectedRow),
@@ -279,7 +300,11 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
             }
         } else {
             isShowingCalculatorHistory = false
-            rows = AppLauncherPanelRow.searchResults(
+            let androidEmulatorRows = AppLauncherSearch.androidEmulatorResults(
+                for: query,
+                in: androidEmulators
+            ).map(AppLauncherPanelRow.androidEmulator)
+            rows = androidEmulatorRows + AppLauncherPanelRow.searchResults(
                 query: query,
                 applications: applications,
                 hiddenApplicationPaths: hiddenApplicationPaths,
@@ -334,109 +359,6 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         )
     }
 
-    func makeContextMenu(for row: AppLauncherPanelRow? = nil) -> NSMenu {
-        let menu = NSMenu()
-
-        if let row {
-            switch row {
-            case .application(let application):
-                menu.addItem(menuItem(
-                    "Copy Path",
-                    action: #selector(copyApplicationPath(_:)),
-                    value: application.url.path
-                ))
-                menu.addItem(menuItem(
-                    "Reveal in Finder",
-                    action: #selector(revealApplicationInFinder(_:)),
-                    value: application.url.path
-                ))
-                menu.addItem(.separator())
-                let isHidden = hiddenApplicationPaths.contains(application.id)
-                menu.addItem(menuItem(
-                    isHidden ? "Unhide App" : "Hide from Launcher",
-                    action: #selector(toggleHiddenApplication(_:)),
-                    value: application.id
-                ))
-            case .calculator(let result, _):
-                appendCalculatorResultActions(to: menu, for: result)
-            case .command:
-                break
-            }
-        }
-
-        if !hiddenApplicationPaths.isEmpty {
-            if !menu.items.isEmpty { menu.addItem(.separator()) }
-            let showHiddenItem = menuItem(
-                "Show Hidden Apps",
-                action: #selector(toggleShowingHiddenApplications(_:)),
-                value: nil
-            )
-            showHiddenItem.state = showsHiddenApplications ? .on : .off
-            menu.addItem(showHiddenItem)
-            menu.addItem(menuItem(
-                "Restore All Hidden Apps",
-                action: #selector(restoreAllHiddenApplications(_:)),
-                value: nil
-            ))
-        }
-
-        appendCalculatorHistoryActions(to: menu)
-        appendCalculatorGuideAction(to: menu)
-        return menu
-    }
-
-    private func menuItem(_ title: String, action: Selector, value: Any?) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        item.target = self
-        item.representedObject = value
-        return item
-    }
-
-
-    private func refreshContextMenu() {
-        (panel.contentView as? AppLauncherSurfaceView)?.menu = makeContextMenu()
-    }
-
-    @objc private func copyApplicationPath(_ sender: NSMenuItem) {
-        guard let path = sender.representedObject as? String else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(path, forType: .string)
-    }
-
-    @objc private func revealApplicationInFinder(_ sender: NSMenuItem) {
-        guard let path = sender.representedObject as? String else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-    }
-
-    @objc private func toggleHiddenApplication(_ sender: NSMenuItem) {
-        guard let path = sender.representedObject as? String else { return }
-        var updatedPaths = hiddenApplicationPaths
-        if updatedPaths.contains(path) {
-            updatedPaths.remove(path)
-        } else {
-            updatedPaths.insert(path)
-        }
-        updateHiddenApplicationPaths(updatedPaths)
-        onHiddenApplicationPathsChange?(updatedPaths)
-    }
-
-    @objc private func toggleShowingHiddenApplications(_ sender: Any?) {
-        let selectedID = selectedRowIdentifier
-
-        showsHiddenApplications.toggle()
-        refreshContextMenu()
-        updateResults(preservingSelection: selectedID)
-    }
-
-    @objc private func restoreAllHiddenApplications(_ sender: Any?) {
-        guard !hiddenApplicationPaths.isEmpty else { return }
-        hiddenApplicationPaths = []
-        showsHiddenApplications = false
-        refreshContextMenu()
-        onHiddenApplicationPathsChange?([])
-        updateResults(preservingSelection: selectedRowIdentifier)
-
-    }
 
 
     private func moveSelection(by offset: Int) {

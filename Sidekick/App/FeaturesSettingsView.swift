@@ -151,7 +151,7 @@ final class FeaturesSettingsView: NSView {
             FeatureSetting(
                 identifier: "appLauncher",
                 title: "App launcher",
-                detail: "Search and open installed Mac apps from a keyboard shortcut or the menu bar.",
+                detail: "Search and open installed Mac apps or manage Android emulators from the launcher.",
                 isEnabled: { settings.appLauncherEnabled },
                 setEnabled: { settings.appLauncherEnabled = $0 }
             ),
@@ -418,6 +418,7 @@ final class FeaturesSettingsView: NSView {
             ? "Direct paste permission is granted."
             : "Permission needed: allow Sidekick in System Settings > Privacy & Security > Accessibility."
     }
+
 
     private func makeToggleRow(for feature: FeatureSetting) -> NSView {
         let title = NSTextField(labelWithString: feature.title)

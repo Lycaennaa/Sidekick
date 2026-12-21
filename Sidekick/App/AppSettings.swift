@@ -53,6 +53,7 @@ final class AppSettings {
         static let screenshotSaveAndCopyShortcut = "screenshotSaveAndCopyShortcut"
         static let appLauncherShortcut = "appLauncherShortcut"
         static let appLauncherHiddenApplicationPaths = "appLauncherHiddenApplicationPaths"
+        static let appLauncherAndroidSDKPath = "appLauncherAndroidSDKPath"
         static let musicAutoLaunchBlockingEnabled = "musicAutoLaunchBlockingEnabled"
         static let musicAutoLaunchReplacementURL = "musicAutoLaunchReplacementURL"
         static let appearance = "appearance"

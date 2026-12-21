@@ -32,6 +32,7 @@ enum AppLauncherPanelRow {
         case calculatorHistory(UUID)
         case application(String)
         case command(AppLauncherCommand)
+        case androidEmulator(String)
     }
 
     case calculator(AppLauncherCalculatorResult, isAlternative: Bool)
@@ -63,6 +64,7 @@ enum AppLauncherPanelRow {
             : []
         return calculatorRows + applicationRows + commandRows
     }
+    case androidEmulator(AppLauncherAndroidEmulator)
 
     var identifier: Identifier {
         switch self {
@@ -72,6 +74,8 @@ enum AppLauncherPanelRow {
             return .application(application.id)
         case .command(let command):
             return .command(command)
+        case .androidEmulator(let emulator):
+            return .androidEmulator(emulator.id)
         }
     }
 

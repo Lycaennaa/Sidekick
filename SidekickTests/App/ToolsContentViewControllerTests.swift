@@ -58,7 +58,7 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         XCTAssertEqual(createdPages.count, ToolsSettingsPage.allCases.count + 1)
         XCTAssertEqual(createdPages.last, .clipboard)
     }
-    func testSelectingSelectionPageShowsSelectionControls() throws {
+    func testSelectingSettingsPagesShowsSelectionAndAndroidControls() throws {
         let suiteName = "SelectionSettingsPageTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -126,6 +126,12 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
             reopenedNestedStacks.first { $0.identifier?.rawValue == "TextSelection.RunningApplications" }
         )
         XCTAssertFalse(reopenedApplicationStack.arrangedSubviews.isEmpty)
+        controller.select(.android)
+        controller.view.layoutSubtreeIfNeeded()
+        let androidPage = try XCTUnwrap(
+            controller.view.subviews.first(where: { $0.identifier?.rawValue == "Android" })
+        )
+        XCTAssertNotNil(findTextField("Android SDK path", in: androidPage))
     }
 
     func testClosingToolsWindowReleasesScreenshotSaveSettingsView() throws {

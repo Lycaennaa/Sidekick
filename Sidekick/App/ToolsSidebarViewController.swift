@@ -3,6 +3,7 @@ import AppKit
 enum ToolsSettingsPage: Int, CaseIterable {
     case clipboard
     case autoQuit
+    case android
     case screenshots
     case twitch
     case discord
@@ -38,6 +39,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
         case .selection: "Selection"
         case .features: "Features"
         case .regexBuilder: "Regex Builder"
+        case .android: "Android"
         }
     }
 
@@ -58,6 +60,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
         case .selection: "text.cursor"
         case .features: "switch.2"
         case .regexBuilder: "textformat.abc"
+        case .android: "cpu"
         }
     }
     @MainActor
@@ -81,7 +84,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
             settings.macArtifactCleanupEnabled
         case .selection:
             settings.textSelectionEnabled
-        case .appearance, .permissions, .tunables, .features, .regexBuilder:
+        case .android, .appearance, .permissions, .tunables, .features, .regexBuilder:
             true
         }
     }
