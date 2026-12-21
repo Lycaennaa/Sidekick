@@ -83,6 +83,15 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
             onScreenshotShortcutRecordingChanged: { _ in },
             onAppLauncherShortcutChange: { _ in true },
             onAppLauncherShortcutRecordingChanged: { _ in },
+            onClipboardHistoryShortcutChange: { _ in true },
+            onClipboardHistoryShortcutRecordingChanged: { _ in },
+            onClipboardHistoryDirectPasteChange: { _ in },
+            isClipboardHistoryPermissionGranted: { true },
+            onOpenClipboardHistoryPermissionSettings: {},
+            onPauseClipboardToasts: { _ in },
+            onResumeClipboardToasts: {},
+            clipboardToastStatus: { nil },
+            onCleanMarkdownNow: {},
             clearURLsClipboardAvailable: false,
             microphoneToastOptionsMenu: NSMenu(),
             outputVolumeMenu: NSMenu(),
@@ -159,6 +168,15 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
             onScreenshotShortcutRecordingChanged: { _ in },
             onAppLauncherShortcutChange: { _ in true },
             onAppLauncherShortcutRecordingChanged: { _ in },
+            onClipboardHistoryShortcutChange: { _ in true },
+            onClipboardHistoryShortcutRecordingChanged: { _ in },
+            onClipboardHistoryDirectPasteChange: { _ in },
+            isClipboardHistoryPermissionGranted: { true },
+            onOpenClipboardHistoryPermissionSettings: {},
+            onPauseClipboardToasts: { _ in },
+            onResumeClipboardToasts: {},
+            clipboardToastStatus: { nil },
+            onCleanMarkdownNow: {},
             clearURLsClipboardAvailable: false,
             microphoneToastOptionsMenu: NSMenu(),
             outputVolumeMenu: NSMenu(),
@@ -186,7 +204,11 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         let clipboardView = ClipboardSettingsView(
             settings: settings,
             imageOpeningApplicationPicker: picker,
-            clearURLsAvailable: false
+            clearURLsAvailable: false,
+            onPauseClipboardToasts: { _ in },
+            onResumeClipboardToasts: {},
+            clipboardToastStatus: { nil },
+            onCleanMarkdownNow: {},
         )
         clipboardView.frame = NSRect(x: 0, y: 0, width: 700, height: 600)
         clipboardView.layoutSubtreeIfNeeded()
@@ -215,7 +237,11 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         let clipboardView = ClipboardSettingsView(
             settings: settings,
             imageOpeningApplicationPicker: picker,
-            clearURLsAvailable: false
+            clearURLsAvailable: false,
+            onPauseClipboardToasts: { _ in },
+            onResumeClipboardToasts: {},
+            clipboardToastStatus: { nil },
+            onCleanMarkdownNow: {},
         )
         let formats = ClipboardImageFormat.availableForEncoding
         let expectedTitles = formats.map(\.displayName)
