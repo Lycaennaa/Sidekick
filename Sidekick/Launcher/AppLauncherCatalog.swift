@@ -5,45 +5,26 @@ final class AppLauncherCatalog {
     var onApplicationsChanged: (([AppLauncherApplication]) -> Void)?
     var onUnavailable: (() -> Void)?
 
-    private static let refreshIntervalNanoseconds: UInt64 = 2_000_000_000
-
-    private let discovery = LaunchServicesApplicationDiscovery.shared
-    private var refreshTask: Task<Void, Never>?
-    private var generation: UInt64 = 0
+    private let refreshLoop: AppLauncherCatalogRefreshLoop<[AppLauncherApplication]?>
     private var wasUnavailable = false
     private(set) var applications: [AppLauncherApplication] = []
 
+    init() {
+        let discovery = LaunchServicesApplicationDiscovery.shared
+        let refreshLoop = AppLauncherCatalogRefreshLoop<[AppLauncherApplication]?>(
+            interval: .seconds(2),
+            discover: { await discovery.applications() }
+        )
+        self.refreshLoop = refreshLoop
+        refreshLoop.onResult = { [weak self] applications in self?.receive(applications) }
+    }
+
     func start() {
-        guard refreshTask == nil else { return }
-
-        generation &+= 1
-        let currentGeneration = generation
-        let discovery = self.discovery
-        refreshTask = Task { [weak self, discovery] in
-            while !Task.isCancelled {
-                let updatedApplications = await discovery.applications()
-
-                guard !Task.isCancelled,
-                      let self,
-                      self.generation == currentGeneration,
-                      self.refreshTask != nil else {
-                    return
-                }
-                self.receive(updatedApplications)
-
-                do {
-                    try await Task.sleep(nanoseconds: Self.refreshIntervalNanoseconds)
-                } catch {
-                    return
-                }
-            }
-        }
+        refreshLoop.start()
     }
 
     func stop() {
-        generation &+= 1
-        refreshTask?.cancel()
-        refreshTask = nil
+        refreshLoop.stop()
         wasUnavailable = false
         applications = []
         onApplicationsChanged?([])

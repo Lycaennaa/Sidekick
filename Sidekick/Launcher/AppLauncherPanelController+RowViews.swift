@@ -10,6 +10,8 @@ extension AppLauncherPanelController {
                 isHistory: isShowingCalculatorHistory,
                 isAlternative: isAlternative
             )
+        case .androidEmulator(let emulator):
+            return AppLauncherAndroidEmulatorResultRowView(emulator: emulator)
         case .application(let application):
             return AppLauncherResultRowView(
                 application: application,
