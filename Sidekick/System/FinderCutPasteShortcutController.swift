@@ -378,9 +378,17 @@ private extension FinderCutPasteShortcutController {
     }
 
     private func handleTapDisabledEvent(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+        // The system disabled the tap (timeout, or user input). Re-enable
+        // directly here: `setEventTapEnabled` is a no-op while the flag still
+        // claims the tap is enabled, which is exactly the stuck state a
+        // timeout-disable leaves behind. If we cannot re-enable now, mark
+        // the flag honestly so the next `refreshApplicationState` actually
+        // calls `CGEvent.tapEnable` instead of believing the tap is on.
         if isFinderFrontmost, isAccessibilityTrusted(), let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: true)
             eventTapEnabled = true
+        } else {
+            eventTapEnabled = false
         }
         return Unmanaged.passUnretained(event)
     }
@@ -454,16 +462,25 @@ private extension FinderCutPasteShortcutController {
             ? nil
             : Unmanaged.passUnretained(event)
     }
-
     private func handleInitialFinderKeyDown(
         _ event: CGEvent,
         keyCode: Int64
     ) -> Unmanaged<CGEvent>? {
         var accessibilityBudget = FinderAccessibilityMessageBudget()
-        transaction.refreshCutIntent(isFinderActive: true, accessibilityBudget: &accessibilityBudget)
         let commandOnly = event.flags.contains(.maskCommand)
             && event.flags.intersection([.maskAlternate, .maskShift, .maskControl]).isEmpty
         let shortcutKey = FinderKeyboardShortcutTranslation.shortcutKey(for: event)
+        // Fast path: a keyDown that cannot be a Finder cut/paste shortcut must
+        // not pay Accessibility work inside the event tap. focusDisposition
+        // returns `.other` for `.other` keys anyway, and handleShortcut
+        // pass-throughs non-command keys without any side effect, so skipping
+        // the AX focus read here only changes nothing observable for those
+        // keys while keeping the tap callback cheap (and avoiding a tap
+        // timeout that would freeze clicks system-wide).
+        guard commandOnly && shortcutKey != .other else {
+            return Unmanaged.passUnretained(event)
+        }
+        transaction.refreshCutIntent(isFinderActive: true, accessibilityBudget: &accessibilityBudget)
         let processIdentifier = frontmostApplication()?.processIdentifier
         let focus = focusDisposition(
             for: shortcutKey,
