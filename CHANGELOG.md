@@ -26,6 +26,7 @@ User-visible changes are listed here. No public release tag exists yet.
 
 - Added recursive macOS metadata cleanup for enrolled folders on local internal or external physical disks and FUSE mounts, including network-backed FUSE; mounted disk images and other non-FUSE virtual or network volumes are rejected.
 - Add a Clean Now action for each enrolled location, using its configured mode and preserving the stability guard and permanent-delete confirmation.
+- Remove the status-menu toggle list (Clipboard Toast, image converter, ClearURLs, Markdown cleaner, Twitch Notifications, Microphone Toast, Music blocking/replacement, Duration); the menu keeps Twitch, Mute, Pause, and Clean Markdown Clipboard Now. Duration is set in Tunables; the other toggles live in Tools settings.
 
 ### Fixed
 

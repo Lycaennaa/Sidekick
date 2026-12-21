@@ -15,7 +15,7 @@ Sidekick runs in the macOS menu bar and requires macOS 15 or later.
 - Automatically clear converted clipboard images and remove their temporary files after a configurable delay, only while the conversion remains current.
 - Remove Markdown formatting or known tracking parameters from the clipboard.
 - Keep YouTube playlist parameters while cleaning URLs.
-- Pause clipboard toasts, change their display duration, and exclude apps from toast presentation.
+- Pause clipboard toasts, change their display duration, and exclude apps from toast presentation. The status menu keeps Twitch Live, Mute, Pause, and Clean Markdown Clipboard Now; other toggles live in Tools settings.
 
 ## Screenshots
 
