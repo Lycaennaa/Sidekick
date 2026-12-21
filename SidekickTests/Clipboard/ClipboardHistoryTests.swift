@@ -164,7 +164,7 @@ final class ClipboardHistoryTests: XCTestCase {
         let restoredEntries = try await restoredStore.entries()
         let restoredPayload = try await restoredStore.payload(for: entry.id)
 
-        XCTAssertEqual(restoredEntries.map(\\.id), [entry.id])
+        XCTAssertEqual(restoredEntries.map { $0.id }, [entry.id])
         XCTAssertEqual(restoredPayload, expectedSnapshot.payload)
     }
     func testRetentionEvictsOldestUnpinnedRecordAndPayloadFile() async throws {
@@ -262,8 +262,8 @@ final class ClipboardHistoryTests: XCTestCase {
     private func enrichment(text: String) -> ClipboardHistoryEnrichment {
         ClipboardHistoryEnrichment(
             typeIdentifiers: [NSPasteboard.PasteboardType.string.rawValue],
-            previewText: text,
             searchableContent: text,
+            previewText: text,
             recognizedImageText: "",
             imagePreviewData: nil,
             fileURLs: []
