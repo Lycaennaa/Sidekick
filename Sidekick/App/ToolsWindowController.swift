@@ -21,6 +21,10 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
         onClipboardHistoryDirectPasteChange: @escaping (Bool) -> Void,
         isClipboardHistoryPermissionGranted: @escaping () -> Bool,
         onOpenClipboardHistoryPermissionSettings: @escaping () -> Void,
+        onPauseClipboardToasts: @escaping (TimeInterval?) -> Void,
+        onResumeClipboardToasts: @escaping () -> Void,
+        clipboardToastStatus: @escaping () -> ClipboardToastState.Status?,
+        onCleanMarkdownNow: @escaping () -> Void,
         clearURLsClipboardAvailable: Bool,
         linkRoutingController: BrowserLinkRoutingController? = nil,
         microphoneToastOptionsMenu: NSMenu,
@@ -44,6 +48,10 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
             onClipboardHistoryDirectPasteChange: onClipboardHistoryDirectPasteChange,
             isClipboardHistoryPermissionGranted: isClipboardHistoryPermissionGranted,
             onOpenClipboardHistoryPermissionSettings: onOpenClipboardHistoryPermissionSettings,
+            onPauseClipboardToasts: onPauseClipboardToasts,
+            onResumeClipboardToasts: onResumeClipboardToasts,
+            clipboardToastStatus: clipboardToastStatus,
+            onCleanMarkdownNow: onCleanMarkdownNow,
             clearURLsClipboardAvailable: clearURLsClipboardAvailable,
             linkRoutingController: linkRoutingController,
             microphoneToastOptionsMenu: microphoneToastOptionsMenu,
@@ -111,6 +119,7 @@ final class ToolsWindowController: NSWindowController, NSWindowDelegate {
         window?.deminiaturize(nil)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
+        contentController.refreshViews()
     }
 
     func refreshSettings() {
