@@ -13,7 +13,7 @@ final class RegexBuilderView: NSView {
     /// Debounced matching: hand-edited patterns can be catastrophic
     /// (nested quantifiers), so matching runs off the main thread after
     /// a quiet period, and only the newest generation may render.
-    private var matchWorkItem: DispatchWorkItem?
+    private var matchTask: Task<Void, Never>?
     private var matchGeneration = 0
 
     let presetTableView = NSTableView()
@@ -376,35 +376,44 @@ extension RegexBuilderView {
 
     /// Debounce matching so a catastrophic hand-edited pattern does
     /// not freeze the main thread on every keystroke. The match runs
-    /// on a background queue; only the newest generation renders.
+    /// off the main actor; only the newest generation renders.
     private func scheduleMatch(pattern: String) {
-        matchWorkItem?.cancel()
+        matchTask?.cancel()
         matchGeneration += 1
         let generation = matchGeneration
         let text = testTextView.string
         let caseInsensitive = state.caseInsensitive
         let handEdited = state.patternIsHandEdited
-        let work = DispatchWorkItem(qos: .userInitiated) { [weak self] in
-            let result = RegexBuilder.match(
+        matchTask = Task(priority: .userInitiated) { [weak self] in
+            // Debounce on the main actor (cheap; just waits), then run
+            // the potentially expensive match off the main actor so a
+            // catastrophic hand-edited pattern cannot freeze the UI.
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, let self else { return }
+            let result = await Self.matchOffMainActor(
                 in: text, pattern: pattern, caseInsensitive: caseInsensitive)
-            DispatchQueue.main.async { [weak self] in
-                guard let self, generation == self.matchGeneration else { return }
-                if handEdited {
-                    self.explanationLabel.stringValue = result.isValid
-                        ? "Hand-edited pattern."
-                        : "This pattern cannot be used. Check the pattern for a typo."
-                }
-                self.refreshStatus(pattern: pattern, ranges: result.ranges, isValid: result.isValid)
-                self.refreshPreview(ranges: result.ranges)
+            guard !Task.isCancelled, generation == self.matchGeneration else { return }
+            if handEdited {
+                self.explanationLabel.stringValue = result.isValid
+                    ? "Hand-edited pattern."
+                    : "This pattern cannot be used. Check the pattern for a typo."
             }
+            self.refreshStatus(pattern: pattern, ranges: result.ranges, isValid: result.isValid)
+            self.refreshPreview(ranges: result.ranges)
         }
-        matchWorkItem = work
-        // Debounce on the main queue (cheap; just schedules), then run
-        // the potentially expensive match on a background queue so a
-        // catastrophic hand-edited pattern cannot freeze the UI.
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150)) {
-            DispatchQueue.global(qos: .userInitiated).async(execute: work)
-        }
+    }
+
+    /// Runs `RegexBuilder.match` off the main actor without inheriting
+    /// the caller's isolation. The closure is nonisolated and captures
+    /// only `Sendable` values, so the child task runs on the global
+    /// executor; cancellation is handled by the owning `matchTask`.
+    nonisolated private static func matchOffMainActor(
+        in text: String, pattern: String, caseInsensitive: Bool
+    ) async -> (isValid: Bool, ranges: [NSRange]) {
+        await Task(priority: .userInitiated) {
+            RegexBuilder.match(
+                in: text, pattern: pattern, caseInsensitive: caseInsensitive)
+        }.value
     }
 
     private func refreshStatus(pattern: String, ranges: [NSRange], isValid: Bool) {
