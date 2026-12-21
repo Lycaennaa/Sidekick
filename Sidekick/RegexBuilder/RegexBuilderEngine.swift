@@ -2,7 +2,7 @@ import Foundation
 
 /// One plain-language piece of a pattern. Every case renders itself, so the
 /// view only ever manipulates choices, never regex syntax.
-enum RegexPart: Equatable, Sendable {
+nonisolated enum RegexPart: Equatable, Sendable {
     /// Matches this text exactly, with regex metacharacters escaped.
     case literal(String)
     /// Matches one letter, digit, or underscore.
@@ -154,7 +154,7 @@ enum RegexPart: Equatable, Sendable {
 }
 
 /// How many times the previous part may repeat.
-enum RegexQuantifier: Equatable, Sendable {
+nonisolated enum RegexQuantifier: Equatable, Sendable {
     case exactly(Int)
     case atLeast(Int)
     case between(Int, Int)
@@ -191,7 +191,7 @@ enum RegexQuantifier: Equatable, Sendable {
 }
 
 /// One step in the pattern: a part plus an optional repeat.
-struct RegexStep: Equatable, Sendable {
+nonisolated struct RegexStep: Equatable, Sendable {
     var part: RegexPart
     var quantifier: RegexQuantifier?
 
@@ -236,7 +236,7 @@ enum RegexBuilder {
     /// One compile of a pattern, returning both whether it compiled and
     /// the match ranges. Callers that need validity and ranges derive
     /// both from this single build instead of compiling twice.
-    static func match(
+    nonisolated static func match(
         in text: String, pattern: String, caseInsensitive: Bool = false
     ) -> (isValid: Bool, ranges: [NSRange]) {
         guard !pattern.isEmpty,
@@ -336,7 +336,7 @@ enum RegexBuilder {
 }
 
 private extension NSRegularExpression {
-    static func make(withPattern pattern: String, caseInsensitive: Bool = false) -> NSRegularExpression? {
+    nonisolated static func make(withPattern pattern: String, caseInsensitive: Bool = false) -> NSRegularExpression? {
         var options: NSRegularExpression.Options = [.anchorsMatchLines]
         if caseInsensitive { options.insert(.caseInsensitive) }
         return try? NSRegularExpression(pattern: pattern, options: options)
