@@ -34,22 +34,17 @@ func installStatusMenu() {
         statusMenuController = StatusMenuController(
             settings: settings,
             appLauncherFeature: appLauncherFeature,
-            clearURLsClipboardAvailable: clipboardClearURLsController != nil,
             onShowTools: { [weak self] in self?.showTools() },
             onShowAutoQuit: { [weak self] in self?.showAutoQuitTools() },
             onCleanMarkdown: { [weak self] in self?.cleanMarkdownClipboard() },
-            onCaptureScreen: { [weak self] in
-                self?.captureScreenshotToClipboard(cursorOverride: nil, mode: .copy)
-            },
-            onToggleTwitchNotifications: { [weak self] in
-                guard let self, self.settings.notificationFeaturesEnabled else { return }
-                self.settings.twitchNotificationsEnabled.toggle()
-            },
             onPause: { [weak clipboardToastController] interval in
                 clipboardToastController?.pause(for: interval)
             },
             onResume: { [weak clipboardToastController] in
                 clipboardToastController?.resume()
+            },
+            onCaptureScreen: { [weak self] in
+                self?.captureScreenshotToClipboard(cursorOverride: nil, mode: .copy)
             },
             onHideMicrophoneToast: { [weak self] interval in
                 guard let self else { return }
@@ -67,7 +62,6 @@ func installStatusMenu() {
         )
     }
 
-
     func refreshStatusMenu() {
         let state: StatusMenuController.ToolState
         switch clipboardToastController?.status {
@@ -80,5 +74,4 @@ func installStatusMenu() {
         }
         statusMenuController?.refresh(toolState: state)
     }
-
 }
