@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import XCTest
 
 private actor ClipboardHistoryEnrichmentCounter {
@@ -11,6 +12,10 @@ private actor ClipboardHistoryEnrichmentCounter {
     func value() -> Int {
         calls
     }
+}
+
+private enum LegacySeedingError: Error {
+    case sealingFailed
 }
 
 @MainActor
@@ -129,6 +134,179 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(entries.map(\.id), [firstEntry.id, secondEntry.id])
         XCTAssertEqual(enrichmentCalls, 0)
         XCTAssertEqual(recordCount, 2)
+    }
+
+    // The same text copied from a different app carries different
+    // representations (extra HTML, trailing newline); it must still
+    // dedup against the existing entry instead of adding a second one.
+    func testCrossAppTextDuplicateWithExtraRepresentationsDedups() async throws {
+        let (store, directory, _, _) = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let authorization = ClipboardHistoryCaptureAuthorization()
+        let generation = authorization.enable()
+        let helloEnrichment = enrichment(text: "hello")
+        let firstResult = try await store.record(
+            snapshot(text: "hello", capturedAt: Date(timeIntervalSince1970: 1)),
+            enrichment: { helloEnrichment },
+            authorization: authorization,
+            generation: generation
+        )
+        let first = try XCTUnwrap(firstResult)
+        let enrichmentCounter = ClipboardHistoryEnrichmentCounter()
+        let duplicateResult = try await store.record(
+            richTextSnapshot(text: "hello\n", capturedAt: Date(timeIntervalSince1970: 2)),
+            enrichment: {
+                await enrichmentCounter.increment()
+                return helloEnrichment
+            },
+            authorization: authorization,
+            generation: generation
+        )
+        let duplicate = try XCTUnwrap(duplicateResult)
+        let enrichmentCalls = await enrichmentCounter.value()
+        XCTAssertEqual(enrichmentCalls, 0)
+        let entries = try await store.entries()
+        let recordCount = try FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil
+        ).filter { $0.lastPathComponent.hasSuffix(".record.enc") }.count
+        XCTAssertEqual(duplicate.id, first.id)
+        XCTAssertEqual(duplicate.capturedAt, Date(timeIntervalSince1970: 2))
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(recordCount, 1)
+    }
+
+    // Entries written before canonical fingerprints existed keep the
+    // exact-byte fingerprint. A re-copy of the same text with different
+    // representations must still dedup against them and upgrade the
+    // stored fingerprint, so the next capture hits the fast path.
+    func testLegacyEntryDedupsByCanonicalTextAndUpgradesFingerprint() async throws {
+        let (store, directory, keychain, account) = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let authorization = ClipboardHistoryCaptureAuthorization()
+        let generation = authorization.enable()
+        let legacySnapshot = snapshot(text: "legacy item", capturedAt: Date(timeIntervalSince1970: 1))
+        let legacyEntry = try await seedLegacyEntry(
+            snapshot: legacySnapshot,
+            directory: directory,
+            keychain: keychain,
+            account: account
+        )
+        _ = try XCTUnwrap(legacyEntry)
+
+        let legacyEnrichment = enrichment(text: "legacy item")
+        let duplicateResult = try await store.record(
+            richTextSnapshot(text: "legacy item", capturedAt: Date(timeIntervalSince1970: 2)),
+            enrichment: { legacyEnrichment },
+            authorization: authorization,
+            generation: generation
+        )
+        let duplicate = try XCTUnwrap(duplicateResult)
+        XCTAssertEqual(duplicate.id, legacyEntry.id)
+        XCTAssertEqual(duplicate.capturedAt, Date(timeIntervalSince1970: 2))
+        let entries = try await store.entries()
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(entries.first?.id, legacyEntry.id)
+        let recordCount = try FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil
+        ).filter { $0.lastPathComponent.hasSuffix(".record.enc") }.count
+        XCTAssertEqual(recordCount, 1)
+
+        // A second capture must hit the upgraded canonical fingerprint.
+        let againResult = try await store.record(
+            snapshot(text: "legacy item", capturedAt: Date(timeIntervalSince1970: 3)),
+            enrichment: { legacyEnrichment },
+            authorization: authorization,
+            generation: generation
+        )
+        let again = try XCTUnwrap(againResult)
+        XCTAssertEqual(again.id, legacyEntry.id)
+        let finalEntries = try await store.entries()
+        XCTAssertEqual(finalEntries.count, 1)
+    }
+
+    // Write one entry exactly as the pre-canonical-fingerprint version
+    // did: the entry's payloadFingerprint is the SHA-256 of the
+    // PropertyList-encoded payload, and the record file is sealed with
+    // the store's key. prepare() writes that key, then this helper reads
+    // it back and rewrites the index and record with the legacy format.
+    private func seedLegacyEntry(
+        snapshot: ClipboardHistoryCaptureSnapshot,
+        directory: URL,
+        keychain: KeychainStore,
+        account: String
+    ) async throws -> ClipboardHistoryEntry {
+        let keyData = try await keychain.read(account: account)
+        let keyBase64 = try XCTUnwrap(keyData, "Encryption key must exist")
+        let keyBytes = try XCTUnwrap(Data(base64Encoded: keyBase64), "Key must be 32 bytes")
+        XCTAssertEqual(keyBytes.count, 32)
+        let key = SymmetricKey(data: keyBytes)
+        let id = UUID()
+        let payloadData = try legacyEncoder.encode(snapshot.payload)
+        let entry = ClipboardHistoryEntry(
+            id: id,
+            capturedAt: snapshot.capturedAt,
+            sourceApplicationName: snapshot.sourceApplicationName,
+            sourceBundleIdentifier: snapshot.sourceBundleIdentifier,
+            typeIdentifiers: [NSPasteboard.PasteboardType.string.rawValue],
+            searchableContent: "legacy item",
+            previewText: "legacy item",
+            recognizedImageText: "",
+            imagePreviewData: nil,
+            fileURLs: [],
+            payloadFingerprint: Data(SHA256.hash(data: payloadData)),
+            isPinned: false
+        )
+        let recordURL = directory.appendingPathComponent("\(id.uuidString).record.enc")
+        try seal(payloadData, key: key, aad: Data(id.uuidString.utf8))
+            .write(to: recordURL, options: .atomic)
+        let indexData = try legacyEncoder.encode(
+            ClipboardHistoryIndex(version: 1, entries: [entry])
+        )
+        try seal(indexData, key: key, aad: Data("sidekick.clipboard-history.index.v1".utf8))
+            .write(to: directory.appendingPathComponent("index.enc"), options: .atomic)
+        return entry
+    }
+
+    private var legacyEncoder: PropertyListEncoder {
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        return encoder
+    }
+
+    private func seal(_ data: Data, key: SymmetricKey, aad: Data) throws -> Data {
+        guard let combined = try AES.GCM.seal(data, using: key, authenticating: aad).combined else {
+            throw LegacySeedingError.sealingFailed
+        }
+        return combined
+    }
+
+    func testDifferentTextIsNotDeduped() async throws {
+        let (store, directory, _, _) = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let authorization = ClipboardHistoryCaptureAuthorization()
+        let generation = authorization.enable()
+        let helloEnrichment = enrichment(text: "hello")
+        let goodbyeEnrichment = enrichment(text: "goodbye")
+        let firstResult = try await store.record(
+            snapshot(text: "hello", capturedAt: Date(timeIntervalSince1970: 1)),
+            enrichment: { helloEnrichment },
+            authorization: authorization,
+            generation: generation
+        )
+        let firstEntry = try XCTUnwrap(firstResult)
+        let secondResult = try await store.record(
+            richTextSnapshot(text: "goodbye", capturedAt: Date(timeIntervalSince1970: 2)),
+            enrichment: { goodbyeEnrichment },
+            authorization: authorization,
+            generation: generation
+        )
+        let secondEntry = try XCTUnwrap(secondResult)
+        XCTAssertNotEqual(secondEntry.id, firstEntry.id)
+        let entries = try await store.entries()
+        XCTAssertEqual(entries.count, 2)
     }
 
     func testRestoredBackupUsesKeychainKeyToReadEncryptedPayload() async throws {
@@ -256,6 +434,29 @@ final class ClipboardHistoryTests: XCTestCase {
             capturedAt: capturedAt,
             sourceApplicationName: "Clipboard History Test",
             sourceBundleIdentifier: "com.example.clipboard-history-test"
+        )
+    }
+
+    private func richTextSnapshot(
+        text: String,
+        capturedAt: Date = Date()
+    ) -> ClipboardHistoryCaptureSnapshot {
+        ClipboardHistoryCaptureSnapshot(
+            payload: ClipboardHistoryPayload(items: [
+                ClipboardHistoryPasteboardItem(representations: [
+                    ClipboardHistoryRepresentation(
+                        typeIdentifier: NSPasteboard.PasteboardType.string.rawValue,
+                        data: Data(text.utf8)
+                    ),
+                    ClipboardHistoryRepresentation(
+                        typeIdentifier: NSPasteboard.PasteboardType.html.rawValue,
+                        data: Data("<p>\(text)</p>".utf8)
+                    )
+                ])
+            ]),
+            capturedAt: capturedAt,
+            sourceApplicationName: "Rich Text Source",
+            sourceBundleIdentifier: "com.example.rich-text"
         )
     }
 

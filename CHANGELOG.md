@@ -29,6 +29,7 @@ User-visible changes are listed here. No public release tag exists yet.
 - Remove the status-menu toggle list (Clipboard Toast, image converter, ClearURLs, Markdown cleaner, Twitch Notifications, Microphone Toast, Music blocking/replacement, Duration); the menu keeps Twitch, Mute, Pause, and Clean Markdown Clipboard Now. Duration is set in Tunables; the other toggles live in Tools settings.
 
 ### Fixed
+- Deduplicate clipboard history by normalized text instead of exact bytes, so the same text copied from different apps (with extra HTML/RTF representations, UTF-16 vs UTF-8, or trailing newlines) updates the existing entry instead of creating a duplicate.
 
 - Use remount-stable source identities for FUSE volumes, migrating saved roots only when their UUID still matches the mounted volume.
 - Hide AVIF output on macOS versions without an ImageIO AVIF encoder and use WebP as the effective output format.
