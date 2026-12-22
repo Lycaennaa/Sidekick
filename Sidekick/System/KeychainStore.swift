@@ -49,20 +49,37 @@ actor KeychainStore {
     // A new namespace intentionally leaves legacy app-scoped items untouched.
     nonisolated private static let defaultService = "com.lycaennaa.sidekick.twitch-token.v4"
     nonisolated private let service: String
+    // Test schemes set SIDEKICK_DISABLE_KEYCHAIN_UI so no Keychain prompt can
+    // appear while the test host runs the real app. This only suppresses UI:
+    // operations still go through SecItem with interaction disallowed, and
+    // items created by this code identity remain silently readable.
+    nonisolated private let allowsUserInteraction: Bool
 
     private struct Record: Sendable {
         let value: String
         let marker: Data?
     }
 
-    init(service: String = KeychainStore.defaultService) {
+    init(
+        service: String = KeychainStore.defaultService,
+        allowsUserInteraction: Bool? = nil
+    ) {
         self.service = service
+        // Read the environment at construction, not once per process, so a
+        // store built in a test scheme is suppressed and one built in
+        // production is not. Explicit injection wins for tests of the gate.
+        self.allowsUserInteraction = allowsUserInteraction
+            ?? (ProcessInfo.processInfo.environment["SIDEKICK_DISABLE_KEYCHAIN_UI"] != "1")
+    }
+
+    private func allowsAuthenticationUI(for authenticationReason: String?) -> Bool {
+        authenticationReason != nil && allowsUserInteraction
     }
 
     func read(account: String, authenticationReason: String? = nil) throws -> String? {
         try readRecord(
             account: account,
-            allowsAuthenticationUI: authenticationReason != nil,
+            allowsAuthenticationUI: allowsAuthenticationUI(for: authenticationReason),
             authenticationReason: authenticationReason
         )?.value
     }
@@ -85,7 +102,7 @@ actor KeychainStore {
         guard let data = value.data(using: .utf8) else {
             throw KeychainStoreError.invalidData
         }
-        let allowsAuthenticationUI = authenticationReason != nil
+        let allowsAuthenticationUI = allowsAuthenticationUI(for: authenticationReason)
 
         // The marker below makes this re-read a compare-and-swap boundary after async validation.
         let current = try readRecord(
@@ -263,4 +280,5 @@ actor KeychainStore {
             kSecAttrAccount as String: account
         ]
     }
+
 }
