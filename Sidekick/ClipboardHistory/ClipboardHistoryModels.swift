@@ -40,7 +40,7 @@ nonisolated struct ClipboardHistoryEntry: Codable, Hashable, Identifiable, Senda
     let recognizedImageText: String
     let imagePreviewData: Data?
     let fileURLs: [String]
-    let payloadFingerprint: Data
+    var payloadFingerprint: Data
     var isPinned: Bool
 
     var searchableText: String {
