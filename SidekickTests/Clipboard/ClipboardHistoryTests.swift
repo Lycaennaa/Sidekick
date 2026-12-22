@@ -391,7 +391,12 @@ final class ClipboardHistoryTests: XCTestCase {
         keychain: KeychainStore,
         account: String
     ) {
+        // #filePath is SidekickTests/Clipboard/…: three deletions reach the repo
+        // root, so artifacts stay out of the XcodeGen source tree (a stray
+        // build/ under SidekickTests/ gets packaged as test resources and
+        // collides on Resources/index.enc).
         let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
         let directory = root.appendingPathComponent(

@@ -445,6 +445,8 @@ schemes:
       targets:
         - name: sidekickTests
           parallelizable: true
+      environmentVariables:
+        SIDEKICK_DISABLE_KEYCHAIN_UI: "1"
     archive:
       config: Release
   finderSyncExtension:
@@ -474,4 +476,5 @@ schemes:
         - name: sidekickTests
           parallelizable: false
       environmentVariables:
+        SIDEKICK_DISABLE_KEYCHAIN_UI: "1"
         SIDEKICK_RUN_NETWORK_TESTS: "1"

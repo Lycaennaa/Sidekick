@@ -25,6 +25,52 @@ final class KeychainStoreTests: XCTestCase {
         XCTAssertEqual(readToken, "newer-token")
     }
 
+    func testPromptingOperationsStaySilentWhenUserInteractionDisabled() async throws {
+        let account = "test.twitch.no-prompt.\(UUID().uuidString)"
+        let store = KeychainStore(allowsUserInteraction: false)
+        addTeardownBlock {
+            try await store.delete(account: account)
+        }
+
+        try await store.write(
+            "silent-token",
+            replacing: nil,
+            account: account,
+            authenticationReason: "Allow Sidekick to access your Twitch token."
+        )
+        let promptedToken = try await store.promptForAccess(account: account)
+        let readToken = try await store.read(account: account)
+        XCTAssertEqual(promptedToken, "silent-token")
+        XCTAssertEqual(readToken, "silent-token")
+    }
+
+    // The default store must stay silent too: the test schemes set
+    // SIDEKICK_DISABLE_KEYCHAIN_UI=1, and production callers (AppDelegate's
+    // Twitch/clipboard-history stores) cannot be injected, so this is the
+    // only path that covers the scheme wiring. This file only runs under
+    // those two schemes, so a missing variable is a broken scheme, not a
+    // skip: fail loudly rather than pass vacuously.
+    func testDefaultStoreStaysSilentInTestScheme() async throws {
+        guard ProcessInfo.processInfo.environment["SIDEKICK_DISABLE_KEYCHAIN_UI"] == "1" else {
+            XCTFail("SIDEKICK_DISABLE_KEYCHAIN_UI must be 1 in test schemes (project.yml).")
+            return
+        }
+        let account = "test.twitch.default-no-prompt.\(UUID().uuidString)"
+        let store = KeychainStore()
+        addTeardownBlock {
+            try await store.delete(account: account)
+        }
+
+        try await store.write(
+            "default-token",
+            replacing: nil,
+            account: account,
+            authenticationReason: "Allow Sidekick to access your Twitch token."
+        )
+        let promptedToken = try await store.promptForAccess(account: account)
+        XCTAssertEqual(promptedToken, "default-token")
+    }
+
     func testCancelledAuthorizationAtMutationBoundaryPreservesExistingItem() async throws {
         let account = "test.twitch.cancelled-boundary.\(UUID().uuidString)"
         let store = KeychainStore()
