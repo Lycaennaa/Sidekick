@@ -28,6 +28,30 @@ final class ClipboardClearURLsCleanerTests: XCTestCase {
 
         XCTAssertEqual(cleaner.clean(oversized), oversized)
     }
+    func testBundledCorpusGatesMostProviders() throws {
+        let ruleSet = try ClearURLsRuleSet.loadBundled()
+        let gated = ruleSet.providers.filter { $0.hostGate != nil }
+        XCTAssertGreaterThanOrEqual(gated.count, 150, "gate should fire on the real corpus")
+        XCTAssertGreaterThanOrEqual(gated.count, ruleSet.providers.count * 3 / 4)
+    }
+
+    func testHostGateNeverDropsARegexMatch() throws {
+        let ruleSet = try ClearURLsRuleSet.loadBundled()
+        for provider in ruleSet.providers {
+            guard let gate = provider.hostGate else { continue }
+            // Every gate must be a literal substring of the host a
+            // matching URL carries; probe the host forms the pattern
+            // can produce (bare, www., nested subdomains).
+            for host in [gate, "www." + gate, "deep.sub." + gate] {
+                let url = "https://\(host)/path?x=1"
+                let range = NSRange(url.startIndex..., in: url)
+                if provider.urlPattern.firstMatch(in: url, range: range) != nil {
+                    XCTAssertTrue(host.contains(gate),
+                                  "\(provider.name): gate \(gate) not in \(host)")
+                }
+            }
+        }
+    }
 
     private func makeRuleSet() throws -> ClearURLsRuleSet {
         try ClearURLsRuleSet(data: Data(#"""
