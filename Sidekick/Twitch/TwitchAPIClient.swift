@@ -19,6 +19,9 @@ struct TwitchAPIClient: Sendable {
         let accessToken: String
         let clientID: String
         let userID: String
+        /// Seconds until the token expires, from the validate
+        /// response. `nil` when the server did not report one.
+        let expiresIn: Int?
     }
 
     struct ProfileImageResult: Sendable {
@@ -102,7 +105,8 @@ extension TwitchAPIClient {
         return Session(
             accessToken: accessToken,
             clientID: validation.clientID,
-            userID: validation.userID
+            userID: validation.userID,
+            expiresIn: validation.expiresIn
         )
     }
 
@@ -392,7 +396,10 @@ extension TwitchAPIClient {
         maximumBytes: Int
     ) async throws -> (Data, HTTPURLResponse) {
         do {
-            let (bytes, response) = try await session.bytes(
+            // Stream the body and abort the moment the cap is crossed, so a
+            // misbehaving server cannot allocate an unbounded response
+            // before the size check runs.
+            let (stream, response) = try await session.bytes(
                 for: request,
                 delegate: TwitchHTTPSRedirectDelegate()
             )
@@ -400,12 +407,11 @@ extension TwitchAPIClient {
                 throw APIError.invalidResponse
             }
             try validate(httpResponse)
-
             var data = Data()
-            data.reserveCapacity(min(maximumBytes, max(0, Int(httpResponse.expectedContentLength))))
-            for try await byte in bytes {
-                guard data.count < maximumBytes else { throw APIError.invalidResponse }
+            data.reserveCapacity(min(maximumBytes, 64 * 1_024))
+            for try await byte in stream {
                 data.append(byte)
+                if data.count > maximumBytes { throw APIError.invalidResponse }
             }
             return (data, httpResponse)
         } catch is CancellationError {

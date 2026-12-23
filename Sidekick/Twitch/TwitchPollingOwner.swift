@@ -3,6 +3,12 @@ import UserNotifications
 
 @MainActor
 final class TwitchPollingOwner {
+    /// Fallback reuse window when the server does not report
+    /// `expires_in`; otherwise the reported lifetime minus a safety
+    /// margin is used.
+    private static let fallbackSessionLifetime: TimeInterval = 30 * 60
+    private static let sessionExpirySafetyMargin: TimeInterval = 60
+
     struct Dependencies: Sendable {
         let authenticate: @Sendable (String) async throws -> TwitchAPIClient.Session
         let followedStreams: @Sendable (TwitchAPIClient.Session) async throws -> [TwitchFollowedStream]
@@ -109,6 +115,7 @@ final class TwitchPollingOwner {
 
     private let dependencies: Dependencies
     private let authorization: TwitchNotificationAuthorization
+    private var cachedSession: (token: String, session: TwitchAPIClient.Session, expiresAt: Date)?
     private var task: Task<Void, Never>?
     private var pollIntervalSleepTask: Task<Void, Error>?
     private var pollIntervalSleepGeneration: UInt64 = 0
@@ -285,7 +292,16 @@ extension TwitchPollingOwner {
 
     private func fetchAndDeliver(token: String, generation: UInt64, callbacks: Callbacks) async throws {
         guard isCurrent(generation) else { throw CancellationError() }
-        let session = try await dependencies.authenticate(token)
+        let session: TwitchAPIClient.Session
+        if let cached = cachedSession, cached.token == token, Date() < cached.expiresAt {
+            session = cached.session
+        } else {
+            session = try await dependencies.authenticate(token)
+            let lifetime = session.expiresIn.map { TimeInterval($0) }
+                .map { max(0, $0 - Self.sessionExpirySafetyMargin) }
+                ?? Self.fallbackSessionLifetime
+            cachedSession = (token, session, Date().addingTimeInterval(lifetime))
+        }
         guard isCurrent(generation) else { throw CancellationError() }
         let streams = try await dependencies.followedStreams(session)
         guard isCurrent(generation) else { throw CancellationError() }
@@ -319,6 +335,7 @@ extension TwitchPollingOwner {
     ) -> Bool {
         switch error {
         case .invalidToken:
+            cachedSession = nil
             onStatus(.invalidOAuthToken, generation)
             return false
         case .missingFollowedStreamsScope:
