@@ -47,6 +47,17 @@ enum AppLauncherCalculatorTimeZoneParser {
         "sydney": ["Australia/Sydney"],
         "auckland": ["Pacific/Auckland"]
     ]
+    // Built once from knownTimeZoneIdentifiers; keys are lowercased
+    // last-segment names with underscores expanded to spaces.
+    private static let zoneIdentifiersByLastSegment: [String: [String]] = {
+        var index: [String: [String]] = [:]
+        for identifier in TimeZone.knownTimeZoneIdentifiers {
+            guard let last = identifier.split(separator: "/").last else { continue }
+            let key = last.replacingOccurrences(of: "_", with: " ").lowercased()
+            index[key, default: []].append(identifier)
+        }
+        return index
+    }()
 
     static func results(
         for query: String,
@@ -136,19 +147,21 @@ enum AppLauncherCalculatorTimeZoneParser {
         locale: Locale,
         preferred: TimeZone
     ) -> [ZoneMatch] {
+        // Locale-independent lowercasing: the static index keys are
+        // built the same way, and zone names are ASCII. Locale-aware
+        // folding (e.g. Turkish I -> ı) would miss index entries.
         let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "_", with: " ")
-            .lowercased(with: locale)
+            .lowercased()
 
         if normalized == "local" || normalized == "here" {
             return [ZoneMatch(zone: preferred, label: "local time")]
         }
 
+        // Fallback index built once: last path segment, lowercased,
+        // underscores expanded — mirrors the previous per-query filter.
         let identifiers = zoneIdentifiersByAlias[normalized]
-            ?? TimeZone.knownTimeZoneIdentifiers.filter {
-                $0.split(separator: "/").last?.replacingOccurrences(of: "_", with: " ")
-                    .localizedCaseInsensitiveCompare(normalized) == .orderedSame
-            }
+            ?? Self.zoneIdentifiersByLastSegment[normalized] ?? []
         var zones = identifiers.compactMap(TimeZone.init(identifier:))
         if zones.isEmpty, let abbreviation = TimeZone(abbreviation: normalized.uppercased()) {
             zones = [abbreviation]
