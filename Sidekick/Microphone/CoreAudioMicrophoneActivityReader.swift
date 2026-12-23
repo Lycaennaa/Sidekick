@@ -1,7 +1,7 @@
 import CoreAudio
 import Foundation
 
-struct CoreAudioMicrophoneActivityReader {
+final class CoreAudioMicrophoneActivityReader {
     typealias ObjectIDsReader = (
         AudioObjectID,
         AudioObjectPropertySelector,
@@ -43,13 +43,88 @@ struct CoreAudioMicrophoneActivityReader {
     }
 
     private let dependencies: Dependencies
+    private let registrationLock = NSLock()
+    private var registeredListeners: [(AudioObjectPropertySelector, AudioObjectPropertyListenerBlock)] = []
 
     init() {
-        self.init(dependencies: Self.makeLiveDependencies())
+        self.dependencies = Self.makeLiveDependencies()
     }
 
     init(dependencies: Dependencies) {
         self.dependencies = dependencies
+    }
+
+    /// Registers a property listener on the system object for the device
+    /// list and the process list. The callback fires on the audio thread;
+    /// callers should hop to the main actor before refreshing.
+    /// Returns false if registration failed.
+    /// Returns false if registration failed (any selector not added).
+    /// On partial failure, selectors already added are rolled back so a
+    /// retry does not stack duplicate listeners.
+    @discardableResult
+    func addPropertyListener(_ callback: @escaping @Sendable () -> Void) -> Bool {
+        let selectors: [AudioObjectPropertySelector] = [
+            kAudioHardwarePropertyDevices,
+            kAudioHardwarePropertyProcessObjectList
+        ]
+        var added: [(AudioObjectPropertySelector, AudioObjectPropertyListenerBlock)] = []
+        for selector in selectors {
+            var address = AudioObjectPropertyAddress(
+                mSelector: selector,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            let block: AudioObjectPropertyListenerBlock = { _, _ in callback() }
+            if AudioObjectAddPropertyListenerBlock(
+                AudioObjectID(kAudioObjectSystemObject),
+                &address,
+                DispatchQueue.main,
+                block
+            ) != noErr {
+                for entry in added.reversed() {
+                    var rollbackAddress = AudioObjectPropertyAddress(
+                        mSelector: entry.0,
+                        mScope: kAudioObjectPropertyScopeGlobal,
+                        mElement: kAudioObjectPropertyElementMain
+                    )
+                    AudioObjectRemovePropertyListenerBlock(
+                        AudioObjectID(kAudioObjectSystemObject),
+                        &rollbackAddress,
+                        DispatchQueue.main,
+                        entry.1
+                    )
+                }
+                return false
+            }
+            added.append((selector, block))
+        }
+        registrationLock.lock()
+        defer { registrationLock.unlock() }
+        registeredListeners = added
+        return true
+    }
+
+    /// Removes exactly the blocks registered by `addPropertyListener`.
+    /// CoreAudio matches removal by block identity, so a fresh literal
+    /// would not unregister anything and listeners would stack.
+    func removePropertyListeners() {
+        registrationLock.lock()
+        let listeners = registeredListeners
+        registeredListeners = []
+        registrationLock.unlock()
+        for entry in listeners {
+            var address = AudioObjectPropertyAddress(
+                mSelector: entry.0,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListenerBlock(
+                AudioObjectID(kAudioObjectSystemObject),
+                &address,
+                DispatchQueue.main,
+                entry.1
+            )
+        }
     }
 
     func objectIDs(
