@@ -6,15 +6,14 @@ final class ClipboardAutoImageConversionController: NSObject {
         case utilityOperation
         case clipboardToast
     }
-    static let pollInterval: TimeInterval = 0.25
-
     private let settings: AppSettings
     private let pasteboard: NSPasteboard
     private let onCaptureResult: (ClipboardImageConversionCapture, ClipboardImageFormat) -> Void
     private let fileURLReader: any PasteboardFileURLReading
     private let payloadReader: any PasteboardPayloadReading
 
-    private var pollTimer: Timer?
+    private let pollHub: PasteboardPollHub
+    private var pollRegistration: UUID?
     private var changeObservation = ClipboardChangeObservationState()
     private var detectionTask: Task<ClipboardImageConversionCapture, Never>?
     private var detectionGeneration: UInt64?
@@ -28,6 +27,7 @@ final class ClipboardAutoImageConversionController: NSObject {
         pasteboard: NSPasteboard = .general,
         fileURLReader: any PasteboardFileURLReading = SystemPasteboardFileURLReader(),
         payloadReader: any PasteboardPayloadReading = SystemPasteboardPayloadReader(),
+        pollHub: PasteboardPollHub = PasteboardPollHub(),
         onCaptureResult: @escaping (ClipboardImageConversionCapture, ClipboardImageFormat) -> Void
     ) {
         self.settings = settings
@@ -35,6 +35,7 @@ final class ClipboardAutoImageConversionController: NSObject {
         self.fileURLReader = fileURLReader
         self.payloadReader = payloadReader
         self.onCaptureResult = onCaptureResult
+        self.pollHub = pollHub
         super.init()
     }
 
@@ -174,12 +175,6 @@ final class ClipboardAutoImageConversionController: NSObject {
         return true
     }
 
-    @objc private func pollTimerFired() {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.poll()
-        }
-    }
     private func synchronizeEnabledState() {
         let shouldEnable = settings.automaticClipboardImageConversionAvailable
         let outputFormat = settings.imageOutputFormat
@@ -207,21 +202,20 @@ final class ClipboardAutoImageConversionController: NSObject {
     }
 
     private func startPollTimer() {
-        guard pollTimer == nil else { return }
-        let timer = Timer(
-            timeInterval: Self.pollInterval,
-            target: self,
-            selector: #selector(pollTimerFired),
-            userInfo: nil,
-            repeats: true
-        )
-        RunLoop.main.add(timer, forMode: .common)
-        pollTimer = timer
+        guard pollRegistration == nil else { return }
+        pollRegistration = pollHub.register(owner: self) { [weak self] in
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                await self?.poll()
+            }
+        }
     }
 
     private func stopPollTimer() {
-        pollTimer?.invalidate()
-        pollTimer = nil
+        if let registration = pollRegistration {
+            pollHub.unregister(registration)
+            pollRegistration = nil
+        }
     }
 
 }

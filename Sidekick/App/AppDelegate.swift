@@ -47,6 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var activeMarkdownCleaning: (generation: UInt64, trigger: MarkdownCleaningTrigger)?
     var clipboardMarkdownHotKey: GlobalHotKey?
     var clipboardTokenizer: ClipboardTokenizer?
+    /// Single 0.25s pasteboard poll shared by the clipboard consumers.
+    /// Owned for the app's lifetime; consumers register/deregister.
+    let pasteboardPollHub = PasteboardPollHub()
     var textSelectionController: TextSelectionController?
     var toastPresentationCoordinator: ToastPresentationCoordinator?
 
@@ -68,12 +71,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         VoiceIsolationMediaProcessor.scheduleInterruptedJobCleanup()
-        FinderRequestRecordStore.cleanupStaleRequests()
+        Task.detached(priority: .utility) {
+            FinderRequestRecordStore.cleanupStaleRequests()
+        }
         finderRequestCleanupTimer = Timer.scheduledTimer(
             withTimeInterval: 60 * 60,
             repeats: true
         ) { _ in
-            FinderRequestRecordStore.cleanupStaleRequests()
+            Task.detached(priority: .utility) {
+                FinderRequestRecordStore.cleanupStaleRequests()
+            }
         }
         AppTheme.apply(settings.appearance)
         observeSystemAppearanceChanges()
@@ -222,7 +229,8 @@ extension AppDelegate {
                     isCurrent: action.isCurrent
                 )
             },
-            tokenizer: clipboardTokenizer
+            tokenizer: clipboardTokenizer,
+            pollHub: pasteboardPollHub
         )
     }
 
@@ -282,7 +290,8 @@ extension AppDelegate {
                     style: .image,
                     symbolName: "photo.badge.exclamationmark"
                 )
-            }
+            },
+            pollHub: pasteboardPollHub
         )
         clipboardImageConversionHotKey = makeClipboardImageConversionHotKey(
             settings.clipboardImageConversionShortcut
@@ -301,6 +310,7 @@ extension AppDelegate {
     private func installAutomaticClipboardImageController() {
         clipboardAutoImageConversionController = ClipboardAutoImageConversionController(
             settings: settings,
+            pollHub: pasteboardPollHub,
             onCaptureResult: { [weak self] capture, outputFormat in
                 self?.startAutomaticImageConversion(
                     capture: capture,
@@ -340,6 +350,7 @@ extension AppDelegate {
             clipboardClearURLsController = try ClipboardClearURLsController(
                 settings: settings,
                 rules: rules,
+                pollHub: pasteboardPollHub,
                 onResult: { [weak self] result in
                     self?.handleClearURLsResult(result)
                 }
