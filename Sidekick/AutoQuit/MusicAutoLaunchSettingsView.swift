@@ -1,8 +1,9 @@
 import AppKit
 import UniformTypeIdentifiers
 
-/// Music / iTunes auto-launch blocking and replacement controls, moved out
-/// of the Auto Quit page so each file stays under the size bar.
+/// Music / iTunes auto-launch blocking and replacement controls for the Music
+/// settings page. The blocking switch stays disabled while the Automation
+/// feature toggle is off, matching the feature-availability gate.
 @MainActor
 final class MusicAutoLaunchSettingsView: NSView {
     private let settings: AppSettings
@@ -16,7 +17,15 @@ final class MusicAutoLaunchSettingsView: NSView {
         self.settings = settings
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        addSubview(buildView())
+        let view = buildView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            view.topAnchor.constraint(equalTo: topAnchor),
+            view.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
     }
 
     @available(*, unavailable)

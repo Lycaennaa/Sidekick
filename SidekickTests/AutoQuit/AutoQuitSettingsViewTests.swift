@@ -27,13 +27,8 @@ final class AutoQuitSettingsViewTests: XCTestCase {
         let suiteName = "AutoQuitMusicBlockingTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
-        let platform = AutoQuitPlatformStub(applications: [], inspections: [:])
-        let controller = AutoQuitController(
-            preferences: AutoQuitPreferences(defaults: defaults),
-            platform: platform
-        )
         let settings = AppSettings(defaults: defaults)
-        let view = AutoQuitSettingsView(controller: controller, settings: settings)
+        let view = MusicSettingsView(settings: settings)
         let musicSwitch = try XCTUnwrap(findSwitch("Prevent Music and iTunes from opening automatically", in: view))
         musicSwitch.state = .on
         guard let action = musicSwitch.action else {
@@ -43,6 +38,20 @@ final class AutoQuitSettingsViewTests: XCTestCase {
         XCTAssertTrue(AppSettings(defaults: defaults).musicAutoLaunchBlockingEnabled)
         XCTAssertNotNil(findButton("Clear Replacement", in: view))
         XCTAssertNotNil(findTextField("Replacement: None", in: view))
+    }
+
+    func testAutoQuitPageDoesNotContainMusicControls() throws {
+        let suiteName = "AutoQuitNoMusicTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let platform = AutoQuitPlatformStub(applications: [], inspections: [:])
+        let controller = AutoQuitController(
+            preferences: AutoQuitPreferences(defaults: defaults),
+            platform: platform
+        )
+        let view = AutoQuitSettingsView(controller: controller, settings: AppSettings(defaults: defaults))
+        XCTAssertNil(findSwitch("Prevent Music and iTunes from opening automatically", in: view))
+        XCTAssertNil(findButton("Clear Replacement", in: view))
     }
 
     private func findSwitch(_ label: String, in view: NSView) -> NSSwitch? {

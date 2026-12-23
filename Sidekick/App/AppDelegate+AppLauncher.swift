@@ -5,6 +5,8 @@ extension AppDelegate {
         isScreenshotSaveAndCopyHotKeyRecording
             || isAppLauncherShortcutRecording
             || isClipboardHistoryShortcutRecording
+            || isClipboardImageConversionShortcutRecording
+            || isCleanMarkdownShortcutRecording
     }
 
     var areGlobalShortcutsEnabled: Bool {

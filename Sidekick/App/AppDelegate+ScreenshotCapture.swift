@@ -97,12 +97,10 @@ extension AppDelegate {
     }
 
     func updateScreenshotSaveAndCopyHotKey(_ shortcut: GlobalHotKey.Shortcut) -> Bool {
-        guard !shortcut.conflictsWithApplicationMenuShortcut else { return false }
-        guard !shortcut.hasSameChord(as: .clipboardImageConversion),
-              !shortcut.hasSameChord(as: settings.appLauncherShortcut),
-              !shortcut.hasSameChord(as: .cleanMarkdown) else {
-            return false
-        }
+        guard !settings.shortcutConflictsWithSidekickShortcut(
+            shortcut,
+            excluding: .screenshotSaveAndCopy
+        ) else { return false }
         if screenshotSaveAndClipboardHotKey?.hasShortcut(shortcut) == true {
             settings.screenshotSaveAndCopyShortcut = shortcut
             return true
