@@ -6,6 +6,11 @@ extension AutoQuitController {
         guard isStarted, isEnabled, !isPolling else { return }
         isPolling = true
         defer {
+            // Re-tune on every exit — including the early returns below
+            // (asleep, permissions, cancelled scan, identity mismatch)
+            // that never reach the success tail. No-op when the
+            // cadence already matches the tracked state.
+            retunePollInterval()
             isPolling = false
             if refreshRequestedWhilePolling {
                 refreshRequestedWhilePolling = false
@@ -88,6 +93,7 @@ extension AutoQuitController {
         }
         stateGeneration &+= 1
         onChange?()
+        retunePollInterval()
     }
 
     func reconcile(_ applications: [NSRunningApplication]) {
@@ -443,6 +449,7 @@ extension AutoQuitController {
         trackedApplications[processIdentifier] = tracked
         preferences.setActivityTimestamp(initialActivity, for: bundleIdentifier)
         stateGeneration &+= 1
+        retunePollInterval()
         onChange?()
     }
 
@@ -454,6 +461,7 @@ extension AutoQuitController {
     func reconcileCurrentApplications() {
         reconcile(platform.runningApplications())
         stateGeneration &+= 1
+        retunePollInterval()
         onChange?()
     }
 
