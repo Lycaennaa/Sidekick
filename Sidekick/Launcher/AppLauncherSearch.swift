@@ -51,7 +51,7 @@ enum AppLauncherSearch {
 
         return items.compactMap { item -> ScoredResult<Item>? in
             let itemName = name(item)
-            guard let score = score(normalizedQuery, against: normalize(itemName)) else { return nil }
+            guard let score = score(normalizedQuery, against: normalizedName(itemName)) else { return nil }
             return ScoredResult(value: item, name: itemName, id: id(item), score: score)
         }
         .sorted(by: isBetterMatch)
@@ -122,5 +122,15 @@ enum AppLauncherSearch {
     private static func normalize(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespacesAndNewlines)
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+    }
+
+    // Folding (ICU) dominates search cost; app/emulator names change only
+    // when the catalog refreshes, so fold each distinct name once.
+    private static let normalizedNameCache = BoundedCache<String, String>(capacity: 512)
+
+    private static func normalizedName(_ value: String) -> String {
+        normalizedNameCache.value(forKey: value) {
+            AppLauncherSearch.normalize(value)
+        }
     }
 }
