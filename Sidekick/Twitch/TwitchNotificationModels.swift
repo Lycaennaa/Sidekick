@@ -202,6 +202,7 @@ struct TwitchTokenValidation: Codable, Equatable, Sendable {
     let login: String
     let scopes: [String]
     let userID: String
+    let expiresIn: Int? = nil
 
     var hasFollowedStreamsScope: Bool {
         scopes.contains("user:read:follows")
@@ -212,6 +213,7 @@ struct TwitchTokenValidation: Codable, Equatable, Sendable {
         case login
         case scopes
         case userID = "user_id"
+        case expiresIn = "expires_in"
     }
 }
 

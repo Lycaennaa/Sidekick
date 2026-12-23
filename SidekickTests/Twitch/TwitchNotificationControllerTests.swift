@@ -380,7 +380,10 @@ private actor AuthenticationPlan {
         guard requestCount == 1 else {
             throw TwitchAPIClient.APIError.invalidToken
         }
-        return TwitchAPIClient.Session(accessToken: "token", clientID: "client", userID: "user")
+        // expiresIn: 1 is below the owner's safety margin, so the
+        // cached session expires immediately and the next poll
+        // re-authenticates (and hits the terminal failure).
+        return TwitchAPIClient.Session(accessToken: "token", clientID: "client", userID: "user", expiresIn: 1)
     }
 }
 
