@@ -13,9 +13,7 @@ final class MacArtifactCleanupProcessor {
     private let scanner = MacArtifactCleanupScanEngine()
     private let notifier: MacArtifactCleanupNotifier
     private let candidateLifecycle: MacArtifactCleanupCandidateLifecycle
-    private var timer: Timer?
-    private var timerTask: Task<Void, Never>?
-    private var timerTaskToken: UUID?
+    private var deadlineTask: Task<Void, Never>?
 
     init(
         store: MacArtifactCleanupStore,
@@ -49,9 +47,7 @@ final class MacArtifactCleanupProcessor {
     func start(roots: [MacArtifactCleanupRoot]) {
         guard !candidateLifecycle.isRunning else { return }
         candidateLifecycle.start(roots: roots)
-        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.scheduleTimerProcessing() }
-        }
+        startDeadlineLoop()
         scanner.start(roots: roots)
         onChange?()
     }
@@ -59,28 +55,42 @@ final class MacArtifactCleanupProcessor {
     func stop() {
         guard candidateLifecycle.isRunning else { return }
         candidateLifecycle.stop()
-        timer?.invalidate()
-        timer = nil
-        timerTask?.cancel()
+        deadlineTask?.cancel()
+        deadlineTask = nil
         scanner.stop()
         notifier.stop()
         onChange?()
     }
 
     func waitForBackgroundScans() async {
-        if let timerTask { await timerTask.value }
+        if let deadlineTask, deadlineTask.isCancelled {
+            await deadlineTask.value
+        }
         await scanner.waitForBackgroundScans()
     }
 
-    private func scheduleTimerProcessing() {
-        guard candidateLifecycle.isRunning, timerTask == nil else { return }
-        let token = UUID()
-        timerTaskToken = token
-        timerTask = Task { @MainActor [weak self] in
-            await self?.processMatureCandidates()
-            guard let self, self.timerTaskToken == token else { return }
-            self.timerTask = nil
-            self.timerTaskToken = nil
+    private static let idlePollInterval: TimeInterval = 5
+
+    /// One long-lived task that sleeps until the earliest candidate matures
+    /// instead of waking every 5s. New file activity resets quiet periods,
+    /// so the deadline is re-read after every wake; `receive()` only updates
+    /// candidate state and never restarts the loop.
+    private func startDeadlineLoop() {
+        guard candidateLifecycle.isRunning, deadlineTask == nil else { return }
+        deadlineTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled, candidateLifecycle.isRunning {
+                guard let due = candidateLifecycle.nextDueDate() else {
+                    // Nothing pending: fall back to the old 5s cadence so a
+                    // state change the deadline computation missed is still
+                    // picked up, but never spin.
+                    try? await Task.sleep(for: .seconds(Self.idlePollInterval))
+                    continue
+                }
+                try? await Task.sleep(for: .seconds(max(0, due.timeIntervalSinceNow)))
+                guard !Task.isCancelled, candidateLifecycle.isRunning else { return }
+                await processMatureCandidates()
+            }
         }
     }
 
