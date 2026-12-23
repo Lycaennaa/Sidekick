@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 
 @MainActor
 final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSSearchFieldDelegate {
+    var onPanelVisibilityChanged: ((Bool) -> Void)?
     var onLaunchApplication: ((AppLauncherApplication) -> Void)?
     var onLaunchCommand: ((AppLauncherCommand) -> Void)?
     var onActivateAndroidEmulator: ((AppLauncherAndroidEmulator) -> Void)?
@@ -74,6 +75,7 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(searchField)
         installKeyEventMonitor()
+        onPanelVisibilityChanged?(true)
     }
 
     func updateApplications(
@@ -108,6 +110,7 @@ final class AppLauncherPanelController: NSObject, NSWindowDelegate, NSTableViewD
         guard panel.isVisible else { return }
         removeKeyEventMonitor()
         panel.orderOut(nil)
+        onPanelVisibilityChanged?(false)
     }
 
     func refreshAppearance() {

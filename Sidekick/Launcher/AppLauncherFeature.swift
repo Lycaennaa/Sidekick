@@ -64,6 +64,9 @@ final class AppLauncherFeature: NSObject {
         catalog.onUnavailable = { [weak self] in
             self?.onCatalogUnavailable?()
         }
+        panelController.onPanelVisibilityChanged = { [weak self] visible in
+            self?.catalog.setPanelVisible(visible)
+        }
         panelController.onLaunchApplication = { [weak self] application in
             self?.launch(application)
         }

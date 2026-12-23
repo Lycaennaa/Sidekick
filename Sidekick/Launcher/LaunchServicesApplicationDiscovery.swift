@@ -265,40 +265,76 @@ actor LaunchServicesApplicationDiscovery {
         let infoPlistURL = contentsURL.appendingPathComponent("Info.plist")
         let executableDirectoryURL = contentsURL.appendingPathComponent("MacOS", isDirectory: true)
         let fixedURLs = [bundleURL, contentsURL, infoPlistURL, executableDirectoryURL]
-        let executableURLs = (try? FileManager.default.contentsOfDirectory(
+        // One directory read that returns attributes inline, instead of a
+        // plain listing plus a separate stat per executable entry.
+        let executableEntries = (try? FileManager.default.contentsOfDirectory(
             at: executableDirectoryURL,
-            includingPropertiesForKeys: nil,
+            includingPropertiesForKeys: Self.signatureResourceKeys,
             options: []
         )) ?? []
+        let executableSignatures = executableEntries.map { entry -> String in
+            fileEntrySignature(at: entry, resourceValues: try? entry.resourceValues(forKeys: Set(Self.signatureResourceKeys)))
+        }
 
-        return (fixedURLs + executableURLs)
-            .map(fileEntrySignature(at:))
+        return (fixedURLs.map(fileEntrySignature(at:)) + executableSignatures)
             .sorted()
             .joined(separator: "\n")
     }
 
+    private static let signatureResourceKeys: [URLResourceKey] = [
+        .volumeIdentifierKey, .fileIdentifierKey, .fileSizeKey,
+        .contentModificationDateKey
+    ]
+
     private nonisolated static func fileEntrySignature(at url: URL) -> String {
+        fileEntrySignature(at: url, resourceValues: nil)
+    }
+
+    private nonisolated static func fileEntrySignature(
+        at url: URL,
+        resourceValues: URLResourceValues?
+    ) -> String {
         let standardizedURL = url.standardizedFileURL
         let path = standardizedURL.path
         let pathIdentity = "\(path.utf8.count):\(path)"
+        if let values = resourceValues {
+            return signature(
+                pathIdentity: pathIdentity,
+                volumeIdentifier: values.volumeIdentifier.map { "\($0)" },
+                fileIdentifier: values.fileIdentifier.map(String.init),
+                size: values.fileSize,
+                permissions: nil,
+                modificationDate: values.contentModificationDate
+            )
+        }
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: path) else {
             return "\(pathIdentity)|missing"
         }
+        return signature(
+            pathIdentity: pathIdentity,
+            volumeIdentifier: (attributes[.systemNumber] as? NSNumber)?.stringValue,
+            fileIdentifier: (attributes[.systemFileNumber] as? NSNumber)?.stringValue,
+            size: (attributes[.size] as? NSNumber)?.intValue,
+            permissions: (attributes[.posixPermissions] as? NSNumber)?.intValue,
+            modificationDate: attributes[.modificationDate] as? Date
+        )
+    }
 
-        let device = (attributes[.systemNumber] as? NSNumber)?.stringValue ?? "-"
-        let fileNumber = (attributes[.systemFileNumber] as? NSNumber)?.stringValue ?? "-"
-        let size = (attributes[.size] as? NSNumber)?.stringValue ?? "-"
-        let permissions = (attributes[.posixPermissions] as? NSNumber)?.stringValue ?? "-"
-        let modificationTime = (attributes[.modificationDate] as? Date)
-            .map { String($0.timeIntervalSince1970.bitPattern, radix: 16) } ?? "-"
-
-        return [
+    private nonisolated static func signature(
+        pathIdentity: String,
+        volumeIdentifier: String?,
+        fileIdentifier: String?,
+        size: Int?,
+        permissions: Int?,
+        modificationDate: Date?
+    ) -> String {
+        [
             pathIdentity,
-            device,
-            fileNumber,
-            size,
-            permissions,
-            modificationTime
+            volumeIdentifier ?? "-",
+            fileIdentifier ?? "-",
+            size.map(String.init) ?? "-",
+            permissions.map(String.init) ?? "-",
+            modificationDate.map { String($0.timeIntervalSince1970.bitPattern, radix: 16) } ?? "-"
         ].joined(separator: "|")
     }
     private func application(at url: URL) -> AppLauncherApplication? {
