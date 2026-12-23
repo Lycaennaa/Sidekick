@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 func twitchTestSession() -> TwitchAPIClient.Session {
-    .init(accessToken: "token", clientID: "client", userID: "user")
+    .init(accessToken: "token", clientID: "client", userID: "user", expiresIn: nil)
 }
 
 @MainActor

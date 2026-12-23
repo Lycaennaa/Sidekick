@@ -244,7 +244,7 @@ final class TwitchAPIClientTests: XCTestCase {
     }
 
     private var session: TwitchAPIClient.Session {
-        .init(accessToken: "token", clientID: "client", userID: "user")
+        .init(accessToken: "token", clientID: "client", userID: "user", expiresIn: nil)
     }
 
     private func assertCursorCycleRejected(

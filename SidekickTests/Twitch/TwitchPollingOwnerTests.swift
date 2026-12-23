@@ -442,6 +442,43 @@ final class TwitchPollingOwnerStatusTests: XCTestCase {
             XCTAssertEqual(status.message, expectedMessage)
         }
     }
+    func testPollingOwnerCachesValidatedSessionAcrossPolls() async {
+        let session = twitchTestSession()
+        let counter = AuthenticateCallCounter()
+        let owner = TwitchPollingOwner(
+            dependencies: .init(
+                authenticate: { _ in
+                    await counter.increment()
+                    return session
+                },
+                followedStreams: { _ in [] },
+                followedChannels: { _ in [] },
+                notifications: makeTwitchNotificationClient(authorizationStatus: .authorized),
+                sleeper: .init(sleep: { _ in try await Task.sleep(nanoseconds: 1_000_000) }),
+                pollInterval: { 1 }
+            )
+        )
+        var statuses: [TwitchPollingOwner.Status] = []
+
+        owner.start(
+            token: session.accessToken,
+            onStatus: { statuses.append($0) },
+            onStreams: { _, _, _ in [] }
+        )
+        await twitchEventually { statuses.filter({ $0 == .active(1) }).count >= 3 }
+        owner.stop()
+        let authenticateCount = await counter.count
+        XCTAssertEqual(authenticateCount, 1)
+    }
+}
+
+private actor AuthenticateCallCounter {
+    private(set) var count = 0
+
+    func increment() {
+        count += 1
+    }
+
 }
 private actor TwitchPollIntervalRecorder {
     private var intervals: [TimeInterval] = []
