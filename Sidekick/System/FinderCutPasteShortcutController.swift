@@ -167,7 +167,15 @@ final class FinderCutPasteShortcutController {
 
     private func startAccessibilityTrustPolling() {
         guard accessibilityTrustTimer == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+        makeAccessibilityTrustTimer()
+    }
+
+    // Trust is almost never revoked mid-session, so once trusted, poll
+    // slowly; while untrusted, keep the 1s cadence so granting permission
+    // takes effect promptly. Restarted on state flips in pollAccessibilityTrust.
+    private func makeAccessibilityTrustTimer() {
+        let interval: TimeInterval = lastAccessibilityTrustState == true ? 10 : 1
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.pollAccessibilityTrust()
             }
@@ -180,12 +188,13 @@ final class FinderCutPasteShortcutController {
         accessibilityTrustTimer?.invalidate()
         accessibilityTrustTimer = nil
     }
-
     private func pollAccessibilityTrust() {
         guard accessibilityTrustTimer != nil else { return }
         let isTrusted = isAccessibilityTrusted()
         guard isTrusted != lastAccessibilityTrustState else { return }
         lastAccessibilityTrustState = isTrusted
+        stopAccessibilityTrustPolling()
+        startAccessibilityTrustPolling()
         refreshApplicationState()
     }
 
@@ -477,7 +486,7 @@ private extension FinderCutPasteShortcutController {
         // the AX focus read here only changes nothing observable for those
         // keys while keeping the tap callback cheap (and avoiding a tap
         // timeout that would freeze clicks system-wide).
-        guard commandOnly && shortcutKey != .other else {
+        guard commandOnly, shortcutKey != .other else {
             return Unmanaged.passUnretained(event)
         }
         transaction.refreshCutIntent(isFinderActive: true, accessibilityBudget: &accessibilityBudget)

@@ -35,8 +35,9 @@ final class ScreenshotSaveSettingsView: NSView, NSTextFieldDelegate {
 
     func controlTextDidChange(_ notification: Notification) {
         guard notification.object as? NSTextField === templateField else { return }
+        // Commit only on end editing: writing per keystroke re-runs the
+        // full settings fan-out (9 applySettings calls) for every character.
         isEditingFilenameTemplate = true
-        settings.screenshotFilenameTemplate = templateField.stringValue
     }
 
     @objc private func chooseFolder() {

@@ -43,6 +43,14 @@ actor ClipboardHistoryStore {
     // retried on the next capture rather than pinned as "not canonical".
     private var cachedCanonicalFingerprints: [UUID: Data] = [:]
 
+    // Last successfully read/written index. `record()` previously
+    // decrypted and JSON-decoded the whole index, then re-encoded and
+    // re-encrypted it, on every capture. The store is an actor and
+    // every mutation goes through `saveIndex`, so the cache stays
+    // consistent; it is only populated after a successful read/write,
+    // and `prepare()` validates against disk before trusting it.
+    private var cachedIndex: ClipboardHistoryIndex?
+
     // Keep records in Application Support and their key in the user's Keychain so account migration can restore both.
     init(
         directoryURL: URL? = nil,
@@ -403,16 +411,20 @@ actor ClipboardHistoryStore {
     }
 
     private func readIndex() throws -> ClipboardHistoryIndex {
+        if let cachedIndex { return cachedIndex }
         let key = try readyKey()
         let url = directoryURL.appendingPathComponent(Self.indexFileName)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            return ClipboardHistoryIndex(version: 1, entries: [])
+            let empty = ClipboardHistoryIndex(version: 1, entries: [])
+            cachedIndex = empty
+            return empty
         }
         do {
             let encryptedData = try Data(contentsOf: url)
             let data = try Self.open(encryptedData, key: key, aad: Self.indexAAD)
             let index = try Self.decoder.decode(ClipboardHistoryIndex.self, from: data)
             guard index.version == 1 else { throw ClipboardHistoryStoreError.unsupportedVersion }
+            cachedIndex = index
             return index
         } catch let error as ClipboardHistoryStoreError {
             throw error
@@ -426,7 +438,13 @@ actor ClipboardHistoryStore {
         let data = try Self.encoder.encode(index)
         let sealed = try Self.seal(data, key: key, aad: Self.indexAAD)
         let url = directoryURL.appendingPathComponent(Self.indexFileName)
-        try sealed.write(to: url, options: .atomic)
+        do {
+            try sealed.write(to: url, options: .atomic)
+        } catch {
+            cachedIndex = nil
+            throw error
+        }
+        cachedIndex = index
         try? setPrivatePermissions(at: url)
     }
 
