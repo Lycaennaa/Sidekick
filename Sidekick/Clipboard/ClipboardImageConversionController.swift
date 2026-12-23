@@ -34,7 +34,8 @@ final class ClipboardImageConversionController {
         payloadReader: any PasteboardPayloadReading = SystemPasteboardPayloadReader(),
         onConverted: @escaping ([URL], Int, Int, Int) -> Void = { _, _, _, _ in },
         onArtifactCleanupComplete: @escaping ClipboardImageConversionArtifactOwner.CleanupCompletion = { _ in },
-        onMessage: @escaping (String) -> Void
+        onMessage: @escaping (String) -> Void,
+        pollHub: PasteboardPollHub = PasteboardPollHub()
     ) {
         self.pasteboard = pasteboard
         self.onMessage = onMessage
@@ -51,7 +52,8 @@ final class ClipboardImageConversionController {
             payloadReader: payloadReader,
             onConverted: onConverted,
             onArtifactCleanupComplete: onArtifactCleanupComplete,
-            onMessage: onMessage
+            onMessage: onMessage,
+            pollHub: pollHub
         )
     }
 

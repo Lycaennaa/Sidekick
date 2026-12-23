@@ -2,8 +2,6 @@ import AppKit
 
 @MainActor
 final class ClipboardToastController: NSObject {
-    static let pollInterval: TimeInterval = 0.25
-
     private let settings: AppSettings
     private let pasteboard: NSPasteboard
     private let now: () -> Date
@@ -13,7 +11,8 @@ final class ClipboardToastController: NSObject {
     private let payloadPipeline: ClipboardToastPayloadPipeline
 
     private var state: ClipboardToastState
-    private var pollTimer: Timer?
+    private let pollHub: PasteboardPollHub
+    private var pollRegistration: UUID?
     private var pauseTimer: Timer?
     private var started = false
     private var isObservingWorkspace = false
@@ -38,7 +37,8 @@ final class ClipboardToastController: NSObject {
         onToastChange: @escaping (ToastModel?) -> Void = { _ in },
         onToastUpdate: @escaping (ToastModel) -> Void = { _ in },
         onImagePreview: ClipboardToastPayloadPipeline.ImagePreviewHandler? = nil,
-        tokenizer: ClipboardTokenizer = ClipboardTokenizer()
+        tokenizer: ClipboardTokenizer = ClipboardTokenizer(),
+        pollHub: PasteboardPollHub = PasteboardPollHub()
     ) {
         self.settings = settings
         self.pasteboard = pasteboard
@@ -58,6 +58,7 @@ final class ClipboardToastController: NSObject {
             tokenizer: tokenizer
         )
         self.onStateChange = onStateChange
+        self.pollHub = pollHub
         state = ClipboardToastState(enabled: settings.clipboardToastAvailable)
         super.init()
     }
@@ -183,7 +184,7 @@ final class ClipboardToastController: NSObject {
         schedulePauseTimer()
 
         if started, state.status == .active {
-            if forceReseed || pauseExpired || pollTimer == nil {
+            if forceReseed || pauseExpired || pollRegistration == nil {
                 stopPollTimer()
                 cancelPendingPayloadOperation()
                 seedPasteboardState()
@@ -199,21 +200,17 @@ final class ClipboardToastController: NSObject {
     }
 
     private func startPollTimer() {
-        guard pollTimer == nil else { return }
-        let timer = Timer(
-            timeInterval: Self.pollInterval,
-            target: self,
-            selector: #selector(pollTimerFired),
-            userInfo: nil,
-            repeats: true
-        )
-        RunLoop.main.add(timer, forMode: .common)
-        pollTimer = timer
+        guard pollRegistration == nil else { return }
+        pollRegistration = pollHub.register(owner: self) { [weak self] in
+            self?.poll()
+        }
     }
 
     private func stopPollTimer() {
-        pollTimer?.invalidate()
-        pollTimer = nil
+        if let registration = pollRegistration {
+            pollHub.unregister(registration)
+            pollRegistration = nil
+        }
     }
 
     private func schedulePauseTimer() {
@@ -261,37 +258,46 @@ final class ClipboardToastController: NSObject {
         )
     }
 
-    @objc private func pollTimerFired() {
-        poll()
-    }
-
     func poll() {
-        let changeCountBeforeSourceSample = pasteboard.changeCount
+        let changeCount = pasteboard.changeCount
+        // Only sample the frontmost app when the pasteboard changed since the
+        // last poll; the stable-payload path below does not use it. This
+        // removes a workspace IPC + name lookup from every idle tick.
+        guard changeCount != state.observedChangeCount else {
+            // Unchanged: the pending-generation handshake below is the
+            // stable-second-sample signal. Observe first so a change that
+            // landed between polls still arms the pending generation.
+            let generation = state.observe(changeCount: changeCount)
+            guard let generation else { return }
+            payloadPipeline.processStablePasteboard(
+                changeCount: changeCount,
+                generation: generation,
+                isCurrent: { [weak self] generation in
+                    self?.isCurrentPayload(generation) ?? false
+                }
+            )
+            return
+        }
+        let changeCountBeforeSourceSample = changeCount
         let currentSourceApplication = sourceApplication()
         let changeCountAfterSourceSample = pasteboard.changeCount
         let sourceApplicationForChange = payloadPipeline.sourceApplicationForChange(
             current: currentSourceApplication,
             changedDuringSample: changeCountBeforeSourceSample != changeCountAfterSourceSample
         )
+        // The gate above guarantees the count differed from the last
+        // observation, so observe() arms a fresh pending generation and
+        // returns nil. Record the change; the stable path runs on the
+        // next poll once the count is unchanged.
         let previousChangeCount = state.observedChangeCount
-        let generation = state.observe(changeCount: changeCountAfterSourceSample)
-        if previousChangeCount != changeCountAfterSourceSample {
-            payloadPipeline.recordChangedPasteboard(
-                sourceApplication: sourceApplicationForChange,
-                sourceBundleIdentifierForExclusion: currentSourceApplication?.bundleIdentifier,
-                previousChangeCount: previousChangeCount,
-                currentChangeCount: changeCountAfterSourceSample
-            )
-            return
-        }
-        guard let generation else { return }
-        payloadPipeline.processStablePasteboard(
-            changeCount: changeCountAfterSourceSample,
-            generation: generation,
-            isCurrent: { [weak self] generation in
-                self?.isCurrentPayload(generation) ?? false
-            }
+        _ = state.observe(changeCount: changeCountAfterSourceSample)
+        payloadPipeline.recordChangedPasteboard(
+            sourceApplication: sourceApplicationForChange,
+            sourceBundleIdentifierForExclusion: currentSourceApplication?.bundleIdentifier,
+            previousChangeCount: previousChangeCount,
+            currentChangeCount: changeCountAfterSourceSample
         )
+        return
     }
 
     private func isCurrentObservation(_ changeCount: Int) -> Bool {
