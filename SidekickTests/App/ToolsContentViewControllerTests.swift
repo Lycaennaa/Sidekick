@@ -22,22 +22,44 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         XCTAssertEqual(ToolsSettingsPage.tunables.title, "Tunables")
         XCTAssertEqual(ToolsSettingsPage.permissions.title, "Permissions")
         XCTAssertEqual(ToolsSettingsPage.selection.title, "Selection")
-        let sidebarScrollView = try XCTUnwrap(sidebar.view as? NSScrollView)
+        let sidebarScrollView = try XCTUnwrap(findView(NSScrollView.self, in: sidebar.view))
         XCTAssertTrue(sidebarScrollView.hasVerticalScroller)
-        let displayedTitles = try (0..<sidebar.numberOfRows(in: tableView)).map { row in
-            let cell = try XCTUnwrap(sidebar.tableView(tableView, viewFor: nil, row: row) as? NSTableCellView)
-            return try XCTUnwrap(cell.textField).stringValue
-        }
-        XCTAssertEqual(
-            displayedTitles,
-            ToolsSettingsPage.allCases.map(\.title).sorted {
-                $0.localizedStandardCompare($1) == .orderedAscending
-            }
+        XCTAssertEqual(tableView.rowHeight, 36, "sidebar rows stay compact")
+        XCTAssertEqual(tableView.intercellSpacing.height, 2, "sidebar rows stay compact")
+        XCTAssertGreaterThanOrEqual(
+            tableView.frame.height,
+            CGFloat(sidebar.numberOfRows(in: tableView)) * (tableView.rowHeight + tableView.intercellSpacing.height),
+            "table frame must fit every row so no sidebar page is clipped"
         )
+        let displayedTitles: [String] = try (0..<sidebar.numberOfRows(in: tableView)).compactMap { row in
+            guard let cell = sidebar.tableView(tableView, viewFor: nil, row: row) as? NSTableCellView,
+                  let title = cell.textField?.stringValue, !title.isEmpty else {
+                return nil
+            }
+            return title
+        }
+        // First group: Appearance, Feature Toggles, Keybinds, Permissions,
+        // Tunables (A–Z). Then every other page, A–Z.
+        let topGroup = ["Appearance", "Feature Toggles", "Keybinds", "Permissions", "Tunables"]
+        let remainingTitles: [String] = ToolsSettingsPage.allCases
+            .filter { !topGroup.contains($0.title) }
+            .map(\.title)
+            .sorted(by: { first, second in first.localizedStandardCompare(second) == .orderedAscending })
+        XCTAssertEqual(displayedTitles, topGroup + remainingTitles)
+        XCTAssertEqual(ToolsSettingsPage.features.title, "Feature Toggles")
+        XCTAssertEqual(ToolsSettingsPage.keybinds.title, "Keybinds")
+        XCTAssertEqual(ToolsSettingsPage.finder.title, "Finder")
+        // The divider row sits directly under the first group.
+        let rowCount = sidebar.numberOfRows(in: tableView)
+        let dividerIndex = (0..<rowCount).first { row in
+            sidebar.tableView(tableView, viewFor: nil, row: row) as? NSTableCellView == nil
+        }
+        XCTAssertEqual(try XCTUnwrap(dividerIndex), topGroup.count)
 
         for (row, page) in ToolsSettingsPage.sidebarOrder.enumerated() {
-            tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-
+            // The divider row sits directly under the first group.
+            let tableRow = row + (row >= topGroup.count ? 1 : 0)
+            tableView.selectRowIndexes(IndexSet(integer: tableRow), byExtendingSelection: false)
             XCTAssertEqual(pageHost.selectedPage, page)
             let visiblePageIdentifiers = pageHost.subviews
                 .filter { !$0.isHidden }
@@ -85,6 +107,10 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
             onAppLauncherShortcutRecordingChanged: { _ in },
             onClipboardHistoryShortcutChange: { _ in true },
             onClipboardHistoryShortcutRecordingChanged: { _ in },
+            onClipboardImageConversionShortcutChange: { _ in true },
+            onClipboardImageConversionShortcutRecordingChanged: { _ in },
+            onCleanMarkdownShortcutChange: { _ in true },
+            onCleanMarkdownShortcutRecordingChanged: { _ in },
             onClipboardHistoryDirectPasteChange: { _ in },
             isClipboardHistoryPermissionGranted: { true },
             onOpenClipboardHistoryPermissionSettings: {},
@@ -170,6 +196,10 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
             onAppLauncherShortcutRecordingChanged: { _ in },
             onClipboardHistoryShortcutChange: { _ in true },
             onClipboardHistoryShortcutRecordingChanged: { _ in },
+            onClipboardImageConversionShortcutChange: { _ in true },
+            onClipboardImageConversionShortcutRecordingChanged: { _ in },
+            onCleanMarkdownShortcutChange: { _ in true },
+            onCleanMarkdownShortcutRecordingChanged: { _ in },
             onClipboardHistoryDirectPasteChange: { _ in },
             isClipboardHistoryPermissionGranted: { true },
             onOpenClipboardHistoryPermissionSettings: {},
@@ -328,6 +358,48 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
             }
         }
         return nil
+    }
+
+    func testSidebarSearchShowsSettingResults() throws {
+        _ = NSApplication.shared
+        let suiteName = "SidebarSearchTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let sidebar = ToolsSidebarViewController(settings: AppSettings(defaults: defaults))
+        var selected: [ToolsSettingsPage] = []
+        sidebar.onSelection = { selected.append($0) }
+        sidebar.loadViewIfNeeded()
+        let searchField = try XCTUnwrap(findView(NSSearchField.self, in: sidebar.view))
+        let tableView = try XCTUnwrap(findView(NSTableView.self, in: sidebar.view))
+
+        searchField.stringValue = "filename template"
+        guard let action = searchField.action, let target = searchField.target else {
+            XCTFail("Search field is not wired to an action")
+            return
+        }
+        NSApp.sendAction(action, to: target, from: searchField)
+        XCTAssertEqual(sidebar.numberOfRows(in: tableView), 1)
+        let cell = try XCTUnwrap(sidebar.tableView(tableView, viewFor: nil, row: 0) as? NSTableCellView)
+        XCTAssertNil(findView(NSButton.self, in: cell))
+
+        tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        XCTAssertEqual(selected.last, .screenshots)
+    }
+
+    func testSidebarSearchWithNoMatchesShowsNoRows() throws {
+        _ = NSApplication.shared
+        let suiteName = "SidebarSearchEmptyTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let sidebar = ToolsSidebarViewController(settings: AppSettings(defaults: defaults))
+        sidebar.loadViewIfNeeded()
+        let searchField = try XCTUnwrap(findView(NSSearchField.self, in: sidebar.view))
+        let tableView = try XCTUnwrap(findView(NSTableView.self, in: sidebar.view))
+
+        searchField.stringValue = "zzz-no-such-setting"
+        NSApp.sendAction(searchField.action!, to: searchField.target, from: searchField)
+
+        XCTAssertEqual(sidebar.numberOfRows(in: tableView), 0)
     }
 
     private func findComboBox(withIdentifier identifier: String, in view: NSView) -> NSComboBox? {

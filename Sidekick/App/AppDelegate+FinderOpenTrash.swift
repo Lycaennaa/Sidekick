@@ -2,6 +2,7 @@ import AppKit
 
 extension AppDelegate {
     func installFinderOpenTrashAlertMonitor() {
+        guard settings.finderIntegrationEnabled else { return }
         guard finderOpenTrashAlertMonitor == nil else { return }
 
         if !CrossAppTextSelectionReader().isAccessibilityTrusted {

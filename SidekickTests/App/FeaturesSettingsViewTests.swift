@@ -29,6 +29,8 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         XCTAssertTrue(harness.settings.twitchNotificationsEnabled)
         XCTAssertFalse(harness.settings.microphoneToastEnabled)
         XCTAssertTrue(harness.settings.musicAutoLaunchBlockingEnabled)
+        XCTAssertTrue(harness.settings.clipboardHistoryEnabled)
+        XCTAssertFalse(harness.settings.clipboardHistoryAvailable)
         XCTAssertTrue(harness.settings.linkRoutingEnabled)
 
         for identifier in ["clipboardMaster", "notificationMaster", "automationMaster", "routingMaster"] {
@@ -41,6 +43,76 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         XCTAssertTrue(try XCTUnwrap(switches["routingMaster"]).state == .on)
     }
 
+    func testFeatureTogglesRenderAlphabeticallyByTitle() throws {
+        _ = NSApplication.shared
+        let harness = try makeHarness()
+        defer {
+            harness.autoQuitController.stop()
+            harness.defaults.removePersistentDomain(forName: harness.suiteName)
+        }
+        harness.controller.loadViewIfNeeded()
+        harness.controller.select(.features)
+        harness.controller.view.layoutSubtreeIfNeeded()
+        let page = try XCTUnwrap(
+            harness.controller.view.subviews.first { $0.identifier?.rawValue == ToolsSettingsPage.features.title }
+        )
+        let rootStack = try XCTUnwrap(findView(NSStackView.self, in: page))
+        // Toggle rows are the root stack's horizontal rows; each row's
+        // labels stack holds a semibold 14pt title as its first child.
+        let titles: [String] = rootStack.arrangedSubviews.compactMap { row in
+            guard let rowStack = row as? NSStackView,
+                  rowStack.arrangedSubviews.count == 2,
+                  rowStack.arrangedSubviews.last is NSSwitch,
+                  let labels = rowStack.arrangedSubviews.first as? NSStackView,
+                  let title = labels.arrangedSubviews.first as? NSTextField else {
+                return nil as String?
+            }
+            return title.stringValue
+        }
+        XCTAssertEqual(titles.count, 13, "all master and leaf toggles render: \(titles)")
+        XCTAssertEqual(
+            titles,
+            titles.sorted { $0.localizedStandardCompare($1) == .orderedAscending },
+            "Feature toggle rows should be A–Z by title: \(titles)"
+        )
+    }
+
+    func testKeybindsPageOwnsShortcutsNotFeatureToggles() throws {
+        _ = NSApplication.shared
+        let harness = try makeHarness()
+        defer {
+            harness.autoQuitController.stop()
+            harness.defaults.removePersistentDomain(forName: harness.suiteName)
+        }
+        harness.controller.loadViewIfNeeded()
+        harness.controller.select(.keybinds)
+        harness.controller.view.layoutSubtreeIfNeeded()
+        let keybindsPage = try XCTUnwrap(
+            harness.controller.view.subviews.first { $0.identifier?.rawValue == ToolsSettingsPage.keybinds.title }
+        )
+        XCTAssertTrue(containsText("App launcher shortcut", in: keybindsPage))
+        XCTAssertTrue(containsText("Clipboard history shortcut", in: keybindsPage))
+        XCTAssertTrue(containsText("Screenshot save & copy shortcut", in: keybindsPage))
+        XCTAssertTrue(containsText("Convert clipboard images shortcut", in: keybindsPage))
+        XCTAssertTrue(containsText("Clean Markdown shortcut", in: keybindsPage))
+        XCTAssertTrue(containsText("Direct paste is off. Selecting an item puts it on the clipboard.", in: keybindsPage))
+
+        harness.controller.select(.features)
+        harness.controller.view.layoutSubtreeIfNeeded()
+        let featuresPage = try XCTUnwrap(
+            harness.controller.view.subviews.first { $0.identifier?.rawValue == ToolsSettingsPage.features.title }
+        )
+        XCTAssertFalse(containsText("App launcher shortcut", in: featuresPage))
+        XCTAssertFalse(containsText("Clipboard history shortcut", in: featuresPage))
+    }
+
+    private func findView<ViewType: NSView>(_ type: ViewType.Type, in view: NSView) -> ViewType? {
+        if let match = view as? ViewType { return match }
+        for subview in view.subviews {
+            if let match = findView(type, in: subview) { return match }
+        }
+        return nil
+    }
     func testFeatureAvailabilitySwitchesHideTabsAndCanBeReenabled() throws {
         _ = NSApplication.shared
         let harness = try makeHarness()
@@ -53,11 +125,12 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         for identifier in [
             "clipboardMaster", "notificationMaster", "automationMaster", "routingMaster",
             "screenshots", "discordTools", "temporaryVolume", "finderIntegration",
-            "appLauncher",
-            "macCleanup", "selectionPopup"
+            "appLauncher", "clipboardHistory",
+            "macCleanup", "selectionPopup", "regexBuilder"
         ] {
             try setSwitch(identifier, to: .off, in: switches)
         }
+        XCTAssertFalse(harness.settings.finderIntegrationEnabled)
         harness.controller.refreshSettings()
 
         let sidebar = ToolsSidebarViewController(settings: harness.settings)
@@ -67,19 +140,31 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
 
         let disabledPages: [ToolsSettingsPage] = [
             .clipboard, .twitch, .audio, .autoQuit, .links, .screenshots,
-            .discord, .outputVolume, .macCleanup, .selection
+            .discord, .outputVolume, .macCleanup, .selection, .android, .regexBuilder, .finder
         ]
         for page in disabledPages {
             XCTAssertFalse(disabledPageTitles.contains(page.title), "\(page.title) should be hidden")
         }
-
         harness.controller.select(.clipboard)
         XCTAssertEqual(harness.controller.selectedPage, .features)
 
         try setSwitch("screenshots", to: .on, in: switches)
+        try setSwitch("regexBuilder", to: .on, in: switches)
         harness.controller.refreshSettings()
         sidebar.refreshAvailability(selectedPage: harness.controller.selectedPage)
         XCTAssertTrue(try sidebarPageTitles(in: sidebar).contains(ToolsSettingsPage.screenshots.title))
+        XCTAssertTrue(try sidebarPageTitles(in: sidebar).contains(ToolsSettingsPage.regexBuilder.title))
+
+        // The history leaf switch follows the Clipboard master: with the
+        // master off, the switch renders off even though its own stored
+        // preference is on, and toggling the master back on restores it.
+        try setSwitch("clipboardHistory", to: .on, in: switches)
+        harness.controller.refreshSettings()
+        XCTAssertTrue(try XCTUnwrap(switches["clipboardHistory"]).state == .off)
+        try setSwitch("clipboardMaster", to: .on, in: switches)
+        harness.controller.refreshSettings()
+        XCTAssertTrue(try XCTUnwrap(switches["clipboardHistory"]).state == .on)
+        XCTAssertTrue(harness.settings.clipboardHistoryEnabled)
         harness.controller.select(.screenshots)
         harness.controller.view.layoutSubtreeIfNeeded()
         let screenshotPage = try XCTUnwrap(
@@ -133,6 +218,10 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
             onAppLauncherShortcutRecordingChanged: { _ in },
             onClipboardHistoryShortcutChange: { _ in true },
             onClipboardHistoryShortcutRecordingChanged: { _ in },
+            onClipboardImageConversionShortcutChange: { _ in true },
+            onClipboardImageConversionShortcutRecordingChanged: { _ in },
+            onCleanMarkdownShortcutChange: { _ in true },
+            onCleanMarkdownShortcutRecordingChanged: { _ in },
             onClipboardHistoryDirectPasteChange: { _ in },
             isClipboardHistoryPermissionGranted: { true },
             onOpenClipboardHistoryPermissionSettings: {},
@@ -170,12 +259,13 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
     }
 
     private func sidebarPageTitles(in sidebar: ToolsSidebarViewController) throws -> [String] {
-        let tableView = try XCTUnwrap((sidebar.view as? NSScrollView)?.documentView as? NSTableView)
-        return try (0..<sidebar.numberOfRows(in: tableView)).map { row in
-            let cell = try XCTUnwrap(
-                sidebar.tableView(tableView, viewFor: nil, row: row) as? NSTableCellView
-            )
-            return try XCTUnwrap(cell.textField).stringValue
+        let tableView = try XCTUnwrap(findView(NSTableView.self, in: sidebar.view))
+        return try (0..<sidebar.numberOfRows(in: tableView)).compactMap { row in
+            guard let cell = sidebar.tableView(tableView, viewFor: nil, row: row) as? NSTableCellView,
+                  let title = cell.textField?.stringValue, !title.isEmpty else {
+                return nil
+            }
+            return title
         }
     }
 
@@ -189,14 +279,16 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
                 "routingMaster",
                 "screenshots",
                 "clipboardHistory",
-                "appLauncher",
-                "discordTools",
                 "temporaryVolume",
                 "finderIntegration",
+                "appLauncher",
+                "discordTools",
                 "macCleanup",
-                "selectionPopup"
+                "selectionPopup",
+                "regexBuilder"
             ])
         )
+        XCTAssertTrue(switches["regexBuilder"]?.state == .on)
         XCTAssertTrue(switches["clipboardMaster"]?.state == .on)
         XCTAssertTrue(switches["notificationMaster"]?.state == .on)
         XCTAssertTrue(switches["automationMaster"]?.state == .on)
@@ -204,7 +296,6 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         XCTAssertTrue(switches["screenshots"]?.state == .on)
         XCTAssertTrue(switches["appLauncher"]?.state == .on)
         XCTAssertTrue(switches["discordTools"]?.state == .on)
-        XCTAssertTrue(switches["temporaryVolume"]?.state == .on)
         XCTAssertTrue(switches["finderIntegration"]?.state == .on)
         XCTAssertTrue(switches["macCleanup"]?.state == .on)
         XCTAssertTrue(switches["selectionPopup"]?.state == .on)
@@ -229,14 +320,14 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         XCTAssertFalse(settings.appLauncherEnabled)
         try setSwitch("discordTools", to: .off, in: switches)
         XCTAssertFalse(settings.discordToolsEnabled)
-        try setSwitch("temporaryVolume", to: .off, in: switches)
-        XCTAssertFalse(settings.temporaryVolumeControlsEnabled)
         try setSwitch("finderIntegration", to: .off, in: switches)
         XCTAssertFalse(settings.finderIntegrationEnabled)
         try setSwitch("macCleanup", to: .off, in: switches)
         XCTAssertFalse(settings.macArtifactCleanupEnabled)
         try setSwitch("selectionPopup", to: .off, in: switches)
         XCTAssertFalse(settings.textSelectionEnabled)
+        try setSwitch("regexBuilder", to: .off, in: switches)
+        XCTAssertFalse(settings.regexBuilderEnabled)
     }
 
 

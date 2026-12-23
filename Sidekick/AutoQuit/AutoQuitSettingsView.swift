@@ -4,7 +4,6 @@ import AppKit
 final class AutoQuitSettingsView: NSView {
     private let controller: AutoQuitController
     private let settings: AppSettings
-    private let musicAutoLaunchView: MusicAutoLaunchSettingsView
     private let enabledSwitch = NSSwitch()
     private let idleSlider = NSSlider(value: AutoQuitPreferences.defaultIdleTimeout, minValue: 900, maxValue: 7200, target: nil, action: nil)
     private let forceDelaySlider = NSSlider(value: AutoQuitPreferences.defaultForceQuitDelay, minValue: 60, maxValue: 1800, target: nil, action: nil)
@@ -32,11 +31,9 @@ final class AutoQuitSettingsView: NSView {
     init(controller: AutoQuitController, settings: AppSettings) {
         self.controller = controller
         self.settings = settings
-        self.musicAutoLaunchView = MusicAutoLaunchSettingsView(settings: settings)
         super.init(frame: .zero)
         configure()
         refreshControls()
-        musicAutoLaunchView.refresh()
     }
 
     @available(*, unavailable)
@@ -111,7 +108,6 @@ final class AutoQuitSettingsView: NSView {
 
     func refresh() {
         refreshControls()
-        musicAutoLaunchView.refresh()
         if canRefreshRows {
             refreshRows()
         }
@@ -223,7 +219,6 @@ final class AutoQuitSettingsView: NSView {
             makeControlRow(title: "Auto Quit", detail: "Off until you enable it. macOS system apps and processes are protected.", control: enabledSwitch),
             statusLabel, permissionButtons,
             idleRow, forceRow, lastWindowRow, restartRow, loginRow, launchErrorLabel,
-            separator(), musicAutoLaunchView,
             privacyNote, separator(), appSectionTitle, emptyLabel, rowsStack,
             optedOutSeparator, optedOutSectionTitle, optedOutRowsStack
         ])

@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var isScreenshotSaveAndCopyHotKeyRecording = false
     var isAppLauncherShortcutRecording = false
     var isClipboardHistoryShortcutRecording = false
+    var isClipboardImageConversionShortcutRecording = false
+    var isCleanMarkdownShortcutRecording = false
     var appLauncherFeature: AppLauncherFeature?
     var clipboardHistoryFeature: ClipboardHistoryFeature?
     var isTerminating = false
@@ -116,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let closeAndTrashURLs = urls.filter {
             $0.scheme?.lowercased() == FinderCloseAndTrashRequestURL.scheme
         }
-        if !closeAndTrashURLs.isEmpty {
+        if !closeAndTrashURLs.isEmpty, settings.finderIntegrationEnabled {
             if finderCloseAndTrashController == nil {
                 finderCloseAndTrashController = FinderCloseAndTrashController()
             }
@@ -282,10 +284,19 @@ extension AppDelegate {
                 )
             }
         )
-        clipboardImageConversionHotKey = GlobalHotKey(shortcut: .clipboardImageConversion) { [weak self] in
+        clipboardImageConversionHotKey = makeClipboardImageConversionHotKey(
+            settings.clipboardImageConversionShortcut
+        ) { [weak self] in
             guard let self, self.settings.clipboardImageConversionAvailable else { return }
             self.startImageConversion()
         }
+    }
+
+    func makeClipboardImageConversionHotKey(
+        _ shortcut: GlobalHotKey.Shortcut,
+        action: @escaping @MainActor @Sendable () -> Void
+    ) -> GlobalHotKey {
+        GlobalHotKey(shortcut: shortcut, action: action)
     }
     private func installAutomaticClipboardImageController() {
         clipboardAutoImageConversionController = ClipboardAutoImageConversionController(
@@ -309,10 +320,17 @@ extension AppDelegate {
                 self?.settings.clipboardTokenCountsAvailable ?? false
             }
         )
-        clipboardMarkdownHotKey = GlobalHotKey(shortcut: .cleanMarkdown) { [weak self] in
+        clipboardMarkdownHotKey = makeCleanMarkdownHotKey(settings.cleanMarkdownShortcut) { [weak self] in
             guard let self, self.settings.markdownCleanupAvailable else { return }
             self.cleanMarkdownClipboard(trigger: .hotKey)
         }
+    }
+
+    func makeCleanMarkdownHotKey(
+        _ shortcut: GlobalHotKey.Shortcut,
+        action: @escaping @MainActor @Sendable () -> Void
+    ) -> GlobalHotKey {
+        GlobalHotKey(shortcut: shortcut, action: action)
     }
 
     private func installClearURLsController() {
@@ -450,7 +468,6 @@ extension AppDelegate {
         syncFeatureAvailability()
         syncClearURLsClipboardCleaner()
         installWorkspaceObservers()
-        installFinderOpenTrashAlertMonitor()
         musicAutoLaunchController?.applySettings()
         clipboardToastController?.start()
         clipboardAutoImageConversionController?.start()

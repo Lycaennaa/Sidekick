@@ -148,6 +148,10 @@ final class ClipboardSettingsView: NSView {
                 exclusionApplicationsView
             ]
         )
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.distribution = .fill
+        stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
         configureSettingsPageStack(stack)
         addSubview(stack)
@@ -191,6 +195,7 @@ final class ClipboardSettingsView: NSView {
             imageOutputFormatPopup.addItem(withTitle: format.displayName)
             imageOutputFormatPopup.lastItem?.representedObject = format.rawValue
         }
+        markdownSwitch.target = self
         markdownSwitch.action = #selector(toggleMarkdown)
         markdownSwitch.setAccessibilityLabel("Clean clipboard Markdown")
         clearURLsSwitch.target = self

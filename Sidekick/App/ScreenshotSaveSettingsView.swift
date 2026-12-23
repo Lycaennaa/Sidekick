@@ -5,22 +5,10 @@ final class ScreenshotSaveSettingsView: NSView, NSTextFieldDelegate {
     private let settings: AppSettings
     private let folderLabel = NSTextField(wrappingLabelWithString: "")
     private let templateField = NSTextField()
-    private let shortcutRecorder: GlobalHotKeyRecorderView
     private var isEditingFilenameTemplate = false
 
-    init(
-        settings: AppSettings,
-        onShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
-        onRecordingChanged: @escaping (Bool) -> Void
-    ) {
+    init(settings: AppSettings) {
         self.settings = settings
-        shortcutRecorder = GlobalHotKeyRecorderView(
-            shortcut: settings.screenshotSaveAndCopyShortcut,
-            defaultShortcut: .screenshotSaveAndClipboard,
-            accessibilityLabel: "Save-and-copy screenshot shortcut",
-            onShortcutChange: onShortcutChange,
-            onRecordingChanged: onRecordingChanged
-        )
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         buildView()
@@ -36,7 +24,6 @@ final class ScreenshotSaveSettingsView: NSView, NSTextFieldDelegate {
         if !isEditingFilenameTemplate {
             templateField.stringValue = settings.screenshotFilenameTemplate
         }
-        shortcutRecorder.refresh(shortcut: settings.screenshotSaveAndCopyShortcut)
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
@@ -76,12 +63,6 @@ final class ScreenshotSaveSettingsView: NSView, NSTextFieldDelegate {
         )
         description.textColor = .secondaryLabelColor
 
-        let shortcutTitle = NSTextField(labelWithString: "Save-and-copy shortcut:")
-        let shortcutRow = NSStackView(views: [shortcutTitle, shortcutRecorder])
-        shortcutRow.orientation = .horizontal
-        shortcutRow.alignment = .centerY
-        shortcutRow.spacing = 8
-
         let folderTitle = NSTextField(labelWithString: "Save folder:")
         let chooseFolderButton = NSButton(title: "Choose…", target: self, action: #selector(chooseFolder))
         let folderRow = NSStackView(views: [folderTitle, folderLabel, chooseFolderButton])
@@ -103,7 +84,7 @@ final class ScreenshotSaveSettingsView: NSView, NSTextFieldDelegate {
         help.font = .systemFont(ofSize: 12)
 
         let stack = NSStackView(
-            views: [title, description, shortcutRow, folderRow, templateTitle, templateField, help]
+            views: [title, description, folderRow, templateTitle, templateField, help]
         )
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -116,9 +97,8 @@ final class ScreenshotSaveSettingsView: NSView, NSTextFieldDelegate {
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            description.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            shortcutRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             folderRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            description.widthAnchor.constraint(equalTo: stack.widthAnchor),
             folderLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
             templateField.widthAnchor.constraint(equalTo: stack.widthAnchor),
             help.widthAnchor.constraint(equalTo: stack.widthAnchor)
