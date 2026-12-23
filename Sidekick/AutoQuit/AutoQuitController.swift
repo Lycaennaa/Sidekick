@@ -163,6 +163,35 @@ final class AutoQuitController: NSObject {
         startMonitoring()
     }
 
+    /// Fast sweep while anything is pending (countdowns, visibility
+    /// flips); slow sweep when every tracked app is idle-stable. The
+    /// force-quit deadline is re-checked on every sweep, so the slow
+    /// cadence only adds up to one interval of latency.
+    static let fastPollInterval: TimeInterval = 4
+    static let slowPollInterval: TimeInterval = 15
+
+    /// Creates or re-tunes the sweep timer from the current tracked
+    /// state. Called at every transition that can change the desired
+    /// cadence — start, launch, terminate, settings, and the poll tail
+    /// — so the timer never drifts from `trackedApplications`. Fast
+    /// while anything has a pending quit or an unavailable
+    /// inspection; slow otherwise.
+    func retunePollInterval() {
+        guard isStarted, isEnabled else { return }
+        let desired: TimeInterval = trackedApplications.values.contains {
+            $0.pendingQuit != nil || $0.inspectionUnavailable
+        } ? Self.fastPollInterval : Self.slowPollInterval
+        if pollTimer?.timeInterval == desired { return }
+        pollTimer?.invalidate()
+        let timer = Timer(timeInterval: desired, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in await self?.poll() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        RunLoop.main.add(timer, forMode: .eventTracking)
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        pollTimer = timer
+    }
+
     private func startMonitoring() {
         guard isStarted, isEnabled, pollTimer == nil else { return }
         let workspaceCenter = NSWorkspace.shared.notificationCenter
@@ -178,13 +207,7 @@ final class AutoQuitController: NSObject {
             name: NSWorkspace.didTerminateApplicationNotification,
             object: nil
         )
-        let timer = Timer(timeInterval: 4, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in await self?.poll() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        RunLoop.main.add(timer, forMode: .eventTracking)
-        RunLoop.main.add(timer, forMode: .modalPanel)
-        pollTimer = timer
+        retunePollInterval()
         Task { @MainActor [weak self] in await self?.poll() }
     }
 
@@ -423,6 +446,9 @@ final class AutoQuitController: NSObject {
             pausePendingQuit(&application, nowUptime: clock.activeTime)
             trackedApplications[processIdentifier] = application
         }
+        // Pausing pending quits can change the desired cadence, and
+        // refresh() may no-op while a poll is in flight — re-tune now.
+        retunePollInterval()
     }
 
     func systemDidWake() {
@@ -438,6 +464,7 @@ final class AutoQuitController: NSObject {
         sleepStartedAt = nil
         isAsleep = false
         stateGeneration &+= 1
+        retunePollInterval()
         refresh()
     }
 
