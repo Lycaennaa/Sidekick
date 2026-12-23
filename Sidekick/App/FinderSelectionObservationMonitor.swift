@@ -209,9 +209,13 @@ final class FinderSelectionObservationMonitor {
                 registeredNotificationCount += 1
             }
         }
-        guard registeredNotificationCount > 0 else {
+        // Only treat the observer as live when every notification
+        // attached. A partial registration (e.g. sheet creation
+        // missing) must not disable the poll fallback, which is the
+        // only path that catches alerts the observer missed.
+        guard registeredNotificationCount == Self.observedNotifications.count else {
             FinderOpenTrashAlertReader.logger.error(
-                "Finder AX observer registered no notifications (pid: \(processIdentifier, privacy: .public))"
+                "Finder AX observer registered only \(registeredNotificationCount, privacy: .public) of \(Self.observedNotifications.count, privacy: .public) notifications (pid: \(processIdentifier, privacy: .public))"
             )
             return
         }

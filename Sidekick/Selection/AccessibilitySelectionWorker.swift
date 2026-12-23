@@ -185,6 +185,7 @@ actor AccessibilitySelectionWorker {
     private let queue = DispatchQueue(label: "app.sidekick.selection-accessibility", qos: .userInitiated)
     private let readOperation: ReadOperation
     private var operationInFlight = false
+    private var slotWaiters: [SlotWaiter] = []
 
     init(
         readOperation: @escaping ReadOperation = { query in
@@ -196,7 +197,7 @@ actor AccessibilitySelectionWorker {
 
     func readSelection(query: AccessibilitySelectionQuery) async -> AccessibilitySelectionReadOutcome {
         guard await acquireOperationSlot() else { return .none }
-        defer { operationInFlight = false }
+        defer { releaseOperationSlot() }
 
         return await performRead(query: query) { $0 }
     }
@@ -209,7 +210,7 @@ actor AccessibilitySelectionWorker {
         expectedIsEditable: Bool
     ) async -> AccessibilitySelectionSnapshot? {
         guard await acquireOperationSlot() else { return nil }
-        defer { operationInFlight = false }
+        defer { releaseOperationSlot() }
 
         return await performRead(query: query) { outcome in
             guard case let .selection(snapshot) = outcome,
@@ -261,7 +262,7 @@ actor AccessibilitySelectionWorker {
         authorization: AccessibilityDeleteAuthorization
     ) async -> Bool {
         guard await acquireOperationSlot() else { return false }
-        defer { operationInFlight = false }
+        defer { releaseOperationSlot() }
 
         let queue = self.queue
         return await withCheckedContinuation { continuation in
@@ -276,17 +277,87 @@ actor AccessibilitySelectionWorker {
         }
     }
 
+    /// Suspends until the single AX slot frees instead of waking every
+    /// 10ms to re-check the flag. A cancelled waiter leaves without
+    /// queuing an AX call; the waiter box makes resumption idempotent
+    /// so cancellation and release can race safely.
     private func acquireOperationSlot() async -> Bool {
-        while operationInFlight {
-            guard !Task.isCancelled else { return false }
-            do {
-                try await Task.sleep(for: .milliseconds(10))
-            } catch {
-                return false
+        if !operationInFlight && !Task.isCancelled {
+            operationInFlight = true
+            return true
+        }
+        let waiter = SlotWaiter()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                if operationInFlight {
+                    waiter.setContinuation(continuation)
+                    slotWaiters.append(waiter)
+                } else if Task.isCancelled {
+                    continuation.resume(returning: false)
+                } else {
+                    operationInFlight = true
+                    continuation.resume(returning: true)
+                }
+            }
+        } onCancel: {
+            waiter.cancel()
+        }
+    }
+
+    /// Called by the previous holder's `defer` after it releases the
+    /// slot. Resumes the next live waiter, if any, instead of leaving
+    /// it to poll. Runs on this actor, so the waiter list is safe.
+    private func releaseOperationSlot() {
+        while let waiter = slotWaiters.first {
+            slotWaiters.removeFirst()
+            if waiter.resumeWithValue(true) {
+                operationInFlight = true
+                return
+            }
+            // Cancelled waiter already resumed; try the next one.
+        }
+        operationInFlight = false
+    }
+
+    /// One-shot handoff for a suspended slot waiter. Resumption is
+    /// idempotent under a lock so cancellation (any thread) and
+    /// release (actor) cannot double-resume the continuation.
+    private final class SlotWaiter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Bool, Never>?
+        private var resumed = false
+        private var cancelled = false
+
+        func setContinuation(_ continuation: CheckedContinuation<Bool, Never>) {
+            lock.lock()
+            defer { lock.unlock() }
+            if cancelled {
+                continuation.resume(returning: false)
+            } else {
+                self.continuation = continuation
             }
         }
-        guard !Task.isCancelled else { return false }
-        operationInFlight = true
-        return true
+
+        func cancel() {
+            lock.lock()
+            defer { lock.unlock() }
+            cancelled = true
+            if !resumed, let continuation {
+                resumed = true
+                self.continuation = nil
+                continuation.resume(returning: false)
+            }
+        }
+
+        @discardableResult
+        func resumeWithValue(_ value: Bool) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !resumed, let continuation else { return false }
+            resumed = true
+            self.continuation = nil
+            continuation.resume(returning: value)
+            return true
+        }
     }
 }

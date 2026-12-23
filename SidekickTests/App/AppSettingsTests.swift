@@ -485,17 +485,20 @@ extension AppSettingsTests {
         field.stringValue = ""
         view.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         XCTAssertEqual(field.stringValue, "")
+        // Keystrokes must not commit: the stored value still holds the
+        // pre-edit template until editing ends.
         XCTAssertEqual(
             AppSettings(defaults: defaults).screenshotFilenameTemplate,
-            AppSettings.defaultScreenshotFilenameTemplate
+            "Original_{date}"
         )
 
         field.stringValue = "Shot_{date}"
         view.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
-        XCTAssertEqual(AppSettings(defaults: defaults).screenshotFilenameTemplate, "Shot_{date}")
+        XCTAssertEqual(AppSettings(defaults: defaults).screenshotFilenameTemplate, "Original_{date}")
 
         view.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: field))
         XCTAssertEqual(field.stringValue, "Shot_{date}")
+        XCTAssertEqual(AppSettings(defaults: defaults).screenshotFilenameTemplate, "Shot_{date}")
     }
 }
 

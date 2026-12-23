@@ -278,15 +278,20 @@ final class FinderCutPasteTransactionCoordinator {
         clearCutIntent()
     }
 
-
     private func startCopyConfirmationTimer() {
         guard copyConfirmationTimer == nil else { return }
         let timer = Timer(timeInterval: 0.025, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                // Probe the frontmost app every tick: a frontmost
+                // switch with no pasteboard change would otherwise
+                // keep a stale activation for the whole confirmation
+                // window. The probe is cheap and the timer only runs
+                // while a cut is being confirmed.
+                let finderActive = self.isFinderFrontmost()
                 var accessibilityBudget = FinderAccessibilityMessageBudget()
                 self.refreshCutIntent(
-                    isFinderActive: self.isFinderFrontmost(),
+                    isFinderActive: finderActive,
                     accessibilityBudget: &accessibilityBudget
                 )
                 if !self.shortcutPolicy.isWaitingForFinderCopy {

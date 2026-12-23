@@ -8,6 +8,10 @@ nonisolated enum ClipboardHistoryEnricher {
         let representations = snapshot.payload.items.flatMap(\.representations)
         let textValues = representations.compactMap(textValue)
         let imageRepresentations = representations.filter(isImage)
+        // OCR runs whenever an image representation is present, even
+        // alongside text: mixed copies (screenshot + text fallback)
+        // keep their image text searchable, as before. Text-only
+        // copies skip OCR entirely.
         let recognizedText = imageRepresentations
             .map { recognizeText(in: $0.data) }
             .filter { !$0.isEmpty }
