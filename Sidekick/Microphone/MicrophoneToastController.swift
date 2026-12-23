@@ -15,6 +15,9 @@ final class MicrophoneToastController {
     private let now: () -> Date
     private let uptime: () -> TimeInterval
     private var timer: Timer?
+    private let activityListener: CoreAudioMicrophoneActivityReader?
+    private var listening = false
+    private static let safetyPollInterval: TimeInterval = 30
     private var generation: UInt64 = 0
     private var activeDevice: MicrophoneActivitySnapshot.Device?
     private var inactiveSinceUptime: TimeInterval?
@@ -27,19 +30,32 @@ final class MicrophoneToastController {
         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         activitySnapshot: @escaping () -> MicrophoneActivitySnapshot = {
             CoreAudioMicrophoneActivityProvider().snapshot()
-        }
+        },
+        activityListener: CoreAudioMicrophoneActivityReader? = CoreAudioMicrophoneActivityReader()
     ) {
         self.toastPresentationCoordinator = toastPresentationCoordinator
         self.settings = settings
         self.now = now
         self.uptime = uptime
         self.activitySnapshot = activitySnapshot
+        self.activityListener = activityListener
     }
 
     func start() {
         guard settings.microphoneNotificationsAvailable, timer == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
+        // Event-driven first: CoreAudio property listeners fire when the
+        // device or process list changes. The 30s timer is only a safety
+        // net for changes the listeners miss (e.g. a process going from
+        // idle to running input without a list change).
+        if !listening {
+            listening = activityListener?.addPropertyListener { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.refresh()
+                }
+            } ?? false
+        }
+        let timer = Timer(timeInterval: Self.safetyPollInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
                 self?.refresh()
             }
         }
@@ -51,6 +67,10 @@ final class MicrophoneToastController {
     func stop() {
         timer?.invalidate()
         timer = nil
+        if listening {
+            activityListener?.removePropertyListeners()
+            listening = false
+        }
         suppression = nil
         deactivate()
     }
