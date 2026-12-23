@@ -29,7 +29,14 @@ struct ClearURLsRuleSet {
         let redirections: [NSRegularExpression]
         let forceRedirection: Bool
         let patternLength: Int
-
+        /// Literal host substring required by `urlPattern`, lowercased
+        /// (e.g. "amazon" from
+        /// `^https?:\/\/(?:[a-z0-9-]+\.)*?amazon(?:\.[a-z]{2,}){1,}`).
+        /// A matching URL's host always contains it, so the caller can
+        /// skip the regex for hosts that lack it. `nil` when no literal
+        /// run can be extracted safely, in which case the caller falls
+        /// back to the regex test.
+        let hostGate: String?
         init(name: String, definition: Definition) throws {
             self.name = name
             do {
@@ -72,6 +79,87 @@ struct ClearURLsRuleSet {
             )
             forceRedirection = definition.forceRedirection
             patternLength = definition.urlPattern.count
+            hostGate = Self.extractHostGate(from: definition.urlPattern)
+        }
+
+        // Extracts a literal host substring a matching URL's host must
+        // contain. Handles the shapes in the bundled corpus: optional
+        // `^`, a scheme with escaped or plain slashes, zero or more
+        // optional subdomain groups `(?:...)*?` / `+?` / `?`, then a
+        // literal run (letters, digits, hyphens, `\.` dots). Anything
+        // else returns nil so the caller keeps using the regex — a
+        // wrong gate would drop providers.
+        private static func extractHostGate(from pattern: String) -> String? {
+            var rest = pattern
+            if rest.hasPrefix("^") { rest.removeFirst() }
+            // Scheme: letters, a colon, then at least one `/` or `\/`.
+            var index = rest.startIndex
+            while index < rest.endIndex, rest[index].isLetter {
+                index = rest.index(after: index)
+            }
+            if index < rest.endIndex, rest[index] == "?" {
+                index = rest.index(after: index)
+            }
+            guard index < rest.endIndex, rest[index] == ":" else { return nil }
+            index = rest.index(after: index)
+            var slashes = 0
+            while index < rest.endIndex {
+                if rest[index] == "\\" {
+                    let next = rest.index(after: index)
+                    guard next < rest.endIndex, rest[next] == "/" else { return nil }
+                    index = rest.index(after: next)
+                    slashes += 1
+                } else if rest[index] == "/" {
+                    index = rest.index(after: index)
+                    slashes += 1
+                } else {
+                    break
+                }
+            }
+            guard slashes >= 1 else { return nil }
+            rest = String(rest[index...])
+            // Skip optional subdomain groups: (?:...)*? / +? / ?
+            while rest.hasPrefix("(?:") {
+                var depth = 0
+                var cursor = rest.startIndex
+                var closed = false
+                while cursor < rest.endIndex {
+                    if rest[cursor] == "\\" {
+                        cursor = rest.index(after: rest.index(after: cursor))
+                        continue
+                    }
+                    if rest[cursor] == "(" { depth += 1 }
+                    if rest[cursor] == ")" {
+                        depth -= 1
+                        if depth == 0 { closed = true; break }
+                    }
+                    cursor = rest.index(after: cursor)
+                }
+                guard closed else { return nil }
+                rest = String(rest[rest.index(after: cursor)...])
+                if rest.hasPrefix("*") || rest.hasPrefix("+") || rest.hasPrefix("?") {
+                    rest.removeFirst()
+                    if rest.hasPrefix("?") { rest.removeFirst() }
+                }
+            }
+            // Take the mandatory literal run: letters, digits, hyphens,
+            // where `\.` counts as a literal dot. Any other escape
+            // (\d, \w, ...) means the run is not a plain literal.
+            var host = ""
+            var iterator = rest.makeIterator()
+            while let character = iterator.next() {
+                if character == "\\" {
+                    guard let escaped = iterator.next(), escaped == "." else { return nil }
+                    host.append(".")
+                } else if character.isLetter || character.isNumber || character == "." || character == "-" {
+                    host.append(character)
+                } else {
+                    break
+                }
+            }
+            guard !host.isEmpty, !host.hasPrefix("."), !host.hasSuffix("."),
+                  !host.contains("..") else { return nil }
+            return host.lowercased()
         }
 
         private static func compile(

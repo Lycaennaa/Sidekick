@@ -31,8 +31,18 @@ struct ClearURLsURLCleaner {
             return input
         }
 
-        let matchingProviders = ruleSet.providers.filter {
-            matches($0.urlPattern, in: input)
+        // Fast pre-filter: most providers carry a literal host gate, so
+        // skip the regex for hosts that cannot possibly match. The regex
+        // test still runs for every provider that survives the gate.
+        // Match against the parsed host, not the whole URL: the gate is a
+        // host literal, so a host that does not contain it cannot match.
+        // (Subdomains still match: "www.example.com" contains "example.com".)
+        let host = url.host?.lowercased() ?? ""
+        let matchingProviders = ruleSet.providers.filter { provider in
+            if let gate = provider.hostGate, !host.contains(gate) {
+                return false
+            }
+            return matches(provider.urlPattern, in: input)
         }
         let eligibleProviders = matchingProviders.filter {
             !matchesAny($0.exceptions, in: input)
@@ -55,14 +65,24 @@ struct ClearURLsURLCleaner {
             return removeQuery(from: cleaned, removing: { _ in true })
         }
 
+        // Dedup by source pattern string: `compile` creates a fresh
+        // expression per pattern, so identity-based dedup could
+        // never collide; the same pattern from two providers is the
+        // duplicate that matters.
+        var seenPatterns = Set<String>()
         var parameterRules: [NSRegularExpression] = []
+        func collect(_ rules: [NSRegularExpression]) {
+            for rule in rules where seenPatterns.insert(rule.pattern).inserted {
+                parameterRules.append(rule)
+            }
+        }
         if let globalProvider = ruleSet.globalProvider {
-            parameterRules.append(contentsOf: globalProvider.rules)
-            parameterRules.append(contentsOf: globalProvider.referralMarketing)
+            collect(globalProvider.rules)
+            collect(globalProvider.referralMarketing)
         }
         for provider in eligibleProviders {
-            parameterRules.append(contentsOf: provider.rules)
-            parameterRules.append(contentsOf: provider.referralMarketing)
+            collect(provider.rules)
+            collect(provider.referralMarketing)
         }
         guard !parameterRules.isEmpty else { return cleaned }
 
@@ -171,9 +191,12 @@ struct ClearURLsURLCleaner {
             "?" + decodedName,
             "&" + decodedName
         ]
-        return rules.contains { rule in
-            candidates.contains { candidate in matches(rule, in: candidate) }
+        for rule in rules {
+            for candidate in candidates where matches(rule, in: candidate) {
+                return true
+            }
         }
+        return false
     }
 
     private func matchesAny(
