@@ -21,10 +21,14 @@ final class ClipboardHistoryFeature {
     private var preparationGeneration: UInt64 = 0
     private var lastStorageNoticeDate: Date?
 
-    init(settings: AppSettings, store: ClipboardHistoryStore = ClipboardHistoryStore()) {
+    init(
+        settings: AppSettings,
+        store: ClipboardHistoryStore = ClipboardHistoryStore(),
+        pollHub: PasteboardPollHub = PasteboardPollHub()
+    ) {
         self.settings = settings
         self.store = store
-        monitor = ClipboardHistoryCaptureMonitor(store: store, authorization: authorization)
+        monitor = ClipboardHistoryCaptureMonitor(store: store, authorization: authorization, pollHub: pollHub)
         monitor.onCaptureStored = { [weak self] _ in self?.refreshHistory() }
         monitor.onCaptureFailure = { [weak self] error in self?.presentStorageFailure(error) }
         panelController.onPaste = { [weak self] entry, processIdentifier in

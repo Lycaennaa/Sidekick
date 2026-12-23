@@ -43,7 +43,8 @@ final class ClipboardImagePasteboardInstaller {
         payloadReader: any PasteboardPayloadReading,
         onConverted: @escaping ([URL], Int, Int, Int) -> Void,
         onArtifactCleanupComplete: @escaping ClipboardImageConversionArtifactOwner.CleanupCompletion,
-        onMessage: @escaping (String) -> Void
+        onMessage: @escaping (String) -> Void,
+        pollHub: PasteboardPollHub = PasteboardPollHub()
     ) {
         self.pasteboard = pasteboard
         self.fileURLReader = fileURLReader
@@ -58,8 +59,9 @@ final class ClipboardImagePasteboardInstaller {
             fileURLReader: fileURLReader,
             onMessage: onMessage,
             onCleanupComplete: onArtifactCleanupComplete,
-            currentGeneration: { pasteboard.changeCount }
-        )
+            currentGeneration: { pasteboard.changeCount },
+            pollHub: pollHub
+    )
         artifactOwner.onExpired = { [weak self] lease in
             await self?.expire(lease)
         }

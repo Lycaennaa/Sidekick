@@ -2,7 +2,7 @@ import AppKit
 
 extension AppDelegate {
     func installClipboardHistoryFeature() {
-        let feature = ClipboardHistoryFeature(settings: settings)
+        let feature = ClipboardHistoryFeature(settings: settings, pollHub: pasteboardPollHub)
         feature.onNotice = { [weak self] message in
             self?.presentUtilityToast(
                 message,

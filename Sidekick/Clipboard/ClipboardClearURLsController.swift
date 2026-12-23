@@ -11,8 +11,6 @@ enum ClipboardClearURLsResult: Equatable {
 
 @MainActor
 final class ClipboardClearURLsController {
-    static let pollInterval = ClipboardToastController.pollInterval
-
     private static let snapshotLimits = PasteboardSnapshot.Limits(
         maximumBytes: 16 * 1_024 * 1_024,
         maximumItems: PasteboardSnapshot.defaultMaximumItems,
@@ -32,7 +30,8 @@ final class ClipboardClearURLsController {
     private let payloadReader: any PasteboardPayloadReading
     private let onResult: (ClipboardClearURLsResult) -> Void
 
-    private var pollTimer: Timer?
+    private let pollHub: PasteboardPollHub
+    private var pollRegistration: UUID?
     private var cleaningTask: Task<Void, Never>?
     private var observation = ClipboardChangeObservationState()
     private var started = false
@@ -47,6 +46,7 @@ final class ClipboardClearURLsController {
         bundle: Bundle = .main,
         fileURLReader: any PasteboardFileURLReading = SystemPasteboardFileURLReader(),
         payloadReader: any PasteboardPayloadReading = SystemPasteboardPayloadReader(),
+        pollHub: PasteboardPollHub = PasteboardPollHub(),
         onResult: @escaping (ClipboardClearURLsResult) -> Void
     ) throws {
         self.settings = settings
@@ -57,6 +57,7 @@ final class ClipboardClearURLsController {
         self.fileURLReader = fileURLReader
         self.payloadReader = payloadReader
         self.onResult = onResult
+        self.pollHub = pollHub
     }
 
     func start() {
@@ -119,16 +120,10 @@ final class ClipboardClearURLsController {
     }
 
     private func startPollTimer() {
-        guard pollTimer == nil else { return }
-        let timer = Timer(
-            timeInterval: Self.pollInterval,
-            target: self,
-            selector: #selector(pollTimerFired),
-            userInfo: nil,
-            repeats: true
-        )
-        RunLoop.main.add(timer, forMode: .common)
-        pollTimer = timer
+        guard pollRegistration == nil else { return }
+        pollRegistration = pollHub.register(owner: self) { [weak self] in
+            self?.poll()
+        }
     }
 
     private func stopMonitoring() {
@@ -137,8 +132,10 @@ final class ClipboardClearURLsController {
         mutationGeneration &+= 1
         cancelCleaning()
         observation.invalidate()
-        pollTimer?.invalidate()
-        pollTimer = nil
+        if let registration = pollRegistration {
+            pollHub.unregister(registration)
+            pollRegistration = nil
+        }
     }
 
     private func cancelCleaning() {
@@ -269,9 +266,6 @@ final class ClipboardClearURLsController {
             && observation.isCurrentGeneration(generation)
     }
 
-    @objc private func pollTimerFired() {
-        poll()
-    }
 }
 extension ClipboardClearURLsController {
     private enum CleanCaptureResult {

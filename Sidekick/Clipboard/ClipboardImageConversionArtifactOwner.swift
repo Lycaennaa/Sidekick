@@ -12,7 +12,6 @@ final class ClipboardImageConversionArtifactOwner {
 
     typealias ExpirationHandler = @MainActor (Lease) async -> Void
     typealias CleanupCompletion = @MainActor (URL) -> Void
-    private static let leaseGenerationCheckInterval: TimeInterval = 0.25
 
 
     let outputDirectory: URL
@@ -27,7 +26,8 @@ final class ClipboardImageConversionArtifactOwner {
     private let ownershipTransaction: (any PasteboardOwnershipTransaction)?
     private let currentGeneration: @MainActor () -> Int?
     private var expirationTimer: Timer?
-    private var leaseGenerationTimer: Timer?
+    private let pollHub: PasteboardPollHub
+    private var pollRegistration: UUID?
     private var pasteboardMutationDepth = 0
     private(set) var currentLease: Lease?
     private var pendingDeletionURLs: Set<URL> = []
@@ -49,7 +49,8 @@ final class ClipboardImageConversionArtifactOwner {
             try FileManager.default.removeItem(at: $0)
         },
         onCleanupComplete: @escaping CleanupCompletion = { _ in },
-        currentGeneration: @escaping @MainActor () -> Int? = { nil }
+        currentGeneration: @escaping @MainActor () -> Int? = { nil },
+        pollHub: PasteboardPollHub = PasteboardPollHub()
     ) {
         self.expirationInterval = Self.validExpirationInterval(expirationInterval)
         self.outputDirectory = outputDirectory
@@ -63,6 +64,7 @@ final class ClipboardImageConversionArtifactOwner {
         self.removeItem = removeItem
         self.onCleanupComplete = onCleanupComplete
         self.currentGeneration = currentGeneration
+        self.pollHub = pollHub
         resetOutputDirectory()
     }
 
@@ -321,22 +323,23 @@ final class ClipboardImageConversionArtifactOwner {
 
     private func scheduleLeaseGenerationCheck() {
         guard !isTerminated,
-              leaseGenerationTimer == nil,
+              pollRegistration == nil,
               currentGeneration() != nil else {
             return
         }
-        let timer = Timer(timeInterval: Self.leaseGenerationCheckInterval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.discardLeaseIfGenerationChanged()
-            }
+        // The shared pasteboard poll hub's tick already covers every
+        // clipboard consumer at the same cadence, so a dedicated timer
+        // here would only duplicate wakeups.
+        pollRegistration = pollHub.register(owner: self) { [weak self] in
+            self?.discardLeaseIfGenerationChanged()
         }
-        RunLoop.main.add(timer, forMode: .common)
-        leaseGenerationTimer = timer
     }
 
     private func stopLeaseGenerationCheck() {
-        leaseGenerationTimer?.invalidate()
-        leaseGenerationTimer = nil
+        if let pollRegistration {
+            pollHub.unregister(pollRegistration)
+            self.pollRegistration = nil
+        }
     }
 
     private func expire(_ lease: Lease) {

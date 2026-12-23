@@ -8,7 +8,8 @@ final class ClipboardHistoryCaptureMonitor {
 
     private let store: ClipboardHistoryStore
     private let authorization: ClipboardHistoryCaptureAuthorization
-    private var timer: Timer?
+    private let pollHub: PasteboardPollHub
+    private var pollRegistration: UUID?
     private var workspaceObserver: NSObjectProtocol?
     private var lockObserver: NSObjectProtocol?
     private var unlockObserver: NSObjectProtocol?
@@ -23,10 +24,12 @@ final class ClipboardHistoryCaptureMonitor {
 
     init(
         store: ClipboardHistoryStore,
-        authorization: ClipboardHistoryCaptureAuthorization
+        authorization: ClipboardHistoryCaptureAuthorization,
+        pollHub: PasteboardPollHub = PasteboardPollHub()
     ) {
         self.store = store
         self.authorization = authorization
+        self.pollHub = pollHub
     }
 
     func start() {
@@ -44,8 +47,10 @@ final class ClipboardHistoryCaptureMonitor {
     func stop() {
         guard isRunning else { return }
         isRunning = false
-        timer?.invalidate()
-        timer = nil
+        if let registration = pollRegistration {
+            pollHub.unregister(registration)
+            pollRegistration = nil
+        }
         activeGeneration = nil
         authorization.invalidate()
         pendingCapture = nil
@@ -129,17 +134,18 @@ final class ClipboardHistoryCaptureMonitor {
     private func beginCaptureSession() {
         activeGeneration = authorization.enable()
         seedPasteboardChangeCount()
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.captureClipboardChangeIfNeeded() }
+        pollRegistration = pollHub.register(owner: self) { [weak self] in
+            self?.captureClipboardChangeIfNeeded()
         }
     }
 
     private func pauseForScreenLock() {
         guard isRunning, !isLocked else { return }
         isLocked = true
-        timer?.invalidate()
-        timer = nil
+        if let registration = pollRegistration {
+            pollHub.unregister(registration)
+            pollRegistration = nil
+        }
         activeGeneration = nil
         authorization.invalidate()
         pendingCapture = nil
