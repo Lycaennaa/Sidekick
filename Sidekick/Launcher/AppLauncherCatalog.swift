@@ -23,6 +23,13 @@ final class AppLauncherCatalog {
         refreshLoop.start()
     }
 
+    /// The catalog rescan walks every app bundle on disk; polling every
+    /// 2s while the palette is closed was pure idle I/O. Slow to 30s when
+    /// hidden, back to 2s while the palette is open.
+    func setPanelVisible(_ visible: Bool) {
+        refreshLoop.setInterval(visible ? .seconds(2) : .seconds(30))
+    }
+
     func stop() {
         refreshLoop.stop()
         wasUnavailable = false

@@ -138,14 +138,19 @@ enum AppLauncherCalculatorUnitConverter {
         }
     }
 
-    private static func captures(for query: String) -> [String]? {
+    // Built once: the alias alternation is sorted longest-first so the
+    // regex prefers "kilometers" over "km" without backtracking.
+    private static let unitPattern: String = {
         let aliases = Array(Set(units.flatMap(\.aliases)))
             .sorted { lhs, rhs in lhs.count == rhs.count ? lhs < rhs : lhs.count > rhs.count }
             .map(NSRegularExpression.escapedPattern(for:))
             .joined(separator: "|")
         let number = "([+-]?(?:[0-9]+(?:[.,][0-9]+)?|[.,][0-9]+))"
-        let pattern = "^\\s*\(number)\\s*(\(aliases))\\s+(?:to|in|as)\\s+(\(aliases))\\s*$"
-        return calculatorCaptures(for: pattern, in: query)
+        return "^\\s*\(number)\\s*(\(aliases))\\s+(?:to|in|as)\\s+(\(aliases))\\s*$"
+    }()
+
+    private static func captures(for query: String) -> [String]? {
+        calculatorCaptures(for: unitPattern, in: query)
     }
 
     private static func matchingUnits(for alias: String) -> [UnitDefinition] {

@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 final class AppLauncherCatalogRefreshLoop<Value: Sendable> {
-    private let interval: Duration
+    private var interval: Duration
     private var discover: @Sendable () async -> Value
     var onResult: (@MainActor (Value) -> Void)?
     private var task: Task<Void, Never>?
@@ -14,6 +14,22 @@ final class AppLauncherCatalogRefreshLoop<Value: Sendable> {
     ) {
         self.interval = interval
         self.discover = discover
+    }
+
+    /// Re-tunes the sleep between refreshes. When the interval
+    /// decreases (palette shown), restart so the faster cadence takes
+    /// effect immediately. When it increases (palette hidden), just
+    /// record the new interval — the in-flight sleep already captured
+    /// the old value, and restarting would trigger an immediate full
+    /// rescan, the opposite of the intent. The next sleep reads the
+    /// updated interval.
+    func setInterval(_ interval: Duration) {
+        guard interval != self.interval else { return }
+        let wasFaster = interval < self.interval
+        self.interval = interval
+        guard wasFaster, task != nil else { return }
+        stop()
+        start()
     }
 
     func start() {
