@@ -119,6 +119,17 @@ final class FinderOpenTrashAlertMonitor {
             refreshAccessibilityAuthorization()
         }
 
+        // The AX observer already reports window/sheet creation through
+        // accessibilityDidChange(); the poll is only a fallback for
+        // observers that failed to attach. When the observer is live
+        // and Finder is not frontmost, no dialog can be waiting on us,
+        // so skip the AX reads instead of waking every second.
+        guard !selectionMonitor.isObservingFinder
+                || workspace.frontmostApplication?.bundleIdentifier
+                    == FinderSelectionObservationMonitor.finderBundleIdentifier else {
+            return
+        }
+
         let finderProcessIdentifier = currentFinderProcessIdentifier
         let finderHasFocusedDialog = finderProcessIdentifier.map {
             FinderAccessibilityDialogReader.hasFocusedDialog(in: $0)
