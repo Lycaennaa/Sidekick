@@ -52,7 +52,7 @@ final class AppLauncherFeature: NSObject {
             guard let self else { return }
             self.panelController.updateApplications(
                 applications,
-                includingClipboardHistoryCommand: self.settings.clipboardHistoryEnabled
+                includingClipboardHistoryCommand: self.settings.clipboardHistoryAvailable
             )
         }
         androidEmulatorCatalog.onEmulatorsChanged = { [weak self] emulators in
@@ -89,7 +89,7 @@ final class AppLauncherFeature: NSObject {
         catalog.start()
         panelController.updateApplications(
             catalog.applications,
-            includingClipboardHistoryCommand: settings.clipboardHistoryEnabled
+            includingClipboardHistoryCommand: settings.clipboardHistoryAvailable
         )
         androidEmulatorCatalog.start()
         guard shortcutsEnabled else {
@@ -129,7 +129,7 @@ final class AppLauncherFeature: NSObject {
         guard settings.appLauncherEnabled else { return }
         panelController.toggle(
             applications: catalog.applications,
-            includingClipboardHistoryCommand: settings.clipboardHistoryEnabled
+            includingClipboardHistoryCommand: settings.clipboardHistoryAvailable
         )
     }
 
@@ -175,7 +175,7 @@ final class AppLauncherFeature: NSObject {
             guard let self else { return }
             panelController.toggle(
                 applications: catalog.applications,
-                includingClipboardHistoryCommand: settings.clipboardHistoryEnabled
+                includingClipboardHistoryCommand: settings.clipboardHistoryAvailable
             )
         }
     }

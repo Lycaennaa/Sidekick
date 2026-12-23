@@ -93,6 +93,36 @@ extension AppDelegate {
         )
     }
 
+    func updateClipboardImageConversionHotKey(_ shortcut: GlobalHotKey.Shortcut) -> Bool {
+        guard !settings.shortcutConflictsWithSidekickShortcut(
+            shortcut,
+            excluding: .clipboardImageConversion
+        ) else { return false }
+        if clipboardImageConversionHotKey?.hasShortcut(shortcut) == true {
+            settings.clipboardImageConversionShortcut = shortcut
+            return true
+        }
+        let replacement = makeClipboardImageConversionHotKey(shortcut) { [weak self] in
+            guard let self, self.settings.clipboardImageConversionAvailable else { return }
+            self.startImageConversion()
+        }
+        guard replacement.start() == noErr else { return false }
+        clipboardImageConversionHotKey?.stop()
+        clipboardImageConversionHotKey = replacement
+        settings.clipboardImageConversionShortcut = shortcut
+        return true
+    }
+
+    func setClipboardImageConversionShortcutRecording(_ isRecording: Bool) {
+        guard isClipboardImageConversionShortcutRecording != isRecording else { return }
+        isClipboardImageConversionShortcutRecording = isRecording
+        if isRecording {
+            suspendGlobalHotKeysForShortcutRecording()
+        } else {
+            resumeGlobalHotKeysAfterShortcutRecording()
+        }
+    }
+
     func startImageConversion() {
         guard !isTerminating, settings.clipboardImageConversionAvailable else { return }
         performImageConversion(.manual)
@@ -167,6 +197,36 @@ extension AppDelegate {
             expectedGeneration: nil,
             interruptsPendingOperations: false
         )
+    }
+
+    func updateCleanMarkdownHotKey(_ shortcut: GlobalHotKey.Shortcut) -> Bool {
+        guard !settings.shortcutConflictsWithSidekickShortcut(
+            shortcut,
+            excluding: .cleanMarkdown
+        ) else { return false }
+        if clipboardMarkdownHotKey?.hasShortcut(shortcut) == true {
+            settings.cleanMarkdownShortcut = shortcut
+            return true
+        }
+        let replacement = makeCleanMarkdownHotKey(shortcut) { [weak self] in
+            guard let self, self.settings.markdownCleanupAvailable else { return }
+            self.cleanMarkdownClipboard(trigger: .hotKey)
+        }
+        guard replacement.start() == noErr else { return false }
+        clipboardMarkdownHotKey?.stop()
+        clipboardMarkdownHotKey = replacement
+        settings.cleanMarkdownShortcut = shortcut
+        return true
+    }
+
+    func setCleanMarkdownShortcutRecording(_ isRecording: Bool) {
+        guard isCleanMarkdownShortcutRecording != isRecording else { return }
+        isCleanMarkdownShortcutRecording = isRecording
+        if isRecording {
+            suspendGlobalHotKeysForShortcutRecording()
+        } else {
+            resumeGlobalHotKeysAfterShortcutRecording()
+        }
     }
 
     private func cancelPendingMarkdownHotKeyCleaning() {

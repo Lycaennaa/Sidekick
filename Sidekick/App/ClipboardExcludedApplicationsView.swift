@@ -1,17 +1,28 @@
 import AppKit
 
 /// "Don't Show Toast For" exclusion rows: every running app plus saved
-/// exclusions, each with a toggle that persists immediately.
+/// exclusions, each with a toggle that persists immediately. The list is
+/// collapsed by default so the page opens on the header alone.
 @MainActor
 final class ClipboardExcludedApplicationsView: NSView {
     private let settings: AppSettings
     private var exclusionRowsStack = NSStackView()
+    private var disclosureButton = NSButton()
+    private var isExpanded = false
 
     init(settings: AppSettings) {
         self.settings = settings
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        addSubview(buildView())
+        let view = buildView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            view.topAnchor.constraint(equalTo: topAnchor),
+            view.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
     }
 
     @available(*, unavailable)
@@ -115,14 +126,29 @@ final class ClipboardExcludedApplicationsView: NSView {
         title.font = .systemFont(ofSize: 17, weight: .semibold)
         title.alignment = .left
         let detail = NSTextField(
-        wrappingLabelWithString: "Hide clipboard toasts when these apps are in front."
+            wrappingLabelWithString: "Hide the toast when the app that caused the copy is one of these."
         )
         detail.textColor = .secondaryLabelColor
         detail.alignment = .left
-        let stack = NSStackView(views: [title, detail, exclusionRowsStack])
+        let labels = NSStackView(views: [title, detail])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 4
+        labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        disclosureButton.bezelStyle = .disclosure
+        disclosureButton.target = self
+        disclosureButton.action = #selector(toggleExclusionsSection)
+        disclosureButton.setAccessibilityLabel("Toggle Don't Show Toast For list")
+        let header = NSStackView(views: [disclosureButton, labels])
+        header.orientation = .horizontal
+        header.alignment = .centerY
+        header.spacing = 8
+        header.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let stack = NSStackView(views: [header, exclusionRowsStack])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
         stack.setContentHuggingPriority(.defaultLow, for: .horizontal)
         stack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         exclusionRowsStack.orientation = .vertical
@@ -131,10 +157,20 @@ final class ClipboardExcludedApplicationsView: NSView {
         exclusionRowsStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
         exclusionRowsStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         NSLayoutConstraint.activate([
-        exclusionRowsStack.leadingAnchor.constraint(equalTo: stack.leadingAnchor),
-        exclusionRowsStack.trailingAnchor.constraint(equalTo: stack.trailingAnchor)
+            exclusionRowsStack.leadingAnchor.constraint(equalTo: stack.leadingAnchor),
+            exclusionRowsStack.trailingAnchor.constraint(equalTo: stack.trailingAnchor)
         ])
+        updateDisclosure()
         return stack
+    }
 
+    @objc private func toggleExclusionsSection() {
+        isExpanded.toggle()
+        updateDisclosure()
+    }
+
+    private func updateDisclosure() {
+        disclosureButton.title = isExpanded ? "▾" : "▸"
+        exclusionRowsStack.isHidden = !isExpanded
     }
 }

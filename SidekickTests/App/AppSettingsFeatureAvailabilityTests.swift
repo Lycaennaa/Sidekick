@@ -16,6 +16,7 @@ final class AppSettingsFeatureAvailabilityTests: XCTestCase {
         XCTAssertTrue(settings.notificationFeaturesEnabled)
         XCTAssertTrue(settings.automationFeaturesEnabled)
         XCTAssertTrue(settings.screenshotCaptureEnabled)
+        XCTAssertTrue(settings.regexBuilderEnabled)
         XCTAssertTrue(settings.appLauncherEnabled)
         XCTAssertTrue(settings.discordToolsEnabled)
         XCTAssertTrue(settings.temporaryVolumeControlsEnabled)
@@ -25,6 +26,8 @@ final class AppSettingsFeatureAvailabilityTests: XCTestCase {
         XCTAssertTrue(settings.clipboardToastAvailable)
         XCTAssertTrue(settings.microphoneNotificationsAvailable)
         XCTAssertTrue(settings.musicLaunchBlockingAvailable)
+        XCTAssertTrue(settings.clipboardHistoryAvailable)
+        XCTAssertTrue(settings.clipboardHistoryEnabled)
 
         settings.clipboardFeaturesEnabled = false
         settings.notificationFeaturesEnabled = false
@@ -43,6 +46,8 @@ final class AppSettingsFeatureAvailabilityTests: XCTestCase {
         XCTAssertTrue(settings.microphoneToastEnabled)
         XCTAssertFalse(settings.musicLaunchBlockingAvailable)
         XCTAssertTrue(settings.musicAutoLaunchBlockingEnabled)
+        XCTAssertFalse(settings.clipboardHistoryAvailable)
+        XCTAssertTrue(settings.clipboardHistoryEnabled)
 
         let restored = AppSettings(defaults: defaults)
         XCTAssertFalse(restored.clipboardFeaturesEnabled)
@@ -58,6 +63,20 @@ final class AppSettingsFeatureAvailabilityTests: XCTestCase {
         XCTAssertTrue(restored.clipboardToastEnabled)
         XCTAssertTrue(restored.microphoneToastEnabled)
         XCTAssertTrue(restored.musicAutoLaunchBlockingEnabled)
-        XCTAssertEqual(changeCount, 9)
+        XCTAssertEqual(changeCount, 10)
+        let changeCountBeforeRegexBuilderToggle = changeCount
+        settings.regexBuilderEnabled = false
+        XCTAssertFalse(settings.regexBuilderEnabled)
+        XCTAssertEqual(changeCount, changeCountBeforeRegexBuilderToggle + 1)
+
+        let regexBuilderRestored = AppSettings(defaults: defaults)
+        XCTAssertFalse(regexBuilderRestored.regexBuilderEnabled)
+        // Re-setting the stored value must not fire onChange again.
+        settings.regexBuilderEnabled = false
+        XCTAssertEqual(changeCount, changeCountBeforeRegexBuilderToggle + 1)
+        // History child preference survives the Clipboard master going off.
+        XCTAssertTrue(settings.clipboardHistoryEnabled)
+        settings.clipboardFeaturesEnabled = true
+        XCTAssertTrue(settings.clipboardHistoryAvailable)
     }
 }

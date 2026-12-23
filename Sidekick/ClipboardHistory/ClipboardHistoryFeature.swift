@@ -39,7 +39,7 @@ final class ClipboardHistoryFeature {
 
     func start() {
         guard !isStarted else { return }
-        guard settings.clipboardHistoryEnabled else { return }
+        guard settings.clipboardHistoryAvailable else { return }
         isStarted = true
         storageReady = false
         preparationGeneration &+= 1
@@ -52,7 +52,7 @@ final class ClipboardHistoryFeature {
                       self.isStarted,
                       self.preparationGeneration == generation else { return }
                 self.storageReady = true
-                guard self.settings.clipboardHistoryEnabled else { return }
+                guard self.settings.clipboardHistoryAvailable else { return }
                 self.monitor.start()
                 _ = self.synchronizeHistoryHotKey()
                 self.ensureRegisteredAtLogin()
@@ -81,7 +81,7 @@ final class ClipboardHistoryFeature {
 
     func applySettings(shortcutsEnabled: Bool) {
         self.shortcutsEnabled = shortcutsEnabled
-        guard settings.clipboardHistoryEnabled else {
+        guard settings.clipboardHistoryAvailable else {
             monitor.stop()
             _ = synchronizeHistoryHotKey()
             panelController.close()
@@ -143,7 +143,7 @@ final class ClipboardHistoryFeature {
     }
 
     private func openHistory(targetProcessIdentifier: pid_t?) {
-        guard settings.clipboardHistoryEnabled else { return }
+        guard settings.clipboardHistoryAvailable else { return }
         let originalTarget = targetProcessIdentifier
         Task { @MainActor [weak self] in
             guard let self,
@@ -155,14 +155,14 @@ final class ClipboardHistoryFeature {
                       self.preparationGeneration == generation,
                       self.isStarted,
                       self.storageReady,
-                      self.settings.clipboardHistoryEnabled else { return }
+                      self.settings.clipboardHistoryAvailable else { return }
                 self.panelController.open(entries: entries, targetProcessIdentifier: originalTarget)
             } catch {
                 guard !Task.isCancelled,
                       self.preparationGeneration == generation,
                       self.isStarted,
                       self.storageReady,
-                      self.settings.clipboardHistoryEnabled else { return }
+                      self.settings.clipboardHistoryAvailable else { return }
                 self.presentStorageFailure(error)
             }
         }
@@ -170,13 +170,13 @@ final class ClipboardHistoryFeature {
 
     private func waitForStorageReady() async -> Bool {
         while true {
-            guard !Task.isCancelled, settings.clipboardHistoryEnabled else { return false }
+            guard !Task.isCancelled, settings.clipboardHistoryAvailable else { return false }
             if storageReady, isStarted { return true }
             if !isStarted { start() }
             guard let preparation = prepareTask else { return false }
             let generation = preparationGeneration
             await preparation.value
-            guard !Task.isCancelled, settings.clipboardHistoryEnabled else { return false }
+            guard !Task.isCancelled, settings.clipboardHistoryAvailable else { return false }
             if storageReady, isStarted { return true }
             guard isStarted, generation != preparationGeneration else { return false }
         }
@@ -188,7 +188,7 @@ final class ClipboardHistoryFeature {
         notifyOnFailure: Bool = true
     ) -> Bool {
         let shortcut = proposedShortcut ?? settings.clipboardHistoryShortcut
-        let shouldBeActive = settings.clipboardHistoryEnabled
+        let shouldBeActive = settings.clipboardHistoryAvailable
             && shortcutsEnabled
             && storageReady
             && isStarted
@@ -288,7 +288,7 @@ final class ClipboardHistoryFeature {
                       self.isStarted,
                       self.storageReady,
                       self.preparationGeneration == generation,
-                      self.settings.clipboardHistoryEnabled else {
+                      self.settings.clipboardHistoryAvailable else {
                     return
                 }
                 let pasteboardItems = payload.items.map { capturedItem in

@@ -12,6 +12,7 @@ private enum FeatureAvailabilityKey {
     static let automationFeatures = "automationFeaturesEnabled"
     static let routingFeatures = "routingFeaturesEnabled"
     static let appLauncher = "appLauncherEnabled"
+    static let regexBuilder = "regexBuilderEnabled"
 }
 
 extension AppSettings {
@@ -23,6 +24,11 @@ extension AppSettings {
     var appLauncherEnabled: Bool {
         get { featureAvailabilityEnabled(forKey: FeatureAvailabilityKey.appLauncher) }
         set { setFeatureAvailability(newValue, forKey: FeatureAvailabilityKey.appLauncher) }
+    }
+
+    var regexBuilderEnabled: Bool {
+        get { featureAvailabilityEnabled(forKey: FeatureAvailabilityKey.regexBuilder) }
+        set { setFeatureAvailability(newValue, forKey: FeatureAvailabilityKey.regexBuilder) }
     }
 
     var discordToolsEnabled: Bool {
@@ -104,6 +110,7 @@ extension AppSettings {
     }
     var markdownCleanupAvailable: Bool { clipboardFeaturesEnabled && markdownClipboardCleanerEnabled }
     var trackingURLCleanupAvailable: Bool { clipboardFeaturesEnabled && clearURLsClipboardEnabled }
+    var clipboardHistoryAvailable: Bool { clipboardFeaturesEnabled && clipboardHistoryEnabled }
     var twitchNotificationsAvailable: Bool { notificationFeaturesEnabled && twitchNotificationsEnabled }
     var microphoneNotificationsAvailable: Bool { notificationFeaturesEnabled && microphoneToastEnabled }
     var linkRoutingAvailable: Bool { routingFeaturesEnabled && linkRoutingEnabled }

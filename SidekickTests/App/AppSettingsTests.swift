@@ -476,11 +476,7 @@ extension AppSettingsTests {
         defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
         let settings = AppSettings(defaults: defaults)
         settings.screenshotFilenameTemplate = "Original_{date}"
-        let view = ScreenshotSaveSettingsView(
-            settings: settings,
-            onShortcutChange: { _ in true },
-            onRecordingChanged: { _ in }
-        )
+        let view = ScreenshotSaveSettingsView(settings: settings)
         settings.onChange = { [weak view] in view?.refresh() }
         let field = try XCTUnwrap(
             textField(in: view, placeholder: AppSettings.defaultScreenshotFilenameTemplate)

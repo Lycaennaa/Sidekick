@@ -1,6 +1,54 @@
 import AppKit
 
 extension AppDelegate {
+    var onScreenshotShortcutChange: (GlobalHotKey.Shortcut) -> Bool {
+        { [weak self] shortcut in self?.updateScreenshotSaveAndCopyHotKey(shortcut) ?? false }
+    }
+
+    var onScreenshotShortcutRecordingChanged: (Bool) -> Void {
+        { [weak self] isRecording in self?.setScreenshotSaveAndCopyHotKeyRecording(isRecording) }
+    }
+
+    var onAppLauncherShortcutChange: (GlobalHotKey.Shortcut) -> Bool {
+        { [weak self] shortcut in self?.appLauncherFeature?.updateShortcut(shortcut) ?? false }
+    }
+
+    var onAppLauncherShortcutRecordingChanged: (Bool) -> Void {
+        { [weak self] isRecording in self?.setAppLauncherShortcutRecording(isRecording) }
+    }
+
+    var onClipboardHistoryShortcutChange: (GlobalHotKey.Shortcut) -> Bool {
+        { [weak self] shortcut in self?.clipboardHistoryFeature?.updateShortcut(shortcut) ?? false }
+    }
+
+    var onClipboardHistoryShortcutRecordingChanged: (Bool) -> Void {
+        { [weak self] isRecording in self?.setClipboardHistoryShortcutRecording(isRecording) }
+    }
+
+    var onClipboardImageConversionShortcutChange: (GlobalHotKey.Shortcut) -> Bool {
+        { [weak self] shortcut in self?.updateClipboardImageConversionHotKey(shortcut) ?? false }
+    }
+
+    var onClipboardImageConversionShortcutRecordingChanged: (Bool) -> Void {
+        { [weak self] isRecording in self?.setClipboardImageConversionShortcutRecording(isRecording) }
+    }
+
+    var onCleanMarkdownShortcutChange: (GlobalHotKey.Shortcut) -> Bool {
+        { [weak self] shortcut in self?.updateCleanMarkdownHotKey(shortcut) ?? false }
+    }
+
+    var onCleanMarkdownShortcutRecordingChanged: (Bool) -> Void {
+        { [weak self] isRecording in self?.setCleanMarkdownShortcutRecording(isRecording) }
+    }
+
+    var onClipboardHistoryDirectPasteChange: (Bool) -> Void {
+        { [weak self] enabled in self?.clipboardHistoryFeature?.setDirectPasteEnabled(enabled) }
+    }
+
+    var isClipboardHistoryPermissionGranted: Bool {
+        clipboardHistoryFeature?.isDirectPastePermissionGranted ?? false
+    }
+
     func showTools(page: ToolsSettingsPage? = nil) {
         guard let twitchNotificationController else { return }
         guard let autoQuitController else { return }
@@ -15,30 +63,18 @@ extension AppDelegate {
             settings: settings,
             twitchNotificationController: twitchNotificationController,
             autoQuitController: autoQuitController,
-            onScreenshotShortcutChange: { [weak self] shortcut in
-                self?.updateScreenshotSaveAndCopyHotKey(shortcut) ?? false
-            },
-            onScreenshotShortcutRecordingChanged: { [weak self] isRecording in
-                self?.setScreenshotSaveAndCopyHotKeyRecording(isRecording)
-            },
-            onAppLauncherShortcutChange: { [weak self] shortcut in
-                self?.appLauncherFeature?.updateShortcut(shortcut) ?? false
-            },
-            onAppLauncherShortcutRecordingChanged: { [weak self] isRecording in
-                self?.setAppLauncherShortcutRecording(isRecording)
-            },
-            onClipboardHistoryShortcutChange: { [weak self] shortcut in
-                self?.clipboardHistoryFeature?.updateShortcut(shortcut) ?? false
-            },
-            onClipboardHistoryShortcutRecordingChanged: { [weak self] isRecording in
-                self?.setClipboardHistoryShortcutRecording(isRecording)
-            },
-            onClipboardHistoryDirectPasteChange: { [weak self] enabled in
-                self?.clipboardHistoryFeature?.setDirectPasteEnabled(enabled)
-            },
-            isClipboardHistoryPermissionGranted: { [weak self] in
-                self?.clipboardHistoryFeature?.isDirectPastePermissionGranted ?? false
-            },
+            onScreenshotShortcutChange: onScreenshotShortcutChange,
+            onScreenshotShortcutRecordingChanged: onScreenshotShortcutRecordingChanged,
+            onAppLauncherShortcutChange: onAppLauncherShortcutChange,
+            onAppLauncherShortcutRecordingChanged: onAppLauncherShortcutRecordingChanged,
+            onClipboardHistoryShortcutChange: onClipboardHistoryShortcutChange,
+            onClipboardHistoryShortcutRecordingChanged: onClipboardHistoryShortcutRecordingChanged,
+            onClipboardImageConversionShortcutChange: onClipboardImageConversionShortcutChange,
+            onClipboardImageConversionShortcutRecordingChanged: onClipboardImageConversionShortcutRecordingChanged,
+            onCleanMarkdownShortcutChange: onCleanMarkdownShortcutChange,
+            onCleanMarkdownShortcutRecordingChanged: onCleanMarkdownShortcutRecordingChanged,
+            onClipboardHistoryDirectPasteChange: onClipboardHistoryDirectPasteChange,
+            isClipboardHistoryPermissionGranted: { [weak self] in self?.isClipboardHistoryPermissionGranted ?? false },
             onOpenClipboardHistoryPermissionSettings: { [weak self] in
                 self?.clipboardHistoryFeature?.openAccessibilitySettings()
             },
@@ -85,5 +121,4 @@ extension AppDelegate {
             NSApp.setActivationPolicy(.accessory)
         }
     }
-
 }

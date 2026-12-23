@@ -51,6 +51,8 @@ final class AppSettings {
         static let screenshotCursorIncludedByDefault = "screenshotCursorIncludedByDefault"
         static let screenshotCopyAsOutputFormat = "screenshotCopyAsOutputFormat"
         static let screenshotSaveAndCopyShortcut = "screenshotSaveAndCopyShortcut"
+        static let clipboardImageConversionShortcut = "clipboardImageConversionShortcut"
+        static let cleanMarkdownShortcut = "cleanMarkdownShortcut"
         static let appLauncherShortcut = "appLauncherShortcut"
         static let appLauncherHiddenApplicationPaths = "appLauncherHiddenApplicationPaths"
         static let appLauncherAndroidSDKPath = "appLauncherAndroidSDKPath"
@@ -332,6 +334,38 @@ final class AppSettings {
         }
     }
 
+    var clipboardImageConversionShortcut: GlobalHotKey.Shortcut {
+        get {
+            storedShortcut(
+                forKey: Key.clipboardImageConversionShortcut,
+                fallback: .clipboardImageConversion
+            )
+        }
+        set {
+            storeShortcut(
+                newValue,
+                forKey: Key.clipboardImageConversionShortcut,
+                current: clipboardImageConversionShortcut
+            )
+        }
+    }
+
+    var cleanMarkdownShortcut: GlobalHotKey.Shortcut {
+        get {
+            storedShortcut(
+                forKey: Key.cleanMarkdownShortcut,
+                fallback: .cleanMarkdown
+            )
+        }
+        set {
+            storeShortcut(
+                newValue,
+                forKey: Key.cleanMarkdownShortcut,
+                current: cleanMarkdownShortcut
+            )
+        }
+    }
+
     var excludedToastApplicationBundleIdentifiers: Set<String> {
         get {
             Set(defaults.stringArray(forKey: Key.excludedToastApplicationBundleIdentifiers) ?? [])
@@ -469,6 +503,9 @@ extension AppSettings {
 enum AppGlobalShortcutOwner {
     case appLauncher
     case clipboardHistory
+    case screenshotSaveAndCopy
+    case clipboardImageConversion
+    case cleanMarkdown
 }
 
 extension AppSettings {
@@ -510,9 +547,16 @@ extension AppSettings {
         _ shortcut: GlobalHotKey.Shortcut,
         excluding owner: AppGlobalShortcutOwner
     ) -> Bool {
-        if shortcut.hasSameChord(as: screenshotSaveAndCopyShortcut)
-            || shortcut.hasSameChord(as: .clipboardImageConversion)
-            || shortcut.hasSameChord(as: .cleanMarkdown) {
+        if owner != .screenshotSaveAndCopy,
+           shortcut.hasSameChord(as: screenshotSaveAndCopyShortcut) {
+            return true
+        }
+        if owner != .clipboardImageConversion,
+           shortcut.hasSameChord(as: clipboardImageConversionShortcut) {
+            return true
+        }
+        if owner != .cleanMarkdown,
+           shortcut.hasSameChord(as: cleanMarkdownShortcut) {
             return true
         }
         if owner != .appLauncher, shortcut.hasSameChord(as: appLauncherShortcut) {

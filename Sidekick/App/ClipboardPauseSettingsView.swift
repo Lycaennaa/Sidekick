@@ -32,7 +32,15 @@ final class ClipboardPauseSettingsView: NSView {
         self.onCleanMarkdownNow = onCleanMarkdownNow
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        addSubview(buildView())
+        let view = buildView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            view.topAnchor.constraint(equalTo: topAnchor),
+            view.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
     }
 
     @available(*, unavailable)

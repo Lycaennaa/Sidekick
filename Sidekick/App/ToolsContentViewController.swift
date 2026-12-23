@@ -11,6 +11,10 @@ final class ToolsContentViewController: NSViewController {
     private let onAppLauncherShortcutRecordingChanged: (Bool) -> Void
     private let onClipboardHistoryShortcutChange: (GlobalHotKey.Shortcut) -> Bool
     private let onClipboardHistoryShortcutRecordingChanged: (Bool) -> Void
+    private let onClipboardImageConversionShortcutChange: (GlobalHotKey.Shortcut) -> Bool
+    private let onClipboardImageConversionShortcutRecordingChanged: (Bool) -> Void
+    private let onCleanMarkdownShortcutChange: (GlobalHotKey.Shortcut) -> Bool
+    private let onCleanMarkdownShortcutRecordingChanged: (Bool) -> Void
     private let onClipboardHistoryDirectPasteChange: (Bool) -> Void
     private let isClipboardHistoryPermissionGranted: () -> Bool
     private let onOpenClipboardHistoryPermissionSettings: () -> Void
@@ -42,7 +46,10 @@ final class ToolsContentViewController: NSViewController {
     private weak var autoQuitView: AutoQuitSettingsView?
     private weak var linkRoutingView: LinkRoutingSettingsView?
     private weak var featuresView: FeaturesSettingsView?
+    private weak var keybindsView: KeybindsSettingsView?
     private weak var androidView: AndroidSettingsView?
+    private weak var finderView: FinderSettingsView?
+    private weak var musicView: MusicSettingsView?
     private(set) var selectedPage: ToolsSettingsPage
     private var previousFeatureAvailability: [ToolsSettingsPage: Bool]?
     private var isWindowClosedForPageEviction = false
@@ -57,6 +64,10 @@ final class ToolsContentViewController: NSViewController {
         onAppLauncherShortcutRecordingChanged: @escaping (Bool) -> Void,
         onClipboardHistoryShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
         onClipboardHistoryShortcutRecordingChanged: @escaping (Bool) -> Void,
+        onClipboardImageConversionShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
+        onClipboardImageConversionShortcutRecordingChanged: @escaping (Bool) -> Void,
+        onCleanMarkdownShortcutChange: @escaping (GlobalHotKey.Shortcut) -> Bool,
+        onCleanMarkdownShortcutRecordingChanged: @escaping (Bool) -> Void,
         onClipboardHistoryDirectPasteChange: @escaping (Bool) -> Void,
         isClipboardHistoryPermissionGranted: @escaping () -> Bool,
         onOpenClipboardHistoryPermissionSettings: @escaping () -> Void,
@@ -73,7 +84,7 @@ final class ToolsContentViewController: NSViewController {
         onCaptureScreenshot: @escaping () -> Void
     ) {
         self.settings = settings
-        self.selectedPage = ToolsSettingsPage.clipboard.isAvailable(in: settings) ? .clipboard : .features
+        self.selectedPage = ToolsSettingsPage.features
         self.twitchNotificationController = twitchNotificationController
         self.autoQuitController = autoQuitController
         self.onScreenshotShortcutChange = onScreenshotShortcutChange
@@ -82,6 +93,10 @@ final class ToolsContentViewController: NSViewController {
         self.onAppLauncherShortcutRecordingChanged = onAppLauncherShortcutRecordingChanged
         self.onClipboardHistoryShortcutChange = onClipboardHistoryShortcutChange
         self.onClipboardHistoryShortcutRecordingChanged = onClipboardHistoryShortcutRecordingChanged
+        self.onClipboardImageConversionShortcutChange = onClipboardImageConversionShortcutChange
+        self.onClipboardImageConversionShortcutRecordingChanged = onClipboardImageConversionShortcutRecordingChanged
+        self.onCleanMarkdownShortcutChange = onCleanMarkdownShortcutChange
+        self.onCleanMarkdownShortcutRecordingChanged = onCleanMarkdownShortcutRecordingChanged
         self.onClipboardHistoryDirectPasteChange = onClipboardHistoryDirectPasteChange
         self.isClipboardHistoryPermissionGranted = isClipboardHistoryPermissionGranted
         self.onOpenClipboardHistoryPermissionSettings = onOpenClipboardHistoryPermissionSettings
@@ -147,12 +162,15 @@ final class ToolsContentViewController: NSViewController {
         audioView?.refresh()
         tunablesView?.refresh()
         autoQuitView?.refresh()
-        linkRoutingView?.refresh()
         featuresView?.refresh()
-        androidView?.refresh()
+        keybindsView?.refresh()
+        finderView?.refresh()
         if selectedPage == .permissions {
             permissionsView?.refresh()
         }
+        musicView?.refresh()
+        linkRoutingView?.refresh()
+        androidView?.refresh()
         if selectedPage == .selection {
             selectionPreferencesView?.refresh()
         }
@@ -183,6 +201,8 @@ final class ToolsContentViewController: NSViewController {
                 clipboardView = nil
             case .twitch:
                 twitchView = nil
+            case .music:
+                musicView = nil
             case .audio:
                 audioView = nil
             case .autoQuit:
@@ -201,6 +221,12 @@ final class ToolsContentViewController: NSViewController {
                 macArtifactCleanupCoordinator.onChange = nil
             case .selection:
                 selectionPreferencesView = nil
+            case .android:
+                androidView = nil
+            case .finder:
+                finderView = nil
+            case .regexBuilder:
+                break
             default:
                 break
             }
@@ -262,6 +288,12 @@ final class ToolsContentViewController: NSViewController {
             androidView?.refresh()
         case .features:
             featuresView?.refresh()
+        case .keybinds:
+            keybindsView?.refresh()
+        case .music:
+            musicView?.refresh()
+        case .finder:
+            finderView?.refresh()
         case .links:
             linkRoutingView?.refresh()
         case .clipboard:
@@ -270,7 +302,6 @@ final class ToolsContentViewController: NSViewController {
             break
         case .autoQuit:
             autoQuitView?.refresh()
-            break
         }
     }
 
@@ -279,17 +310,14 @@ final class ToolsContentViewController: NSViewController {
         let content: NSView
         switch page {
         case .features:
-            let view = FeaturesSettingsView(
-                settings: settings,
-                onAppLauncherShortcutChange: onAppLauncherShortcutChange,
-                onAppLauncherShortcutRecordingChanged: onAppLauncherShortcutRecordingChanged,
-                onClipboardHistoryShortcutChange: onClipboardHistoryShortcutChange,
-                onClipboardHistoryShortcutRecordingChanged: onClipboardHistoryShortcutRecordingChanged,
-                onClipboardHistoryDirectPasteChange: onClipboardHistoryDirectPasteChange,
-                isClipboardHistoryPermissionGranted: isClipboardHistoryPermissionGranted,
-                onOpenClipboardHistoryPermissionSettings: onOpenClipboardHistoryPermissionSettings
-            )
+            let view = FeaturesSettingsView(settings: settings)
             featuresView = view
+            content = view
+        case .keybinds:
+            content = makeKeybindsPageView()
+        case .finder:
+            let view = FinderSettingsView(settings: settings)
+            finderView = view
             content = view
         case .android:
             let view = AndroidSettingsView(settings: settings)
@@ -298,6 +326,10 @@ final class ToolsContentViewController: NSViewController {
         case .autoQuit:
             let view = AutoQuitSettingsView(controller: autoQuitController, settings: settings)
             autoQuitView = view
+            content = view
+        case .music:
+            let view = MusicSettingsView(settings: settings)
+            musicView = view
             content = view
         case .clipboard:
             let picker = ClipboardImageOpeningApplicationPickerView(settings: settings)
@@ -363,6 +395,27 @@ final class ToolsContentViewController: NSViewController {
         return Self.makeScrollablePage(content: content)
     }
 
+    private func makeKeybindsPageView() -> NSView {
+        let view = KeybindsSettingsView(
+            settings: settings,
+            onAppLauncherShortcutChange: onAppLauncherShortcutChange,
+            onAppLauncherShortcutRecordingChanged: onAppLauncherShortcutRecordingChanged,
+            onClipboardHistoryShortcutChange: onClipboardHistoryShortcutChange,
+            onClipboardHistoryShortcutRecordingChanged: onClipboardHistoryShortcutRecordingChanged,
+            onScreenshotShortcutChange: onScreenshotShortcutChange,
+            onScreenshotShortcutRecordingChanged: onScreenshotShortcutRecordingChanged,
+            onClipboardImageConversionShortcutChange: onClipboardImageConversionShortcutChange,
+            onClipboardImageConversionShortcutRecordingChanged: onClipboardImageConversionShortcutRecordingChanged,
+            onCleanMarkdownShortcutChange: onCleanMarkdownShortcutChange,
+            onCleanMarkdownShortcutRecordingChanged: onCleanMarkdownShortcutRecordingChanged,
+            onClipboardHistoryDirectPasteChange: onClipboardHistoryDirectPasteChange,
+            isClipboardHistoryPermissionGranted: isClipboardHistoryPermissionGranted,
+            onOpenClipboardHistoryPermissionSettings: onOpenClipboardHistoryPermissionSettings
+        )
+        keybindsView = view
+        return view
+    }
+
 
     private func makeScreenshotPageView() -> NSView {
         let screenshotView = ScreenshotSettingsView(
@@ -370,11 +423,7 @@ final class ToolsContentViewController: NSViewController {
             onCapture: onCaptureScreenshot
         )
         self.screenshotView = screenshotView
-        let saveSettingsView = screenshotSaveSettingsView ?? ScreenshotSaveSettingsView(
-            settings: settings,
-            onShortcutChange: onScreenshotShortcutChange,
-            onRecordingChanged: onScreenshotShortcutRecordingChanged
-        )
+        let saveSettingsView = screenshotSaveSettingsView ?? ScreenshotSaveSettingsView(settings: settings)
         screenshotSaveSettingsView = saveSettingsView
         let stack = NSStackView(views: [screenshotView, separatorView(), saveSettingsView])
         stack.orientation = .vertical

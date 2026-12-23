@@ -29,6 +29,7 @@ extension AppDelegate {
     }
 
     func syncFinderIntegration() {
+        syncFinderOpenTrashAlertMonitor()
         guard settings.finderIntegrationEnabled,
               areGlobalShortcutsEnabled else {
             finderCutPasteShortcutController?.stop()
@@ -38,6 +39,18 @@ extension AppDelegate {
             finderCutPasteShortcutController.start()
         } else {
             installFinderCutPasteShortcutController()
+        }
+    }
+
+    func syncFinderOpenTrashAlertMonitor() {
+        guard settings.finderIntegrationEnabled else {
+            finderOpenTrashAlertMonitor?.stop()
+            return
+        }
+        if finderOpenTrashAlertMonitor == nil {
+            installFinderOpenTrashAlertMonitor()
+        } else {
+            finderOpenTrashAlertMonitor?.start()
         }
     }
 
