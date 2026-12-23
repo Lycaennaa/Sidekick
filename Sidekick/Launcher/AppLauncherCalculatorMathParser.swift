@@ -42,11 +42,7 @@ enum AppLauncherCalculatorMathParser {
     }
 
     static func parseDecimal(_ value: String, locale: Locale = .current) -> Decimal? {
-        let formatter = NumberFormatter()
-        formatter.locale = locale
-        formatter.numberStyle = .decimal
-        formatter.isLenient = false
-        formatter.generatesDecimalNumbers = true
+        let formatter = decimalFormatter(for: locale)
 
         guard let number = formatter.number(from: value.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             return nil
@@ -58,14 +54,37 @@ enum AppLauncherCalculatorMathParser {
     }
 
     static func format(_ value: Decimal, locale: Locale = .current, maximumFractionDigits: Int = 10) -> String {
-        let formatter = NumberFormatter()
-        formatter.locale = locale
-        formatter.numberStyle = .decimal
-        formatter.usesGroupingSeparator = true
-        formatter.maximumFractionDigits = maximumFractionDigits
-        formatter.minimumFractionDigits = 0
+        let formatter = groupingFormatter(for: locale, maximumFractionDigits: maximumFractionDigits)
 
         return formatter.string(from: NSDecimalNumber(decimal: value)) ?? value.description
+    }
+
+
+    // NumberFormatter construction was per call; cache by locale
+    // (and fraction-digit count for the grouping variant).
+    private static let formatterCache = BoundedCache<String, NumberFormatter>(capacity: 32)
+
+    private static func decimalFormatter(for locale: Locale) -> NumberFormatter {
+        formatterCache.value(forKey: "decimal\u{1}" + locale.identifier) {
+            let formatter = NumberFormatter()
+            formatter.locale = locale
+            formatter.numberStyle = .decimal
+            formatter.isLenient = false
+            formatter.generatesDecimalNumbers = true
+            return formatter
+        }
+    }
+
+    private static func groupingFormatter(for locale: Locale, maximumFractionDigits: Int) -> NumberFormatter {
+        formatterCache.value(forKey: "grouping\u{1}" + locale.identifier + "\u{1}" + String(maximumFractionDigits)) {
+            let formatter = NumberFormatter()
+            formatter.locale = locale
+            formatter.numberStyle = .decimal
+            formatter.usesGroupingSeparator = true
+            formatter.maximumFractionDigits = maximumFractionDigits
+            formatter.minimumFractionDigits = 0
+            return formatter
+        }
     }
 
     private static func normalizeOperators(in expression: String) -> String {
