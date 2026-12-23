@@ -237,6 +237,17 @@ private final class MacArtifactCleanupCandidateState {
         return affected
     }
 
+    /// Earliest instant a pending candidate can mature, or nil when no
+    /// candidate is waiting out its quiet period. Lets the processor
+    /// sleep until the deadline instead of polling every 5 seconds.
+    func nextDueDate() -> Date? {
+        guard running else { return nil }
+        return candidates.values
+            .filter { !$0.automaticPreviewCompleted && !$0.manualRetryOnly }
+            .map { $0.lastActivity.addingTimeInterval(quietPeriod) }
+            .min()
+    }
+
     func nextRun() -> (candidates: [PendingCandidate], generation: UInt64)? {
         guard running else { return nil }
         let now = Date()
@@ -342,6 +353,10 @@ final class MacArtifactCleanupCandidateLifecycle {
     var onChange: (() -> Void)?
     var onNotification: ((String, String) -> Void)?
     var isRunning: Bool { state.isRunning }
+
+    func nextDueDate() -> Date? {
+        state.nextDueDate()
+    }
 
     init(
         store: MacArtifactCleanupStore,
