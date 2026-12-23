@@ -335,10 +335,23 @@ enum RegexBuilder {
     }
 }
 
+// Patterns repeat on every debounced edit; compiling the same pattern
+// on each keystroke dominated matching. Cache per (pattern, case);
+// bounded so a flood of distinct invalid patterns cannot grow it
+// without limit.
+nonisolated private struct RegexExpressionKey: Hashable {
+    let pattern: String
+    let caseInsensitive: Bool
+}
+
+private nonisolated let regexExpressionCache = BoundedCache<RegexExpressionKey, NSRegularExpression?>(capacity: 128)
+
 private extension NSRegularExpression {
     nonisolated static func make(withPattern pattern: String, caseInsensitive: Bool = false) -> NSRegularExpression? {
-        var options: NSRegularExpression.Options = [.anchorsMatchLines]
-        if caseInsensitive { options.insert(.caseInsensitive) }
-        return try? NSRegularExpression(pattern: pattern, options: options)
+        regexExpressionCache.value(forKey: RegexExpressionKey(pattern: pattern, caseInsensitive: caseInsensitive)) {
+            var options: NSRegularExpression.Options = [.anchorsMatchLines]
+            if caseInsensitive { options.insert(.caseInsensitive) }
+            return try? NSRegularExpression(pattern: pattern, options: options)
+        }
     }
 }

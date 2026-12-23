@@ -47,17 +47,21 @@ enum AppLauncherCalculatorDateTimeParser {
         return []
     }
 
-    private static func durationConversionResult(
-        _ query: String,
-        locale: Locale
-    ) -> AppLauncherCalculatorResult? {
+    // Alias alternation is sorted longest-first, built once.
+    private static let durationConversionPattern: String = {
         let aliases = durationUnits.flatMap(\.aliases)
             .sorted { lhs, rhs in lhs.count == rhs.count ? lhs < rhs : lhs.count > rhs.count }
             .map(NSRegularExpression.escapedPattern(for:))
             .joined(separator: "|")
         let number = "[0-9]+(?:[.,][0-9]+)?"
-        let pattern = "^\\s*(\(number))\\s*(\(aliases))(?:\\s*(\(number))\\s*(\(aliases)))?\\s+(?:to|in)\\s*(\(aliases)|timespan)\\s*$"
-        guard let groups = calculatorCaptures(for: pattern, in: query),
+        return "^\\s*(\(number))\\s*(\(aliases))(?:\\s*(\(number))\\s*(\(aliases)))?\\s+(?:to|in)\\s*(\(aliases)|timespan)\\s*$"
+    }()
+
+    private static func durationConversionResult(
+        _ query: String,
+        locale: Locale
+    ) -> AppLauncherCalculatorResult? {
+        guard let groups = calculatorCaptures(for: Self.durationConversionPattern, in: query),
               let firstValueText = groups[safe: 1],
               let firstUnitText = groups[safe: 2],
               let firstValue = AppLauncherCalculatorMathParser.parseDecimal(firstValueText, locale: locale),
@@ -229,6 +233,26 @@ enum AppLauncherCalculatorDateTimeParser {
         return dateResult(query, date: target, context: context, locale: locale, timeZone: timeZone)
     }
 
+    private final class DateDetectorCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var detector: NSDataDetector?
+
+        func makeDetector() throws -> NSDataDetector {
+            lock.lock()
+            defer { lock.unlock() }
+            if let detector { return detector }
+            let created = try NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
+            detector = created
+            return created
+        }
+    }
+
+    private static let dateDetectorCache = DateDetectorCache()
+
+    private static func dateDetector() throws -> NSDataDetector {
+        try dateDetectorCache.makeDetector()
+    }
+
     private static func parseDate(
         _ text: String,
         now: Date,
@@ -249,7 +273,7 @@ enum AppLauncherCalculatorDateTimeParser {
         ) != nil
 
         do {
-            let detector = try NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
+            let detector = try Self.dateDetector()
             let range = NSRange(text.startIndex..., in: text)
             if let date = detector.matches(in: text, options: [], range: range).first?.date {
                 return hasExplicitYear
@@ -265,15 +289,26 @@ enum AppLauncherCalculatorDateTimeParser {
             "MMMM d", "MMM d", "d MMMM", "d MMM", "M/d/yyyy", "d/M/yyyy"
         ]
         for pattern in patterns {
-            let formatter = DateFormatter()
-            formatter.locale = locale
-            formatter.timeZone = timeZone
-            formatter.dateFormat = pattern
+            let formatter = Self.dateFormatter(for: pattern, locale: locale, timeZone: timeZone)
             guard let parsed = formatter.date(from: text) else { continue }
             if pattern.contains("yyyy") { return parsed }
             return annualDateOccurrence(for: parsed, now: now, direction: direction, calendar: calendar)
         }
         return nil
+    }
+
+    // DateFormatter construction dominates parseDate; cache by
+    // (pattern, locale, timeZone).
+    private static let dateFormatterCache = BoundedCache<String, DateFormatter>(capacity: 64)
+
+    private static func dateFormatter(for pattern: String, locale: Locale, timeZone: TimeZone) -> DateFormatter {
+        dateFormatterCache.value(forKey: pattern + "\u{1}" + locale.identifier + "\u{1}" + timeZone.identifier) {
+            let formatter = DateFormatter()
+            formatter.locale = locale
+            formatter.timeZone = timeZone
+            formatter.dateFormat = pattern
+            return formatter
+        }
     }
 
     private static func annualDateOccurrence(
