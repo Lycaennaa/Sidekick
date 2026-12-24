@@ -28,7 +28,32 @@ final class ClipboardClearURLsCleanerTests: XCTestCase {
 
         XCTAssertEqual(cleaner.clean(oversized), oversized)
     }
+
+    func testBundledRulesStripInstagramCNVXParameter() async throws {
+        let cleaner = ClearURLsURLCleaner(ruleSet: try await ClearURLsRuleSet.loadBundled())
+
+        XCTAssertEqual(
+            cleaner.clean(
+                "https://www.instagram.com/reel/aaaaaaaaaaa/?cnvx=aaaaaaaaaaaaaaaaaa=="
+            ),
+            "https://www.instagram.com/reel/aaaaaaaaaaa/"
+        )
+        XCTAssertEqual(
+            cleaner.clean(
+                "https://www.instagram.com/p/abc/?utm_source=share&cnvx=xyz&keep=1"
+            ),
+            "https://www.instagram.com/p/abc/?keep=1"
+        )
+        // The `^cnvx$` rule must not over-strip names that merely
+        // contain `cnvx` as a substring.
+        XCTAssertEqual(
+            cleaner.clean("https://www.instagram.com/p/abc/?xcnvx=1&cnvx2=2&keep=1"),
+            "https://www.instagram.com/p/abc/?xcnvx=1&cnvx2=2&keep=1"
+        )
+    }
+
     func testBundledCorpusGatesMostProviders() async throws {
+
         let ruleSet = try await ClearURLsRuleSet.loadBundled()
         let gated = ruleSet.providers.filter { $0.hostGate != nil }
         XCTAssertGreaterThanOrEqual(gated.count, 150, "gate should fire on the real corpus")

@@ -46,6 +46,9 @@ release_products := derived_data + "/Build/Products/Release"
 @test-release-app-replacement:
     sh scripts/test-release-app-replacement.sh
 
+@test-fetch-clearurls-rules:
+    sh scripts/test-fetch-clearurls-rules.sh
+
 @test-release-workflow-helpers:
     bash scripts/test-release-workflow-helpers.sh
 
@@ -74,7 +77,7 @@ release_products := derived_data + "/Build/Products/Release"
 @check-client-id: generate-project
     python3 -B scripts/check-client-id.py
 
-@check: check-project check-package-locks check-client-id lint test test-release-app-replacement test-release-workflow-helpers
+@check: check-project check-package-locks check-client-id lint test test-release-app-replacement test-release-workflow-helpers test-fetch-clearurls-rules
 
 @ci: check build-release
 

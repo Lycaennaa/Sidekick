@@ -14,30 +14,62 @@ case "$MODE" in
         ;;
 esac
 
-validate_rules() {
+# Validates a ClearURLs rules file and applies the local additions on top
+# of the upstream rules, writing the file back only when an addition
+# changed it. Upstream has no instagram rule for the `cnvx` tracking
+# parameter, so it is added here rather than editing a generated copy
+# that the next fetch overwrites. The rule is anchored: parameter
+# matching is unanchored and case-insensitive, so a bare `cnvx` would
+# also strip `xcnvx`, `cnvx2`, and similar names. The rules file is
+# rewritten compactly to keep the bundled resource minified.
+prepare_rules() {
     python3 - "$1" <<'PY'
 import json
 import sys
 from pathlib import Path
 
+
+def fail(message):
+    raise SystemExit(message)
+
+
 try:
     document = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 except (OSError, UnicodeError, json.JSONDecodeError) as error:
-    raise SystemExit(f"invalid ClearURLs rules JSON: {error}")
+    fail(f"invalid ClearURLs rules JSON: {error}")
 
 providers = document.get("providers") if isinstance(document, dict) else None
 if not isinstance(providers, dict) or not providers:
-    raise SystemExit("ClearURLs rules must contain a non-empty providers object")
+    fail("ClearURLs rules must contain a non-empty providers object")
 for name, provider in providers.items():
     if not isinstance(name, str) or not isinstance(provider, dict):
-        raise SystemExit("ClearURLs provider entries must be named objects")
+        fail("ClearURLs provider entries must be named objects")
     if not isinstance(provider.get("urlPattern"), str):
-        raise SystemExit(f"ClearURLs provider {name!r} has no string urlPattern")
+        fail(f"ClearURLs provider {name!r} has no string urlPattern")
+
+instagram = providers.get("instagram")
+rules = instagram.get("rules") if isinstance(instagram, dict) else None
+if not isinstance(rules, list) or not all(isinstance(rule, str) for rule in rules):
+    fail("ClearURLs instagram provider has no string rules list")
+if "^cnvx$" not in rules or "cnvx" in rules:
+    # Drop the bare `cnvx` form added by earlier versions: matching is
+    # unanchored, so it also stripped names merely containing `cnvx`.
+    rules[:] = [rule for rule in rules if rule != "cnvx"]
+    if "^cnvx$" not in rules:
+        rules.append("^cnvx$")
+    # Stage beside the destination and rename, so a killed write can
+    # never leave a truncated rules file behind.
+    temporary = Path(sys.argv[1]).with_name(Path(sys.argv[1]).name + ".tmp")
+    temporary.write_text(
+        json.dumps(document, separators=(",", ":"), ensure_ascii=True) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(sys.argv[1])
 PY
 }
 
 if [ "$MODE" = --if-missing ] && [ -s "$OUTPUT" ]; then
-    if validate_rules "$OUTPUT"; then
+    if prepare_rules "$OUTPUT"; then
         printf 'Using cached ClearURLs rules: '
         shasum -a 256 "$OUTPUT"
         exit 0
@@ -59,7 +91,7 @@ curl --fail --location --silent --show-error \
     --proto '=https' --proto-redir '=https' \
     --retry 2 --retry-delay 1 \
     "$URL" --output "$temporary"
-validate_rules "$temporary"
+prepare_rules "$temporary"
 mv "$temporary" "$OUTPUT"
 temporary=
 printf 'Fetched ClearURLs rules SHA-256: '
