@@ -120,7 +120,7 @@ final class ScreenshotPixelInspectionTests: XCTestCase {
         XCTAssertEqual(segments[3].end, CGPoint(x: 50, y: 100))
     }
 
-    func testInspectionHUDTracksCursorAndStaysPutForValueClicks() throws {
+    func testInspectionHUDTracksCursorAndStaysPutForValueClicks() async throws {
         let image = try XCTUnwrap(makeDisplayP3PixelImage())
         let hud = ScreenshotPixelInspectionHUD(image: image)
         let bounds = CGRect(x: 0, y: 0, width: 1_920, height: 1_080)
@@ -149,7 +149,7 @@ final class ScreenshotPixelInspectionTests: XCTestCase {
         XCTAssertEqual(ratio.selectionCorner(from: start, to: end, selection: selection), CGPoint(x: 500, y: 325))
     }
 
-    func testInspectionHUDMovesOffSelectionAndRulerLinesDuringDrag() throws {
+    func testInspectionHUDMovesOffSelectionAndRulerLinesDuringDrag() async throws {
         let image = try XCTUnwrap(makeDisplayP3PixelImage())
         let hud = ScreenshotPixelInspectionHUD(image: image)
         let bounds = CGRect(x: 0, y: 0, width: 1_920, height: 1_080)
@@ -166,9 +166,11 @@ final class ScreenshotPixelInspectionTests: XCTestCase {
         XCTAssertEqual(hud.layer.frame, CGRect(x: 512, y: 424, width: 264, height: 174))
     }
 
-    func testScreenshotPixelSamplePreservesDisplayP3AndDoesNotInventEDR() throws {
+    func testScreenshotPixelSamplePreservesDisplayP3AndDoesNotInventEDR() async throws {
         let image = try XCTUnwrap(makeDisplayP3PixelImage())
         let inspector = ScreenshotPixelInspector(image: image)
+        inspector.prepare()
+        await inspector.waitForPreparation()
 
         let sample = try XCTUnwrap(inspector.sample(at: ScreenshotPixelCoordinate(column: 0, row: 0)))
 
@@ -177,9 +179,11 @@ final class ScreenshotPixelInspectionTests: XCTestCase {
         XCTAssertNil(sample.relativeEDRValue)
     }
 
-    func testScreenshotPixelSampleExposesRelativeEDROnExtendedSource() throws {
+    func testScreenshotPixelSampleExposesRelativeEDROnExtendedSource() async throws {
         let image = try XCTUnwrap(makeExtendedLinearPixelImage())
         let inspector = ScreenshotPixelInspector(image: image)
+        inspector.prepare()
+        await inspector.waitForPreparation()
 
         let sample = try XCTUnwrap(inspector.sample(at: ScreenshotPixelCoordinate(column: 0, row: 0)))
 
@@ -190,9 +194,10 @@ final class ScreenshotPixelInspectionTests: XCTestCase {
         XCTAssertEqual(components[2], 0.25, accuracy: 0.01)
     }
 
-    func testScreenshotInspectionHUDCopiesValuesAndReportsSelectionSize() throws {
+    func testScreenshotInspectionHUDCopiesValuesAndReportsSelectionSize() async throws {
         let image = try XCTUnwrap(makeDisplayP3PixelImage())
         let hud = ScreenshotPixelInspectionHUD(image: image)
+        await hud.waitForPreparation()
         let viewBounds = CGRect(x: 0, y: 0, width: 400, height: 300)
         hud.update(
             cursorPoint: CGPoint(x: 100, y: 150),
@@ -205,8 +210,11 @@ final class ScreenshotPixelInspectionTests: XCTestCase {
         let coordinateClick = CGPoint(x: hud.layer.frame.minX + 110, y: hud.layer.frame.minY + 155)
         let selectionClick = CGPoint(x: hud.layer.frame.minX + 20, y: hud.layer.frame.minY + 22)
 
+        let sampleInspector = ScreenshotPixelInspector(image: image)
+        sampleInspector.prepare()
+        await sampleInspector.waitForPreparation()
         let sample = try XCTUnwrap(
-            ScreenshotPixelInspector(image: image).sample(
+            sampleInspector.sample(
                 at: ScreenshotPixelCoordinate(column: 0, row: 1)
             )
         )
@@ -244,9 +252,11 @@ final class ScreenshotPixelInspectionTests: XCTestCase {
         XCTAssertTrue(hud.isShowingCopyFailure)
     }
 
-    func testScreenshotPixelSamplesUseTopLeftImageCoordinates() throws {
+    func testScreenshotPixelSamplesUseTopLeftImageCoordinates() async throws {
         let image = try XCTUnwrap(makeVerticalPixelImage())
         let inspector = ScreenshotPixelInspector(image: image)
+        inspector.prepare()
+        await inspector.waitForPreparation()
 
         let topPixel = try XCTUnwrap(inspector.sample(at: ScreenshotPixelCoordinate(column: 0, row: 0)))
         let bottomPixel = try XCTUnwrap(inspector.sample(at: ScreenshotPixelCoordinate(column: 0, row: 1)))

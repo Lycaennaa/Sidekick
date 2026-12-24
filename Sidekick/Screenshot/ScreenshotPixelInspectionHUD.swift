@@ -18,7 +18,18 @@ final class ScreenshotPixelInspectionHUD {
     private let pixelLayers: [CALayer]
     private let centerBorderLayer = CALayer()
     private var sample: ScreenshotPixelSample?
+    private var lastSampledCoordinate: ScreenshotPixelCoordinate?
     private var selectionValue: String?
+    // Last update inputs, so delivery completion can refresh a
+    private var lastUpdate: (
+        cursorPoint: CGPoint?,
+        viewBounds: CGRect,
+        selection: CGRect?,
+        backingScale: CGFloat,
+        aspectRatio: String,
+        rulerPoint: CGPoint?,
+        isDragging: Bool
+    )?
     private struct Positioning {
         let cursorPoint: CGPoint?
         let rulerPoint: CGPoint?
@@ -37,7 +48,9 @@ final class ScreenshotPixelInspectionHUD {
     var isShowingCopyFailure: Bool { copyStatus == .failed }
 
     init(image: CGImage) {
-        inspector = ScreenshotPixelInspector(image: image)
+        let inspector = ScreenshotPixelInspector(image: image)
+        self.inspector = inspector
+        inspector.prepare()
         pixelLayers = (0..<81).map { _ in
             let pixel = CALayer()
             pixel.borderWidth = 0.5
@@ -79,7 +92,31 @@ final class ScreenshotPixelInspectionHUD {
             layer.addSublayer($0)
         }
 
+        // Registered after init completes (the closure captures self),
+        // so a delivery that lands before the first update is a no-op
+        // via the lastUpdate guard below.
+        inspector.onPrepared = { [weak self] in self?.preparationDelivered() }
     }
+    func waitForPreparation() async {
+        await inspector.waitForPreparation()
+    }
+
+    /// Rasterization finished (success or failure): re-run the last
+    /// update so a stationary pointer gets its sample — or the
+    /// placeholder — without waiting for the next mouse event.
+    private func preparationDelivered() {
+        guard let lastUpdate else { return }
+        update(
+            cursorPoint: lastUpdate.cursorPoint,
+            viewBounds: lastUpdate.viewBounds,
+            selection: lastUpdate.selection,
+            backingScale: lastUpdate.backingScale,
+            aspectRatio: lastUpdate.aspectRatio,
+            rulerPoint: lastUpdate.rulerPoint,
+            isDragging: lastUpdate.isDragging
+        )
+    }
+
     func update(
         cursorPoint: CGPoint?,
         viewBounds: CGRect,
@@ -89,6 +126,15 @@ final class ScreenshotPixelInspectionHUD {
         rulerPoint: CGPoint? = nil,
         isDragging: Bool = false
     ) {
+        lastUpdate = (
+            cursorPoint: cursorPoint,
+            viewBounds: viewBounds,
+            selection: selection,
+            backingScale: backingScale,
+            aspectRatio: aspectRatio,
+            rulerPoint: rulerPoint,
+            isDragging: isDragging
+        )
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let width = min(Self.size.width, max(0, viewBounds.width - 32))
@@ -121,7 +167,38 @@ final class ScreenshotPixelInspectionHUD {
                 at: cursorPoint,
                 in: viewBounds,
                 imageSize: inspector.imageSize
-              ), let value = inspector.sample(at: coordinate) else {
+              ) else {
+            guard lastSampledCoordinate != nil else { return }
+            lastSampledCoordinate = nil
+            sample = nil
+            coordinateLayer.string = "Move pointer to inspect"
+            hexLayer.string = "HEX —"
+            srgbLayer.string = "sRGB —"
+            displayP3Layer.string = "P3 —"
+            edrLayer.string = "EDR RGB unavailable (SDR)"
+            pixelLayers.forEach { $0.backgroundColor = NSColor.black.cgColor }
+            return
+        }
+        // Pending rasterization is not a terminal result: do not latch
+        // the coordinate until delivery, so the next update retries.
+        guard inspector.isPrepared || inspector.preparationFailed else { return }
+        // A failed rasterization is terminal: show the placeholder
+        // once instead of leaving the HUD blank forever.
+        guard !inspector.preparationFailed else {
+            guard lastSampledCoordinate != coordinate else { return }
+            lastSampledCoordinate = coordinate
+            sample = nil
+            coordinateLayer.string = "Move pointer to inspect"
+            hexLayer.string = "HEX —"
+            srgbLayer.string = "sRGB —"
+            displayP3Layer.string = "P3 —"
+            edrLayer.string = "EDR RGB unavailable (SDR)"
+            pixelLayers.forEach { $0.backgroundColor = NSColor.black.cgColor }
+            return
+        }
+        guard coordinate != lastSampledCoordinate else { return }
+        lastSampledCoordinate = coordinate
+        guard let value = inspector.sample(at: coordinate) else {
             sample = nil
             coordinateLayer.string = "Move pointer to inspect"
             hexLayer.string = "HEX —"
@@ -142,7 +219,11 @@ final class ScreenshotPixelInspectionHUD {
         updateMagnifier(around: coordinate)
     }
 
+    private var lastSelectionKey: (CGRect?, CGSize) = (nil, .zero)
     private func updateSelectionValue(_ selection: CGRect?, in viewBounds: CGRect) {
+        let key: (CGRect?, CGSize) = (selection, viewBounds.size)
+        guard lastSelectionKey != key else { return }
+        lastSelectionKey = key
         if let selection,
            let pixelRect = ScreenshotPixelInspector.imagePixelRect(
                for: selection,

@@ -39,10 +39,13 @@ enum ActiveDisplayScreenshotCapture {
             throw ActiveDisplayScreenshotError.activeDisplayUnavailable
         }
         let screenFrame = screen.frame
-
-        let image = try await captureImage(
+        let backingScaleFactor = screen.backingScaleFactor
+        // `captureImage` is nonisolated, so awaiting it from the main
+        // actor already hops off the main actor; no detached wrapper
+        // is needed, and a direct await keeps cancellation propagation.
+        let image = try await Self.captureImage(
             displayID: displayID,
-            backingScaleFactor: screen.backingScaleFactor,
+            backingScaleFactor: backingScaleFactor,
             showsCursor: showsCursor
         )
         return CapturedDisplayScreenshot(

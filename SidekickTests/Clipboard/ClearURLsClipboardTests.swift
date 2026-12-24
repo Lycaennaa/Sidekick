@@ -28,15 +28,15 @@ final class ClipboardClearURLsCleanerTests: XCTestCase {
 
         XCTAssertEqual(cleaner.clean(oversized), oversized)
     }
-    func testBundledCorpusGatesMostProviders() throws {
-        let ruleSet = try ClearURLsRuleSet.loadBundled()
+    func testBundledCorpusGatesMostProviders() async throws {
+        let ruleSet = try await ClearURLsRuleSet.loadBundled()
         let gated = ruleSet.providers.filter { $0.hostGate != nil }
         XCTAssertGreaterThanOrEqual(gated.count, 150, "gate should fire on the real corpus")
         XCTAssertGreaterThanOrEqual(gated.count, ruleSet.providers.count * 3 / 4)
     }
 
-    func testHostGateNeverDropsARegexMatch() throws {
-        let ruleSet = try ClearURLsRuleSet.loadBundled()
+    func testHostGateNeverDropsARegexMatch() async throws {
+        let ruleSet = try await ClearURLsRuleSet.loadBundled()
         for provider in ruleSet.providers {
             guard let gate = provider.hostGate else { continue }
             // Every gate must be a literal substring of the host a
@@ -94,7 +94,7 @@ final class ClipboardClearURLsControllerTests: XCTestCase {
         let settings = AppSettings(defaults: defaults)
         let cleaned = expectation(description: "Clipboard URL cleaned")
         var result: ClipboardClearURLsResult?
-        let controller = try ClipboardClearURLsController(
+        let controller = try await ClipboardClearURLsController(
             settings: settings,
             pasteboard: pasteboard,
             bundle: Bundle(for: ClipboardClearURLsControllerTests.self),
@@ -147,7 +147,7 @@ final class ClipboardClearURLsControllerTests: XCTestCase {
         )
         let settings = AppSettings(defaults: defaults)
         let newerClipboardCleaned = expectation(description: "Newer clipboard cleaned")
-        let controller = try ClipboardClearURLsController(
+        let controller = try await ClipboardClearURLsController(
             settings: settings,
             pasteboard: pasteboard,
             rules: rules,
@@ -191,7 +191,7 @@ final class ClipboardClearURLsControllerTests: XCTestCase {
             name: NSPasteboard.Name("ClipboardClearURLsRearm.\(UUID().uuidString)")
         )
         let cleaned = expectation(description: "Rearmed clipboard URL cleaned")
-        let controller = try ClipboardClearURLsController(
+        let controller = try await ClipboardClearURLsController(
             settings: AppSettings(defaults: defaults),
             pasteboard: pasteboard,
             rules: try makeClearURLsTestRuleSet(),
@@ -226,7 +226,7 @@ final class ClipboardClearURLsControllerTests: XCTestCase {
         )
         pasteboard.writeResults = [false, true, false, true]
         let failed = expectation(description: "Clipboard cleanup failure reported")
-        let controller = try ClipboardClearURLsController(
+        let controller = try await ClipboardClearURLsController(
             settings: AppSettings(defaults: defaults),
             pasteboard: pasteboard,
             rules: try makeClearURLsTestRuleSet(),

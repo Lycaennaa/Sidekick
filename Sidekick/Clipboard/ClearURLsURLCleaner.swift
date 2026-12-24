@@ -1,5 +1,5 @@
 import Foundation
-struct ClearURLsURLCleaner {
+nonisolated struct ClearURLsURLCleaner: Sendable {
     private static let maximumRedirectionDepth = 5
     private static let youtubePlaylistParameter = "list"
     private static let maximumURLBytes = 128 * 1_024

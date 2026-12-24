@@ -293,7 +293,7 @@ final class ScreenshotCaptureController {
             return
         }
         guard validateClipboardRequest(request) else { return }
-        guard let selection = makeClipboardItem(from: result, delivery: request.delivery) else { return }
+        guard let selection = await makeClipboardItem(from: result, delivery: request.delivery) else { return }
         guard let clipboardSelection = await prepareSelectedClipboardItem(selection, request: request) else {
             return
         }
@@ -387,7 +387,7 @@ final class ScreenshotCaptureController {
                 request.imageFormat,
                 request.screenshotImageQuality
             )
-            return publishPreparedScreenshot(prepared, request: request)
+            return await publishPreparedScreenshot(prepared, request: request)
         } catch {
             return finishFailedScreenshotPreparation(for: request)
         }
@@ -416,7 +416,7 @@ final class ScreenshotCaptureController {
     private func publishPreparedScreenshot(
         _ prepared: ScreenshotSaveService.Prepared,
         request: RequestState
-    ) -> Data? {
+    ) async -> Data? {
         guard pendingSaveRequestID == request.id else {
             ScreenshotSaveService.discard(prepared)
             return nil
@@ -442,7 +442,27 @@ final class ScreenshotCaptureController {
         }
         pendingSaveRequestID = nil
         do {
-            request.savedURL = try ScreenshotSaveService.commit(prepared)
+            // Commit first, validate second, assign last: a stale
+            // request must never carry a savedURL it will never
+            // publish, and its failure must be surfaced, not swallowed.
+            let committedURL = try await ScreenshotSaveService.commitInBackground(prepared)
+            // A user-initiated cancel is silent, matching the pre-await
+            // guard; only a superseded request or a clipboard change
+            // reports a failure.
+            guard !Task.isCancelled else {
+                activeRequestID = nil
+                return nil
+            }
+            guard activeRequestID == request.id,
+                  clipboardWriter.changeCount == request.expectedChangeCount else {
+                failSelection(
+                    with: clipboardWriter.changeCount != request.expectedChangeCount
+                        ? .savedButClipboardChanged
+                        : .savedButNotCopied
+                )
+                return nil
+            }
+            request.savedURL = committedURL
             return prepared.imageData
         } catch {
             ScreenshotSaveService.discard(prepared)
@@ -487,7 +507,7 @@ extension ScreenshotCaptureController {
         request: RequestState
     ) async {
         guard validateClipboardRequest(request),
-              let selection = makeScreenshotItem(from: image, delivery: mode),
+              let selection = await makeScreenshotItem(from: image, delivery: mode),
               let clipboardSelection = await prepareSelectedClipboardItem(selection, request: request),
               validateClipboardRequest(request) else {
             return

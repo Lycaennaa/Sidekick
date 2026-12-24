@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 
-struct ScreenshotWindow: Identifiable {
+nonisolated struct ScreenshotWindow: Identifiable {
     let id: CGWindowID
     let title: String
     let applicationName: String
@@ -86,7 +86,7 @@ struct ScreenshotWindow: Identifiable {
     }
 }
 
-struct ScreenshotWindowDescriptor: Sendable {
+nonisolated struct ScreenshotWindowDescriptor: Sendable {
     let id: CGWindowID
     let title: String
     let applicationName: String
@@ -97,7 +97,7 @@ struct ScreenshotWindowDescriptor: Sendable {
     let windowLayer: Int
 }
 
-enum ScreenshotWindowHitTesting {
+nonisolated enum ScreenshotWindowHitTesting {
     static func frontmostWindowID(at point: CGPoint, windows: [ScreenshotWindow]) -> CGWindowID? {
         windows.first(where: { window in
             window.selectableRegions.contains(where: { $0.contains(point) })
@@ -105,7 +105,7 @@ enum ScreenshotWindowHitTesting {
     }
 }
 
-struct ScreenshotWindowOcclusion {
+nonisolated struct ScreenshotWindowOcclusion {
     let id: CGWindowID
     let frame: CGRect
     let alpha: CGFloat
@@ -127,7 +127,7 @@ struct ScreenshotWindowOcclusion {
     }
 }
 
-enum ScreenshotWindowVisibility {
+nonisolated enum ScreenshotWindowVisibility {
     private static let ignoredOccluderBundleIDs = ScreenshotWindowCandidate.ignoredSystemBundleIDs
 
     static func visibleWindowIDs(
@@ -223,7 +223,7 @@ enum ScreenshotWindowVisibility {
         return uncovered
     }
 }
-struct ScreenshotWindowCandidate {
+nonisolated struct ScreenshotWindowCandidate {
     static let ignoredSystemBundleIDs: Set<String> = [
         "com.apple.dock",
         "com.apple.WindowManager",
