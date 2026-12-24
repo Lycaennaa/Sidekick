@@ -148,7 +148,7 @@ enum PasteboardPayloadReader {
         return string(from: data)
     }
 
-    static func string(from data: Data) -> String? {
+    nonisolated static func string(from data: Data) -> String? {
         String(data: data, encoding: .utf8)
             ?? String(data: data, encoding: .utf16)
     }

@@ -163,13 +163,20 @@ extension ScreenshotCaptureController {
     func makeScreenshotItem(
         from image: CGImage,
         delivery: ScreenshotCaptureMode
-    ) -> SelectedClipboardItem? {
-        guard let pngData = ScreenshotPNGEncoder.encode(image) else {
+    ) async -> SelectedClipboardItem? {
+        guard !Task.isCancelled else { return nil }
+        guard let pngData = await ScreenshotPNGEncoder.encodeInBackground(image) else {
+            // The detached encode is not preemptive: cancellation may
+            // land while it runs, and a failure after a user cancel
+            // must not surface as an encoding error. A superseded
+            // request is likewise silent; only a live request reports.
+            guard !Task.isCancelled, activeRequestID != nil else { return nil }
             failSelection(with: .encoding)
             return nil
         }
         let item = NSPasteboardItem()
         guard item.setData(pngData, forType: .png) else {
+            guard !Task.isCancelled, activeRequestID != nil else { return nil }
             failSelection(with: .encoding)
             return nil
         }
@@ -187,14 +194,14 @@ extension ScreenshotCaptureController {
     func makeClipboardItem(
         from result: ScreenshotSelectionResult,
         delivery: ScreenshotCaptureMode
-    ) -> SelectedClipboardItem? {
+    ) async -> SelectedClipboardItem? {
         switch result {
         case let .copyOnly(image):
-            return makeScreenshotItem(from: image, delivery: .copy)
+            return await makeScreenshotItem(from: image, delivery: .copy)
         case let .saveAndCopy(image):
-            return makeScreenshotItem(from: image, delivery: .saveAndCopy)
+            return await makeScreenshotItem(from: image, delivery: .saveAndCopy)
         case let .selected(image):
-            return makeScreenshotItem(from: image, delivery: delivery)
+            return await makeScreenshotItem(from: image, delivery: delivery)
         case let .copiedPixelValue(value):
             let item = NSPasteboardItem()
             guard item.setString(value, forType: .string) else {

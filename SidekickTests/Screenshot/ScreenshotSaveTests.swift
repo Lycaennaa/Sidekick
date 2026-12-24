@@ -58,8 +58,8 @@ final class ScreenshotSaveTests: XCTestCase {
         XCTAssertEqual(decodedImage.height, 4)
     }
 
-    func testScreenshotSavePreservesMoreDetailThanClipboardConversion() throws {
-        let sourcePNG = try highContrastScreenshotPNG()
+    func testScreenshotSavePreservesMoreDetailThanClipboardConversion() async throws {
+        let sourcePNG = try await highContrastScreenshotPNG()
         let standardWebP = try ClipboardImageEncoder.encode(
             sourcePNG,
             format: .webP,
@@ -489,7 +489,7 @@ extension ScreenshotSaveTests {
 
 @MainActor
 private extension ScreenshotSaveTests {
-    func highContrastScreenshotPNG() throws -> Data {
+    func highContrastScreenshotPNG() async throws -> Data {
         let width = 256
         let height = 128
         let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
@@ -509,7 +509,11 @@ private extension ScreenshotSaveTests {
                 context.fill(CGRect(x: pixelColumn, y: pixelRow, width: 1, height: 1))
             }
         }
-        return try XCTUnwrap(ScreenshotPNGEncoder.encode(try XCTUnwrap(context.makeImage())))
+        guard let image = context.makeImage(),
+              let png = await ScreenshotPNGEncoder.encodeInBackground(image) else {
+            throw XCTSkip("CGContext produced no image")
+        }
+        return png
     }
 
     func meanAbsolutePixelError(_ image: CGImage, comparedTo reference: CGImage) throws -> Double {

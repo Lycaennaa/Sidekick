@@ -20,6 +20,12 @@ final class ClipboardHistoryCaptureMonitor {
     private var lastExternalProcessIdentifier: pid_t?
     private var activeGeneration: UInt64?
     private var pendingCapture: (ClipboardHistoryCaptureSnapshot, UInt64)?
+    private var captureTask: Task<Void, Never>?
+    // Change count observed while a capture was in flight. Single-flight
+    // must not consume it: the next poll would see it as already-seen
+    // and the clipboard change would be silently lost.
+    private var deferredChangeCount: Int?
+    private var captureToken: UInt64 = 0
     private var processingTask: Task<Void, Never>?
 
     init(
@@ -54,6 +60,10 @@ final class ClipboardHistoryCaptureMonitor {
         activeGeneration = nil
         authorization.invalidate()
         pendingCapture = nil
+        deferredChangeCount = nil
+        captureToken &+= 1
+        captureTask?.cancel()
+        captureTask = nil
         processingTask?.cancel()
         processingTask = nil
         removeObservers()
@@ -149,6 +159,7 @@ final class ClipboardHistoryCaptureMonitor {
         activeGeneration = nil
         authorization.invalidate()
         pendingCapture = nil
+        deferredChangeCount = nil
         seedPasteboardChangeCount()
     }
 
@@ -168,8 +179,8 @@ final class ClipboardHistoryCaptureMonitor {
         let pasteboard = NSPasteboard.general
         let changeCount = pasteboard.changeCount
         guard changeCount != lastChangeCount else { return }
-        lastChangeCount = changeCount
         guard changeCount != ignoredChangeCount else {
+            lastChangeCount = changeCount
             ignoredChangeCount = nil
             return
         }
@@ -177,15 +188,52 @@ final class ClipboardHistoryCaptureMonitor {
               authorization.isCurrent(generation) else {
             return
         }
-        let sourceApplication = currentSourceApplication
-        guard let snapshot = ClipboardHistoryPasteboardCapture.capture(
-            from: pasteboard,
-            sourceApplication: sourceApplication
-        ) else {
+        // An in-flight capture owns the current change; defer this one
+        // instead of advancing past it. lastChangeCount is only advanced
+        // when a capture actually starts for the count.
+        if captureTask != nil {
+            deferredChangeCount = changeCount
             return
         }
-        pendingCapture = (snapshot, generation)
-        processNextCapture()
+        startCapture(changeCount: changeCount, generation: generation)
+    }
+
+    private func startCapture(changeCount: Int, generation: UInt64) {
+        lastChangeCount = changeCount
+        let sourceApplication = currentSourceApplication
+        let pasteboard = NSPasteboard.general
+        captureToken &+= 1
+        let token = captureToken
+        captureTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let snapshot = await ClipboardHistoryPasteboardCapture.capture(
+                from: pasteboard,
+                expectedChangeCount: changeCount,
+                sourceApplication: sourceApplication
+            )
+            guard self.captureToken == token else { return }
+            self.captureTask = nil
+            defer { self.drainDeferredChange() }
+            guard let snapshot,
+                  pasteboard.changeCount == changeCount,
+                  authorization.isCurrent(generation),
+                  isRunning, !isLocked else {
+                // The change was superseded mid-capture; re-check the
+                // current count rather than dropping it.
+                self.captureClipboardChangeIfNeeded()
+                return
+            }
+            pendingCapture = (snapshot, generation)
+            processNextCapture()
+        }
+    }
+
+    /// Starts the deferred capture, if any, now that the in-flight
+    /// slot is free. Runs after both success and superseded paths.
+    private func drainDeferredChange() {
+        guard deferredChangeCount != nil else { return }
+        deferredChangeCount = nil
+        captureClipboardChangeIfNeeded()
     }
 
     private var currentSourceApplication: NSRunningApplication? {

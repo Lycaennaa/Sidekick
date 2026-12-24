@@ -20,7 +20,7 @@ private enum LegacySeedingError: Error {
 
 @MainActor
 final class ClipboardHistoryTests: XCTestCase {
-    func testCaptureReadsStringRepresentationFromRealNamedPasteboard() throws {
+    func testCaptureReadsStringRepresentationFromRealNamedPasteboard() async throws {
         let pasteboard = NSPasteboard(
             name: .init("ClipboardHistoryTests.\(UUID().uuidString)")
         )
@@ -28,9 +28,10 @@ final class ClipboardHistoryTests: XCTestCase {
         let expectedText = "clipboard history from a real pasteboard"
         XCTAssertTrue(pasteboard.setString(expectedText, forType: .string))
 
-        let snapshot = try XCTUnwrap(
-            ClipboardHistoryPasteboardCapture.capture(from: pasteboard)
-        )
+        guard let snapshot = await ClipboardHistoryPasteboardCapture.capture(from: pasteboard) else {
+            XCTFail("Capture returned no snapshot")
+            return
+        }
         XCTAssertEqual(snapshot.payload.items.count, 1)
         let representation = try XCTUnwrap(snapshot.payload.items.first?.representations.first)
         XCTAssertEqual(representation.typeIdentifier, NSPasteboard.PasteboardType.string.rawValue)
