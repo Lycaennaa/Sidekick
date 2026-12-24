@@ -29,43 +29,94 @@ struct ScreenshotPixelSample: Equatable {
 
 @MainActor
 final class ScreenshotPixelInspector {
-    private static let extendedColorSpaceNames: Set<String> = [
-        CGColorSpace.extendedSRGB as String,
-        CGColorSpace.extendedLinearSRGB as String,
-        CGColorSpace.extendedDisplayP3 as String,
-        CGColorSpace.extendedLinearDisplayP3 as String,
-        CGColorSpace.extendedLinearITUR_2020 as String
-    ]
+    // The full-display rasterization below only runs when pixel inspection
+    // is actually needed, and is kept off the main thread by the HUD: init
+    // only records the image; `prepare()` rasterizes it in a background
+    // task and stores the result here. Until then sampling returns nil.
+    private var prepared: Prepared?
+    private struct Prepared {
+        let bytesPerRow: Int
+        let bytesPerPixel: Int
+        let usesFloatComponents: Bool
+        let exposesRelativeEDR: Bool
+        let pixelColorSpace: CGColorSpace
+        let pixelData: Data
+    }
 
+    // One-shot source for the background rasterization; cleared once
+    // `prepare()` captures it, so it is never read elsewhere.
+    private var rasterizationImage: CGImage?
     let imageSize: CGSize
-    private let bytesPerRow: Int
-    private let bytesPerPixel: Int
-    private let usesFloatComponents: Bool
-    private let exposesRelativeEDR: Bool
-    private let pixelColorSpace: CGColorSpace?
-    private let pixelData: Data?
 
     init(image: CGImage) {
+        rasterizationImage = image
         imageSize = CGSize(width: image.width, height: image.height)
+    }
+
+    /// Rasterizes the image into the pixel buffer used for sampling.
+    /// Idempotent; a second call while one is in flight is a no-op.
+    /// This is the single owner of delivery: the detached task is
+    /// started once here, and exactly one completion path assigns
+    /// `prepared` (see `deliver`).
+    func prepare() {
+        guard prepareTask == nil, !preparationFailed, let image = rasterizationImage else { return }
+        rasterizationImage = nil
+        // Detached is intentional: rasterize is pure CPU work over an
+        // immutable CGImage with no actor or task-local relationship.
+        // The handle is stored and awaited by the delivery path below.
+        prepareTask = Task.detached(priority: .userInitiated) {
+            Self.rasterize(image)
+        }
+        Task { @MainActor [weak self] in
+            guard let self, let task = self.prepareTask else { return }
+            self.deliver(await task.value)
+        }
+    }
+
+    private func deliver(_ value: Prepared?) {
+        guard prepareTask != nil else { return }
+        prepared = value
+        prepareTask = nil
+        // `prepared` alone cannot distinguish "still pending" from
+        // "rasterization failed": both are nil. `preparationFailed`
+        // makes the tri-state explicit so the HUD can show its
+        // placeholder instead of staying blank forever.
+        preparationFailed = value == nil
+        onPrepared?()
+    }
+
+    /// Awaits the in-flight rasterization (if any) and delivers it
+    /// through the same single-owner path as `prepare()`.
+    func waitForPreparation() async {
+        guard let task = prepareTask else { return }
+        deliver(await task.value)
+    }
+
+    var isPrepared: Bool { prepared != nil }
+
+    /// True once rasterization has completed (success or failure) and
+    /// no buffer is available. Set only via `deliver`.
+    private(set) var preparationFailed = false
+
+    /// Invoked on the main actor when delivery completes, so the HUD
+    /// can refresh a stationary pointer instead of waiting for the
+    /// next mouse event.
+    var onPrepared: (() -> Void)?
+
+    private var prepareTask: Task<Prepared?, Never>?
+
+    private nonisolated static func rasterize(_ image: CGImage) -> Prepared? {
         let colorSpaceName = image.colorSpace?.name as String?
-        let usesFloatComponents = Self.extendedColorSpaceNames.contains(colorSpaceName ?? "")
+        let usesFloatComponents = extendedColorSpaceNames.contains(colorSpaceName ?? "")
         let bytesPerPixel = usesFloatComponents ? 8 : 4
-        self.bytesPerPixel = bytesPerPixel
-        self.usesFloatComponents = usesFloatComponents
-        exposesRelativeEDR = usesFloatComponents
         let (rowBytes, rowOverflow) = image.width.multipliedReportingOverflow(by: bytesPerPixel)
         let (byteCount, countOverflow) = rowBytes.multipliedReportingOverflow(by: image.height)
         guard image.width > 0, image.height > 0, !rowOverflow, !countOverflow,
               let colorSpace = CGColorSpace(name: usesFloatComponents
                   ? CGColorSpace.extendedLinearDisplayP3
                   : CGColorSpace.displayP3) else {
-            bytesPerRow = 0
-            pixelColorSpace = nil
-            pixelData = nil
-            return
+            return nil
         }
-        bytesPerRow = rowBytes
-        pixelColorSpace = colorSpace
         var data = Data(count: byteCount)
         let bitmapInfo = (usesFloatComponents
             ? CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
@@ -87,8 +138,24 @@ final class ScreenshotPixelInspector {
             context.flush()
             return true
         }
-        pixelData = rendered ? data : nil
+        guard rendered else { return nil }
+        return Prepared(
+            bytesPerRow: rowBytes,
+            bytesPerPixel: bytesPerPixel,
+            usesFloatComponents: usesFloatComponents,
+            exposesRelativeEDR: usesFloatComponents,
+            pixelColorSpace: colorSpace,
+            pixelData: data
+        )
     }
+
+    nonisolated private static let extendedColorSpaceNames: Set<String> = [
+        CGColorSpace.extendedSRGB as String,
+        CGColorSpace.extendedLinearSRGB as String,
+        CGColorSpace.extendedDisplayP3 as String,
+        CGColorSpace.extendedLinearDisplayP3 as String,
+        CGColorSpace.extendedLinearITUR_2020 as String
+    ]
 
     static func imagePixel(
         at point: CGPoint,
@@ -138,9 +205,10 @@ final class ScreenshotPixelInspector {
     }
 
     func sample(at coordinate: ScreenshotPixelCoordinate) -> ScreenshotPixelSample? {
-        guard let components = pixelComponents(at: coordinate),
-              let pixelColorSpace,
-              let cgColor = CGColor(colorSpace: pixelColorSpace, components: components.map { CGFloat($0) }),
+        guard let prepared, let components = pixelComponents(at: coordinate, in: prepared) else {
+            return nil
+        }
+        guard let cgColor = CGColor(colorSpace: prepared.pixelColorSpace, components: components.map { CGFloat($0) }),
               let color = NSColor(cgColor: cgColor),
               let srgb = color.usingColorSpace(.sRGB),
               let displayP3 = color.usingColorSpace(.displayP3) else {
@@ -152,14 +220,13 @@ final class ScreenshotPixelInspector {
             coordinate: coordinate,
             srgb: srgbRGB,
             displayP3Value: Self.formatted(self.components(of: displayP3)),
-            relativeEDRValue: exposesRelativeEDR ? Self.formatted(Array(components.prefix(3))) : nil
+            relativeEDRValue: prepared.exposesRelativeEDR ? Self.formatted(Array(components.prefix(3))) : nil
         )
     }
 
     func magnifierColor(at coordinate: ScreenshotPixelCoordinate) -> NSColor? {
-        guard let components = pixelComponents(at: coordinate),
-              let pixelColorSpace,
-              let cgColor = CGColor(colorSpace: pixelColorSpace, components: components.map { CGFloat($0) }),
+        guard let prepared, let components = pixelComponents(at: coordinate, in: prepared),
+              let cgColor = CGColor(colorSpace: prepared.pixelColorSpace, components: components.map { CGFloat($0) }),
               let color = NSColor(cgColor: cgColor)?.usingColorSpace(.sRGB) else {
             return nil
         }
@@ -171,15 +238,20 @@ final class ScreenshotPixelInspector {
         )
     }
 
-    private func pixelComponents(at coordinate: ScreenshotPixelCoordinate) -> [Double]? {
+    private func pixelComponents(
+        at coordinate: ScreenshotPixelCoordinate,
+        in prepared: Prepared
+    ) -> [Double]? {
         guard coordinate.column >= 0, coordinate.row >= 0,
-              coordinate.column < Int(imageSize.width), coordinate.row < Int(imageSize.height),
-              let pixelData else { return nil }
-        let rowOffset = coordinate.row * bytesPerRow
-        let offset = rowOffset + coordinate.column * bytesPerPixel
+              coordinate.column < Int(imageSize.width), coordinate.row < Int(imageSize.height) else {
+            return nil
+        }
+        let rowOffset = coordinate.row * prepared.bytesPerRow
+        let offset = rowOffset + coordinate.column * prepared.bytesPerPixel
+        let pixelData = prepared.pixelData
         let values = pixelData.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) -> [Double]? in
             guard let baseAddress = buffer.baseAddress else { return nil }
-            if usesFloatComponents {
+            if prepared.usesFloatComponents {
                 let channels = baseAddress.assumingMemoryBound(to: UInt16.self).advanced(by: offset / 2)
                 return (0..<4).map { Self.binary16Value(channels[$0]) }
             }

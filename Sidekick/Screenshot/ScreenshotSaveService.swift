@@ -144,6 +144,16 @@ nonisolated enum ScreenshotSaveService {
         }
     }
 
+    static func commitInBackground(_ prepared: Prepared) async throws -> URL {
+        // Detached is intentional: a pure file move with no actor or
+        // task-local relationship. The caller revalidates request
+        // currency before and after awaiting, so a stale commit is
+        // discarded rather than published.
+        try await Task.detached(priority: .userInitiated) {
+            try commit(prepared)
+        }.value
+    }
+
     static func commit(_ prepared: Prepared) throws -> URL {
         guard prepared.directoryURL.isFileURL,
               (try? prepared.directoryURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,

@@ -43,6 +43,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var finderOpenTrashAlertMonitor: FinderOpenTrashAlertMonitor?
     var finderGatekeeperAlertController: FinderGatekeeperAlertController?
     var browserLinkRoutingController: BrowserLinkRoutingController?
+    /// Owned install task; non-nil while the bundled rules are still
+    /// loading. The URL handler defers while this is set and only
+    /// reports a failure once the install has actually failed.
+    var clearURLsInstallTask: Task<Void, Never>?
+    var clearURLsInstallFailed = false
     var activeClipboardMutationGeneration: UInt64?
     var activeMarkdownCleaning: (generation: UInt64, trigger: MarkdownCleaningTrigger)?
     var clipboardMarkdownHotKey: GlobalHotKey?
@@ -158,9 +163,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         guard !webURLs.isEmpty else { return }
         guard let browserLinkRoutingController else {
+            if clearURLsInstallTask != nil {
+                // Rules are still loading; defer rather than report a
+                // failure that has not happened yet.
+                return
+            }
             let alert = NSAlert()
             alert.messageText = "Link routing is unavailable"
-            alert.informativeText = "Sidekick could not load the bundled link-cleaning rules, so it cancelled the link."
+            alert.informativeText = clearURLsInstallFailed
+                ? "Sidekick could not load the bundled link-cleaning rules, so it cancelled the link."
+                : "Sidekick is still starting link routing; please try the link again in a moment."
             alert.alertStyle = .warning
             alert.addButton(withTitle: "OK")
             alert.runModal()
@@ -341,31 +353,6 @@ extension AppDelegate {
         action: @escaping @MainActor @Sendable () -> Void
     ) -> GlobalHotKey {
         GlobalHotKey(shortcut: shortcut, action: action)
-    }
-
-    private func installClearURLsController() {
-        do {
-            let rules = try ClearURLsRuleSet.loadBundled()
-            let cleaner = ClearURLsURLCleaner(ruleSet: rules)
-            clipboardClearURLsController = try ClipboardClearURLsController(
-                settings: settings,
-                rules: rules,
-                pollHub: pasteboardPollHub,
-                onResult: { [weak self] result in
-                    self?.handleClearURLsResult(result)
-                }
-            )
-            browserLinkRoutingController = BrowserLinkRoutingController(
-                settings: settings,
-                cleaner: cleaner
-            )
-        } catch {
-            presentUtilityToast(
-                "ClearURLs rules unavailable",
-                style: .text,
-                symbolName: "link.badge.xmark"
-            )
-        }
     }
 
     private func installTwitchController() {

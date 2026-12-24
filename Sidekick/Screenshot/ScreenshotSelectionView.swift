@@ -233,7 +233,34 @@ final class ScreenshotSelectionView: NSView {
         updateSelectionLayers()
     }
 
+    private var lastRenderedRulerPoint: CGPoint?
+    // Whole-update coalescing key: mouseMoved can repeat the same
+    // state many times per refresh; without this guard the shade path
+    // and HUD update still ran on every repeat. The key includes every
+    // input the render below depends on — selection, cursor, dragging,
+    // bounds, backing scale, and aspect ratio — so a layout or
+    // aspect-ratio change with unchanged selection/cursor still renders.
+    private struct RenderedSelectionState: Equatable {
+        let selection: NSRect
+        let cursorPoint: CGPoint?
+        let isDragging: Bool
+        let bounds: CGRect
+        let backingScale: CGFloat
+        let aspectRatio: ScreenshotAspectRatio
+    }
+    private var lastRenderedSelectionState: RenderedSelectionState?
+
     private func updateSelectionLayers() {
+        let state = RenderedSelectionState(
+            selection: selection,
+            cursorPoint: cursorPoint,
+            isDragging: dragStart != nil,
+            bounds: bounds,
+            backingScale: window?.backingScaleFactor ?? 1,
+            aspectRatio: selectionAspectRatio
+        )
+        guard state != lastRenderedSelectionState else { return }
+        lastRenderedSelectionState = state
         let path = CGMutablePath()
         path.addRect(bounds)
         if !selection.isEmpty { path.addRect(selection) }
@@ -254,7 +281,6 @@ final class ScreenshotSelectionView: NSView {
             rulerPoint: rulerPoint,
             isDragging: dragStart != nil
         )
-
     }
 
     private func currentRulerPoint() -> CGPoint? {
@@ -264,6 +290,10 @@ final class ScreenshotSelectionView: NSView {
     }
 
     private func updateCursorRulers(at rulerPoint: CGPoint?) {
+        // Coalesce identical points: mouseMoved can repeat the same
+        // location several times per display refresh.
+        guard rulerPoint != lastRenderedRulerPoint else { return }
+        lastRenderedRulerPoint = rulerPoint
         guard let rulerPoint,
               let segments = ScreenshotPixelInspector.cursorRulerSegments(at: rulerPoint, in: bounds) else {
             cursorRulerLayer.path = nil

@@ -79,7 +79,7 @@ struct WindowScreenshotInventory {
     }
 }
 
-enum WindowScreenshotCapture {
+nonisolated enum WindowScreenshotCapture {
     private static let ignoredSystemBundleIDs = ScreenshotWindowCandidate.ignoredSystemBundleIDs
 
     private struct DisplayGeometry {
@@ -90,11 +90,37 @@ enum WindowScreenshotCapture {
     @MainActor
     static func windows() async throws -> WindowScreenshotInventory {
         let snapshot = try await captureSnapshot()
+        // Display geometries are read on the main thread only for the
+        // NSScreen walk; everything else (candidate filtering, CGWindowList
+        // occlusion, visibility subtraction) is pure and runs off-main.
         let displays = displayGeometries()
-        let selectableWindows = selectableScreenCaptureWindows(in: snapshot.windows)
+        let filtered = await Task.detached(priority: .userInitiated) {
+            Self.filterWindows(snapshot.windows, displays: displays)
+        }.value
+        snapshot.captureSession.retainWindows(withIDs: filtered.visibleCandidateIDs)
+        return WindowScreenshotInventory(
+            windows: filtered.visibleWindows,
+            captureSession: snapshot.captureSession
+        )
+    }
+
+    nonisolated private struct FilteredWindows {
+        let visibleWindows: [ScreenshotWindow]
+        let visibleCandidateIDs: Set<CGWindowID>
+    }
+
+    private nonisolated static func filterWindows(
+        _ descriptors: [ScreenshotWindowDescriptor],
+        displays: [DisplayGeometry]
+    ) -> FilteredWindows {
+        let selectableWindows = selectableScreenCaptureWindows(in: descriptors)
         let selectableIDs = Set(selectableWindows.map(\.id))
-        let occlusionWindows = occlusionWindowsFromCoreGraphics(snapshot.windows)
-        let visibleRegionsByWindowID = occlusionWindows.map {
+        // When CGWindowList fails, occlusion is unknown rather than
+        // "everything occluded": degrade to the full display frame
+        // (see ScreenshotWindow.onDisplay's nil fallback) instead of
+        // presenting an empty picker.
+        let occlusionWindows = occlusionWindowsFromCoreGraphics(descriptors)
+        let visibleRegionsByWindowID: [CGWindowID: [CGRect]]? = occlusionWindows.map {
             ScreenshotWindowVisibility.visibleRegionsByWindowID(
                 frontToBack: $0,
                 selectableIDs: selectableIDs,
@@ -125,10 +151,9 @@ enum WindowScreenshotCapture {
             .sorted {
                 rankByWindowID[$0.id, default: .max] < rankByWindowID[$1.id, default: .max]
             }
-        snapshot.captureSession.retainWindows(withIDs: visibleCandidateIDs)
-        return WindowScreenshotInventory(
-            windows: visibleWindows,
-            captureSession: snapshot.captureSession
+        return FilteredWindows(
+            visibleWindows: visibleWindows,
+            visibleCandidateIDs: visibleCandidateIDs
         )
     }
 
@@ -163,7 +188,7 @@ enum WindowScreenshotCapture {
         return (descriptors, captureSession)
     }
 
-    private static func selectableScreenCaptureWindows(
+    private nonisolated static func selectableScreenCaptureWindows(
         in windows: [ScreenshotWindowDescriptor]
     ) -> [ScreenshotWindowDescriptor] {
         windows.filter { window in
@@ -181,6 +206,7 @@ enum WindowScreenshotCapture {
         }
     }
 
+    @MainActor
     private static func displayGeometries() -> [DisplayGeometry] {
         NSScreen.screens.compactMap { screen in
             guard let number = screen.deviceDescription[
@@ -195,7 +221,7 @@ enum WindowScreenshotCapture {
         }
     }
 
-    private static func makeScreenshotWindows(
+    private nonisolated static func makeScreenshotWindows(
         from window: ScreenshotWindowDescriptor,
         visibleQuartzRegions: [CGRect]?,
         displays: [DisplayGeometry]
@@ -210,7 +236,7 @@ enum WindowScreenshotCapture {
         }
     }
 
-    private static func occlusionWindowsFromCoreGraphics(
+    private nonisolated static func occlusionWindowsFromCoreGraphics(
         _ shareableWindows: [ScreenshotWindowDescriptor]
     ) -> [ScreenshotWindowOcclusion]? {
         var bundleIDs: [CGWindowID: String] = [:]
@@ -237,7 +263,7 @@ enum WindowScreenshotCapture {
         return occlusionWindows
     }
 
-    static func occlusionWindow(
+    nonisolated static func occlusionWindow(
         from info: [String: Any],
         bundleIdentifier: String?
     ) -> ScreenshotWindowOcclusion? {

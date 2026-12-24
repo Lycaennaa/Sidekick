@@ -17,8 +17,8 @@ private enum ClearURLsRuleSetDefinitionCodingKeys: String, CodingKey {
     case forceRedirection
 }
 
-struct ClearURLsRuleSet {
-    struct Provider {
+nonisolated struct ClearURLsRuleSet: Sendable {
+    nonisolated struct Provider: Sendable {
         let name: String
         let urlPattern: NSRegularExpression
         let completeProvider: Bool
@@ -249,16 +249,24 @@ struct ClearURLsRuleSet {
         self.globalProvider = globalProvider
     }
 
-    static func loadBundled(from bundle: Bundle = .main) throws -> Self {
+    static func loadBundled(from bundle: Bundle = .main) async throws -> Self {
+        // Bundle URL resolution is cheap and stays here; the file read,
+        // decode, and ~900 regex compilations all run off the main
+        // actor so launch is not blocked by any of them.
         let url = bundle.url(forResource: "data.min", withExtension: "json")
             ?? bundle.url(forResource: "data.min", withExtension: "json", subdirectory: "Resources")
         guard let url else { throw ClearURLsRuleSetError.bundledResourceNotFound }
-        do {
-            return try Self(data: Data(contentsOf: url))
-        } catch let error as ClearURLsRuleSetError {
-            throw error
-        } catch {
-            throw ClearURLsRuleSetError.invalidJSON
-        }
+        // Detached is intentional: pure file/parse work over a URL with
+        // no actor or task-local relationship; the result is awaited
+        // here and the immutable Sendable rule set crosses back safely.
+        return try await Task.detached(priority: .userInitiated) {
+            let data: Data
+            do {
+                data = try Data(contentsOf: url)
+            } catch {
+                throw ClearURLsRuleSetError.invalidJSON
+            }
+            return try Self(data: data)
+        }.value
     }
 }

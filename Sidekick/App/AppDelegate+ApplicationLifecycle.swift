@@ -90,8 +90,9 @@ extension AppDelegate {
             }
         }
         screenshotCaptureRequestID = nil
+        clearURLsInstallTask?.cancel()
+        clearURLsInstallTask = nil
         screenshotCaptureTask?.cancel()
-        screenshotCaptureTask = nil
         screenshotCaptureController?.terminate()
         clipboardMarkdownController?.terminate()
         clipboardAutoImageConversionController?.terminate()

@@ -48,12 +48,16 @@ final class ClipboardClearURLsController {
         payloadReader: any PasteboardPayloadReading = SystemPasteboardPayloadReader(),
         pollHub: PasteboardPollHub = PasteboardPollHub(),
         onResult: @escaping (ClipboardClearURLsResult) -> Void
-    ) throws {
+    ) async throws {
         self.settings = settings
         self.pasteboard = pasteboard
-        self.cleaner = ClearURLsURLCleaner(
-            ruleSet: try rules ?? ClearURLsRuleSet.loadBundled(from: bundle)
-        )
+        let loadedRules: ClearURLsRuleSet
+        if let rules {
+            loadedRules = rules
+        } else {
+            loadedRules = try await ClearURLsRuleSet.loadBundled(from: bundle)
+        }
+        self.cleaner = ClearURLsURLCleaner(ruleSet: loadedRules)
         self.fileURLReader = fileURLReader
         self.payloadReader = payloadReader
         self.onResult = onResult
@@ -190,7 +194,7 @@ final class ClipboardClearURLsController {
             ) else {
                 return .stale
             }
-            guard let transformed = transformedSnapshot(snapshot) else { return .failed }
+            guard let transformed = await transformedSnapshot(snapshot) else { return .failed }
             guard transformed.containsText else { return .noText }
             guard transformed.changed else { return .unchanged }
             guard isCurrent(
@@ -210,39 +214,85 @@ final class ClipboardClearURLsController {
 
     private func transformedSnapshot(
         _ snapshot: PasteboardSnapshot
-    ) -> TransformedSnapshot? {
-        var replacementItems: [NSPasteboardItem] = []
-        replacementItems.reserveCapacity(snapshot.items.count)
-        var containsText = false
-        var changed = false
-
+    ) async -> TransformedSnapshot? {
+        // Read the bytes on the main actor first (NSPasteboardItem is
+        // main-actor only); only the pure regex cleaning runs detached,
+        // returning plain Sendable data. NSPasteboardItems are rebuilt
+        // on the main actor below. The snapshot's items are local copies
+        // made by PasteboardSnapshot.capture, so revalidating against
+        // the expected change count happens in the caller, not here.
+        var itemDatas: [ItemData] = []
+        itemDatas.reserveCapacity(snapshot.items.count)
         for sourceItem in snapshot.items {
-            let replacementItem = NSPasteboardItem()
+            var pairs: [(type: NSPasteboard.PasteboardType, data: Data)] = []
+            pairs.reserveCapacity(sourceItem.types.count)
             for type in sourceItem.types {
                 guard let sourceData = sourceItem.data(forType: type) else { return nil }
-                var replacementData = sourceData
-                if type == .string || type == .URL {
+                pairs.append((type: type, data: sourceData))
+            }
+            itemDatas.append(ItemData(pairs: pairs))
+        }
+        let cleaner = self.cleaner
+        // Detached is intentional: this is pure CPU work over immutable
+        // Sendable inputs with no actor or task-local relationship; the
+        // result is awaited here and errors surface as nil.
+        let cleaned: CleanedSnapshot = await Task.detached(priority: .userInitiated) {
+            Self.cleanItems(itemDatas, using: cleaner)
+        }.value
+        var replacementItems: [NSPasteboardItem] = []
+        replacementItems.reserveCapacity(cleaned.items.count)
+        for cleanedItem in cleaned.items {
+            let replacementItem = NSPasteboardItem()
+            for pair in cleanedItem.pairs {
+                guard replacementItem.setData(pair.data, forType: pair.type) else { return nil }
+            }
+            replacementItems.append(replacementItem)
+        }
+        return TransformedSnapshot(
+            items: replacementItems,
+            containsText: cleaned.containsText,
+            changed: cleaned.changed
+        )
+    }
+
+    private struct CleanedSnapshot: Sendable {
+        let items: [ItemData]
+        let containsText: Bool
+        let changed: Bool
+    }
+
+    private nonisolated static func cleanItems(
+        _ itemDatas: [ItemData],
+        using cleaner: ClearURLsURLCleaner
+    ) -> CleanedSnapshot {
+        var cleanedItems: [ItemData] = []
+        cleanedItems.reserveCapacity(itemDatas.count)
+        var containsText = false
+        var changed = false
+        for itemData in itemDatas {
+            var pairs: [(type: NSPasteboard.PasteboardType, data: Data)] = []
+            pairs.reserveCapacity(itemData.pairs.count)
+            for pair in itemData.pairs {
+                var replacementData = pair.data
+                if pair.type == .string || pair.type == .URL {
                     containsText = true
-                    if let text = PasteboardPayloadReader.string(from: sourceData) {
-                        let cleaned = cleaner.clean(text)
-                        if cleaned != text {
-                            replacementData = Data(cleaned.utf8)
+                    if let text = PasteboardPayloadReader.string(from: pair.data) {
+                        let cleanedText = cleaner.clean(text)
+                        if cleanedText != text {
+                            replacementData = Data(cleanedText.utf8)
                             changed = true
                         }
                     }
                 }
-                guard replacementItem.setData(replacementData, forType: type) else {
-                    return nil
-                }
+                pairs.append((type: pair.type, data: replacementData))
             }
-            replacementItems.append(replacementItem)
+            cleanedItems.append(ItemData(pairs: pairs))
         }
+        return CleanedSnapshot(items: cleanedItems, containsText: containsText, changed: changed)
+    }
 
-        return TransformedSnapshot(
-            items: replacementItems,
-            containsText: containsText,
-            changed: changed
-        )
+    private struct ItemData: Sendable {
+        let pairs: [(type: NSPasteboard.PasteboardType, data: Data)]
     }
 
     private func isCurrent(

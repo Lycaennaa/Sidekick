@@ -41,32 +41,6 @@ extension AppDelegate {
         )
     }
 
-    func syncClearURLsClipboardCleaner() {
-        clipboardClearURLsController?.applySettings()
-    }
-
-    func handleClearURLsResult(_ result: ClipboardClearURLsResult) {
-        switch result {
-        case let .cleaned(changeCount):
-            clipboardToastController?.dismissCurrentToast()
-            clipboardToastController?.acknowledgeClipboardChange(changeCount)
-        case .failed, .replacementFailed:
-            presentUtilityToast(
-                "Couldn’t clean clipboard",
-                style: .text,
-                symbolName: "link.badge.exclamationmark"
-            )
-        case .restoreFailed:
-            presentUtilityToast(
-                "Couldn’t restore clipboard",
-                style: .text,
-                symbolName: "link.badge.exclamationmark"
-            )
-        case .unchanged, .noText, .stale:
-            break
-        }
-    }
-
     func syncImageConversionHotKey() {
         guard !isTerminating else {
             clipboardImageConversionHotKey?.stop()
