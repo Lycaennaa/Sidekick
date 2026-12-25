@@ -17,7 +17,8 @@ packages:
   VoiceIsolatorMetal:
     path: Vendor/VoiceIsolatorMetal
   BEN3Swift:
-    path: /Users/Shared/AppSourceCode/BEN3Swift
+    url: https://github.com/Lycaennaa/BEN3Swift.git
+    branch: master
 
 settings:
   base:
