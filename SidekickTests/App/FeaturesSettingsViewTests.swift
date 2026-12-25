@@ -43,6 +43,49 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         XCTAssertTrue(try XCTUnwrap(switches["routingMaster"]).state == .on)
     }
 
+
+    func testMLModelsPageTogglesPersistAndMentionOnDemandLoading() throws {
+        _ = NSApplication.shared
+        let harness = try makeHarness()
+        defer {
+            harness.autoQuitController.stop()
+            harness.defaults.removePersistentDomain(forName: harness.suiteName)
+        }
+        harness.controller.loadViewIfNeeded()
+        harness.controller.select(.mlModels)
+        harness.controller.view.layoutSubtreeIfNeeded()
+        let page = try XCTUnwrap(
+            harness.controller.view.subviews.first { $0.identifier?.rawValue == ToolsSettingsPage.mlModels.title }
+        )
+        XCTAssertTrue(containsText("load on demand", in: page, exact: false))
+        // The on-demand note is stated once, not repeated per model.
+        let onDemandCount = collectText(in: page).filter {
+            $0.localizedCaseInsensitiveContains("load on demand")
+        }.count
+        XCTAssertEqual(onDemandCount, 1, "On-demand wording should appear once: \(collectText(in: page))")
+        XCTAssertTrue(containsText("Background removal (BEN3)", in: page, exact: false))
+        XCTAssertTrue(containsText("Voice isolation", in: page, exact: false))
+        XCTAssertTrue(containsText(MLModelLibrary.displayPath, in: page, exact: false))
+
+        let backgroundRemoval = try XCTUnwrap(findSwitch(identifier: "finderBackgroundRemoval", in: page))
+        let voiceIsolation = try XCTUnwrap(findSwitch(identifier: "finderVoiceIsolation", in: page))
+        XCTAssertEqual(backgroundRemoval.state, .on)
+        XCTAssertEqual(voiceIsolation.state, .on)
+
+        backgroundRemoval.state = .off
+        let backgroundRemovalAction = try XCTUnwrap(backgroundRemoval.action)
+        let backgroundRemovalTarget = try XCTUnwrap(backgroundRemoval.target)
+        XCTAssertTrue(NSApp.sendAction(backgroundRemovalAction, to: backgroundRemovalTarget, from: backgroundRemoval))
+        XCTAssertFalse(harness.settings.finderBackgroundRemovalEnabled)
+        XCTAssertTrue(harness.settings.finderVoiceIsolationEnabled)
+
+        voiceIsolation.state = .off
+        let voiceIsolationAction = try XCTUnwrap(voiceIsolation.action)
+        let voiceIsolationTarget = try XCTUnwrap(voiceIsolation.target)
+        XCTAssertTrue(NSApp.sendAction(voiceIsolationAction, to: voiceIsolationTarget, from: voiceIsolation))
+        XCTAssertFalse(harness.settings.finderVoiceIsolationEnabled)
+        XCTAssertTrue(harness.settings.finderIntegrationEnabled)
+    }
     func testFeatureTogglesRenderAlphabeticallyByTitle() throws {
         _ = NSApplication.shared
         let harness = try makeHarness()
@@ -69,7 +112,7 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
             }
             return title.stringValue
         }
-        XCTAssertEqual(titles.count, 13, "all master and leaf toggles render: \(titles)")
+        XCTAssertEqual(titles.count, 15, "all master and leaf toggles render: \(titles)")
         XCTAssertEqual(
             titles,
             titles.sorted { $0.localizedStandardCompare($1) == .orderedAscending },
@@ -271,7 +314,7 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
 
     private func assertFeatureSwitches(_ switches: [String: NSSwitch]) {
         XCTAssertEqual(
-            Set(switches.keys),
+            Set(switches.keys).sorted(),
             Set([
                 "clipboardMaster",
                 "notificationMaster",
@@ -279,14 +322,16 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
                 "routingMaster",
                 "screenshots",
                 "clipboardHistory",
-                "temporaryVolume",
                 "finderIntegration",
+                "finderBackgroundRemoval",
+                "finderVoiceIsolation",
+                "temporaryVolume",
                 "appLauncher",
                 "discordTools",
                 "macCleanup",
                 "selectionPopup",
                 "regexBuilder"
-            ])
+            ]).sorted()
         )
         XCTAssertTrue(switches["regexBuilder"]?.state == .on)
         XCTAssertTrue(switches["clipboardMaster"]?.state == .on)
@@ -297,6 +342,8 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         XCTAssertTrue(switches["appLauncher"]?.state == .on)
         XCTAssertTrue(switches["discordTools"]?.state == .on)
         XCTAssertTrue(switches["finderIntegration"]?.state == .on)
+        XCTAssertTrue(switches["finderBackgroundRemoval"]?.state == .on)
+        XCTAssertTrue(switches["finderVoiceIsolation"]?.state == .on)
         XCTAssertTrue(switches["macCleanup"]?.state == .on)
         XCTAssertTrue(switches["selectionPopup"]?.state == .on)
     }
@@ -355,14 +402,37 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         }
         return switches
     }
-    private func containsText(_ text: String, in root: NSView) -> Bool {
-        if let label = root as? NSTextField, label.stringValue == text {
+    private func collectText(in root: NSView) -> [String] {
+        var texts: [String] = []
+        if let label = root as? NSTextField, !label.stringValue.isEmpty {
+            texts.append(label.stringValue)
+        }
+        if let button = root as? NSButton, !button.title.isEmpty {
+            texts.append(button.title)
+        }
+        for subview in root.subviews {
+            texts.append(contentsOf: collectText(in: subview))
+        }
+        return texts
+    }
+
+    private func containsText(_ text: String, in root: NSView, exact: Bool = true) -> Bool {
+        if let label = root as? NSTextField,
+           (exact ? label.stringValue == text : label.stringValue.localizedCaseInsensitiveContains(text)) {
             return true
         }
         if let button = root as? NSButton, button.title == text {
             return true
         }
-        return root.subviews.contains { containsText(text, in: $0) }
+        return root.subviews.contains { containsText(text, in: $0, exact: exact) }
+    }
+
+    private func findSwitch(identifier: String, in root: NSView) -> NSSwitch? {
+        if let featureSwitch = root as? NSSwitch,
+           featureSwitch.identifier?.rawValue == identifier {
+            return featureSwitch
+        }
+        return root.subviews.compactMap { findSwitch(identifier: identifier, in: $0) }.first
     }
 
 }

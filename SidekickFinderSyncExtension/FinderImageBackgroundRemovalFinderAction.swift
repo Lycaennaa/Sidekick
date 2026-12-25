@@ -20,6 +20,7 @@ final class FinderImageBackgroundRemovalFinderAction: NSObject {
         targetedURL: URL?,
         selectedItemURLs: [URL]?
     ) -> NSMenu? {
+        guard isModelEnabled() else { return nil }
         guard menuKind == .contextualMenuForItems,
               let imageURLs = Self.selectedImageURLs(
                 targetedURL: targetedURL,
@@ -47,6 +48,20 @@ final class FinderImageBackgroundRemovalFinderAction: NSObject {
         let menu = NSMenu()
         menu.addItem(item)
         return menu
+    }
+
+    private func isModelEnabled() -> Bool {
+        guard let hostBundleIdentifier = FinderIntegrationSettings.hostBundleIdentifier(
+            from: Bundle.main.bundleIdentifier
+        ) else { return true }
+        let preferencesURL = FinderIntegrationSettings.preferencesURL(
+            appBundleIdentifier: hostBundleIdentifier,
+            homeDirectoryURL: FileManager.default.homeDirectoryForCurrentUser
+        )
+        return FinderIntegrationSettings.isEnabled(
+            forKey: FinderIntegrationSettings.backgroundRemovalEnabledKey,
+            preferencesURL: preferencesURL
+        ) ?? true
     }
 
     private static func selectedImageURLs(
