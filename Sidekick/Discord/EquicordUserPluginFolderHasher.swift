@@ -113,56 +113,60 @@ nonisolated enum EquicordUserPluginFolderHasher {
         while let directory = pending.popLast() {
             if Task.isCancelled { throw CancellationError() }
             let directoryDescriptor = try openDirectory(directory.relativePath, under: rootDescriptor)
-            defer { close(directoryDescriptor) }
-
-            try EquicordUserPluginFileSystem.enumerateChildren(in: directoryDescriptor) { name, info in
-                if Task.isCancelled { throw CancellationError() }
-                guard pluginEntriesVisited < EquicordUserPluginScanner.maximumEntriesPerPlugin,
-                      totalEntriesVisited < maximumEntriesPerScan else {
-                    throw EquicordUserPluginStoreError.hashLimitExceeded(pathForErrors)
-                }
-                pluginEntriesVisited += 1
-                totalEntriesVisited += 1
-
-                guard EquicordUserPluginFileSystem.isSinglePathComponent(name) else {
-                    throw EquicordUserPluginStoreError.unsafePath(pathForErrors)
-                }
-                let relativePath = directory.relativePath.isEmpty
-                    ? name
-                    : directory.relativePath + "/" + name
-                let snapshot = Snapshot(info)
-                switch snapshot.fileType {
-                case S_IFDIR:
-                    let depth = directory.depth + 1
-                    guard depth <= EquicordUserPluginScanner.maximumDepth else {
+            do {
+                try EquicordUserPluginFileSystem.enumerateChildren(in: directoryDescriptor) { name, info in
+                    if Task.isCancelled { throw CancellationError() }
+                    guard pluginEntriesVisited < EquicordUserPluginScanner.maximumEntriesPerPlugin,
+                          totalEntriesVisited < maximumEntriesPerScan else {
                         throw EquicordUserPluginStoreError.hashLimitExceeded(pathForErrors)
                     }
-                    directories.append(FolderEntry(
-                        relativePath: relativePath,
-                        parentPath: directory.relativePath,
-                        name: name,
-                        snapshot: snapshot
-                    ))
-                    pending.append(PendingDirectory(relativePath: relativePath, depth: depth))
-                case S_IFREG:
-                    let size = snapshot.size
-                    guard size >= 0,
-                          files.count < EquicordUserPluginScanner.maximumFilesPerPlugin,
-                          size <= EquicordUserPluginScanner.maximumBytesPerPlugin - expectedFolderBytes,
-                          size <= maximumBytesPerScan - totalBytesHashed - expectedFolderBytes else {
-                        throw EquicordUserPluginStoreError.hashLimitExceeded(pathForErrors)
+                    pluginEntriesVisited += 1
+                    totalEntriesVisited += 1
+
+                    guard EquicordUserPluginFileSystem.isSinglePathComponent(name) else {
+                        throw EquicordUserPluginStoreError.unsafePath(pathForErrors)
                     }
-                    files.append(FolderEntry(
-                        relativePath: relativePath,
-                        parentPath: directory.relativePath,
-                        name: name,
-                        snapshot: snapshot
-                    ))
-                    expectedFolderBytes += size
-                default:
-                    throw EquicordUserPluginStoreError.unsafePath(pathForErrors + "/" + relativePath)
+                    let relativePath = directory.relativePath.isEmpty
+                        ? name
+                        : directory.relativePath + "/" + name
+                    let snapshot = Snapshot(info)
+                    switch snapshot.fileType {
+                    case S_IFDIR:
+                        let depth = directory.depth + 1
+                        guard depth <= EquicordUserPluginScanner.maximumDepth else {
+                            throw EquicordUserPluginStoreError.hashLimitExceeded(pathForErrors)
+                        }
+                        directories.append(FolderEntry(
+                            relativePath: relativePath,
+                            parentPath: directory.relativePath,
+                            name: name,
+                            snapshot: snapshot
+                        ))
+                        pending.append(PendingDirectory(relativePath: relativePath, depth: depth))
+                    case S_IFREG:
+                        let size = snapshot.size
+                        guard size >= 0,
+                              files.count < EquicordUserPluginScanner.maximumFilesPerPlugin,
+                              size <= EquicordUserPluginScanner.maximumBytesPerPlugin - expectedFolderBytes,
+                              size <= maximumBytesPerScan - totalBytesHashed - expectedFolderBytes else {
+                            throw EquicordUserPluginStoreError.hashLimitExceeded(pathForErrors)
+                        }
+                        files.append(FolderEntry(
+                            relativePath: relativePath,
+                            parentPath: directory.relativePath,
+                            name: name,
+                            snapshot: snapshot
+                        ))
+                        expectedFolderBytes += size
+                    default:
+                        throw EquicordUserPluginStoreError.unsafePath(pathForErrors + "/" + relativePath)
+                    }
                 }
+            } catch {
+                close(directoryDescriptor)
+                throw error
             }
+            close(directoryDescriptor)
         }
 
         files.sort { $0.relativePath < $1.relativePath }
