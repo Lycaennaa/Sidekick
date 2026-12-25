@@ -192,7 +192,7 @@ actor EquicordReleaseDownloader {
                 attestationStatus: attestationStatus,
             )
         } catch {
-            try removeTemporaryDownload(at: downloadURL)
+            try? removeTemporaryDownload(at: downloadURL)
             throw error
         }
     }
