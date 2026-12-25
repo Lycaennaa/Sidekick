@@ -24,6 +24,14 @@ final class FinderIntegrationSettingsTests: XCTestCase {
             FinderIntegrationSettings.hostBundleIdentifier(from: "com.example.sidekick.FinderSync"),
             "com.example.sidekick"
         )
+        // Debug builds use the `.FinderSync.Debug` suffix; both must resolve
+        // to the host so the per-model Finder toggles take effect.
+        XCTAssertEqual(
+            FinderIntegrationSettings.hostBundleIdentifier(from: "com.example.sidekick.FinderSync.Debug"),
+            "com.example.sidekick"
+        )
+        XCTAssertNil(FinderIntegrationSettings.hostBundleIdentifier(from: "com.example.sidekick"))
+        XCTAssertNil(FinderIntegrationSettings.hostBundleIdentifier(from: nil))
 
         try FileManager.default.createDirectory(
             at: preferencesURL.deletingLastPathComponent(),
@@ -43,12 +51,33 @@ final class FinderIntegrationSettingsTests: XCTestCase {
         let notification = Notification(
             name: FinderIntegrationSettings.didChangeNotification,
             object: nil,
-            userInfo: [FinderIntegrationSettings.enabledNotificationKey: false]
+            userInfo: [
+                FinderIntegrationSettings.enabledNotificationKey: false,
+                FinderIntegrationSettings.enabledForKeyNotificationKey: FinderIntegrationSettings.enabledKey
+            ]
         )
         XCTAssertEqual(FinderIntegrationSettings.enabledValue(from: notification), false)
         XCTAssertNil(FinderIntegrationSettings.enabledValue(from: Notification(
             name: FinderIntegrationSettings.didChangeNotification
         )))
+    }
+
+    func testModelToggleNotificationDoesNotDriveIntegrationCache() {
+        // A per-model notification must not be readable as the
+        // integration value; only the integration key qualifies.
+        let notification = Notification(
+            name: FinderIntegrationSettings.didChangeNotification,
+            object: nil,
+            userInfo: [
+                FinderIntegrationSettings.enabledNotificationKey: false,
+                FinderIntegrationSettings.enabledForKeyNotificationKey: FinderIntegrationSettings.voiceIsolationEnabledKey
+            ]
+        )
+        XCTAssertNil(FinderIntegrationSettings.enabledValue(from: notification))
+        XCTAssertEqual(
+            FinderIntegrationSettings.enabledValue(forKey: FinderIntegrationSettings.voiceIsolationEnabledKey, from: notification),
+            false
+        )
     }
 
     private func writePreference(_ enabled: Bool, to url: URL) throws {

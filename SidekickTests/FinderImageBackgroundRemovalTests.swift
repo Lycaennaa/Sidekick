@@ -126,7 +126,33 @@ final class FinderImageBackgroundRemovalTests: XCTestCase {
             modelURLProvider: { nil },
             requestDirectoryURL: requestDirectoryURL
         )
-        handler.handle([requestURL], integrationEnabled: false)
+        handler.handle([requestURL], integrationEnabled: false, modelEnabled: false)
+
+        XCTAssertNil(FinderImageBackgroundRemovalRequestURL.request(
+            from: requestURL,
+            requestDirectoryURL: requestDirectoryURL
+        ))
+        XCTAssertNil(handler.taskForTermination)
+    }
+
+    @MainActor
+    func testDisabledModelDiscardsRecordsThroughHandle() throws {
+        let directory = try makeProjectTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let requestDirectoryURL = directory.appendingPathComponent("requests", isDirectory: true)
+        let imageURL = directory.appendingPathComponent("portrait.png")
+        try Data("image".utf8).write(to: imageURL)
+        let requestURL = try XCTUnwrap(FinderImageBackgroundRemovalRequestURL.make(
+            for: imageURL,
+            requestDirectoryURL: requestDirectoryURL
+        ))
+
+        let handler = FinderImageBackgroundRemovalRequestHandler(
+            toastPresenter: { _, _, _, _ in nil },
+            modelURLProvider: { nil },
+            requestDirectoryURL: requestDirectoryURL
+        )
+        handler.handle([requestURL], integrationEnabled: true, modelEnabled: false)
 
         XCTAssertNil(FinderImageBackgroundRemovalRequestURL.request(
             from: requestURL,
@@ -229,7 +255,8 @@ final class FinderImageBackgroundRemovalTests: XCTestCase {
         finderExtension.finderIntegrationSettingsDidChange(Notification(
             name: FinderIntegrationSettings.didChangeNotification,
             object: nil,
-            userInfo: [FinderIntegrationSettings.enabledNotificationKey: true]
+            userInfo: [FinderIntegrationSettings.enabledNotificationKey: true,
+                FinderIntegrationSettings.enabledForKeyNotificationKey: FinderIntegrationSettings.enabledKey]
         ))
         let menu = finderExtension.menu(
             for: .contextualMenuForItems,
@@ -254,7 +281,8 @@ final class FinderImageBackgroundRemovalTests: XCTestCase {
         finderExtension.finderIntegrationSettingsDidChange(Notification(
             name: FinderIntegrationSettings.didChangeNotification,
             object: nil,
-            userInfo: [FinderIntegrationSettings.enabledNotificationKey: true]
+            userInfo: [FinderIntegrationSettings.enabledNotificationKey: true,
+                FinderIntegrationSettings.enabledForKeyNotificationKey: FinderIntegrationSettings.enabledKey]
         ))
 
         let expectedTitles = ["Remove Background"]
@@ -320,10 +348,10 @@ final class FinderImageBackgroundRemovalTests: XCTestCase {
                 return nil
             },
             modelURLProvider: { nil },
-            processor: { _, _, _ in try await processor.process() },
+            processor: { _, _, _, _ in try await processor.process() },
             requestDirectoryURL: requestDirectoryURL
         )
-        handler.handle([requestURL], integrationEnabled: true)
+        handler.handle([requestURL], integrationEnabled: true, modelEnabled: true)
         await processor.waitUntilStarted()
 
         // AppDelegate.applicationShouldTerminate defers on this task, so
@@ -334,7 +362,7 @@ final class FinderImageBackgroundRemovalTests: XCTestCase {
         // A second request while a batch is running is rejected by the
         // controller (it reports "already running" and starts no new
         // batch), so the in-flight task and feedback stay unchanged.
-        handler.handle([arrivingRequestURL], integrationEnabled: true)
+        handler.handle([arrivingRequestURL], integrationEnabled: true, modelEnabled: true)
         XCTAssertEqual(feedback.messages, ["Starting background removal", "Background removal is already running"])
         XCTAssertNotNil(handler.taskForTermination)
 
@@ -424,10 +452,14 @@ final class FinderImageBackgroundRemovalTests: XCTestCase {
         }
         try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: imageURL)
 
+        let modelURL = try XCTUnwrap(BEN3ModelStore.findExistingModelURL(precision: .fp16))
         let result = try await FinderImageBackgroundRemovalProcessor.process(
             [imageURL],
             nil,
-            progressHandler: { _ in }
+            progressHandler: { _ in },
+            automaticModelProvider: {
+                MLModelLibrary.ResolvedBEN3Model(url: modelURL, quant: .fp16)
+            }
         )
         let outputURL = FinderImageBackgroundRemovalOutput.url(for: imageURL)
 
@@ -435,6 +467,24 @@ final class FinderImageBackgroundRemovalTests: XCTestCase {
         XCTAssertEqual(result.failedCount, 0)
         XCTAssertTrue(FinderImageBackgroundRemovalOutput.isRegularImageFile(outputURL))
         XCTAssertNotNil(NSImage(contentsOf: outputURL))
+    }
+
+    func testProcessorThrowsDisabledWhenEnablementProbeIsFalse() async throws {
+        let directory = try makeProjectTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let imageURL = directory.appendingPathComponent("portrait.png")
+        try Data("image".utf8).write(to: imageURL)
+        do {
+            _ = try await FinderImageBackgroundRemovalProcessor.process(
+                [imageURL],
+                nil,
+                progressHandler: { _ in },
+                isEnabled: { false }
+            )
+            XCTFail("Disabled processor should throw")
+        } catch FinderImageBackgroundRemovalProcessor.ProcessingError.disabled {
+            // Expected: the probe stops the batch before inference.
+        }
     }
 
     private func makeProjectTemporaryDirectory() throws -> URL {

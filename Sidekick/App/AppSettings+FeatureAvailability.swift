@@ -12,6 +12,8 @@ private enum FeatureAvailabilityKey {
     static let automationFeatures = "automationFeaturesEnabled"
     static let routingFeatures = "routingFeaturesEnabled"
     static let appLauncher = "appLauncherEnabled"
+    static let finderBackgroundRemoval = "finderBackgroundRemovalEnabled"
+    static let finderVoiceIsolation = "finderVoiceIsolationEnabled"
     static let regexBuilder = "regexBuilderEnabled"
 }
 
@@ -53,6 +55,36 @@ extension AppSettings {
                 NSLog("Could not synchronize Finder integration preference")
             }
             FinderIntegrationSettings.postSettingsChangedNotification(isEnabled: newValue)
+        }
+    }
+
+    var finderBackgroundRemovalEnabled: Bool {
+        get { featureAvailabilityEnabled(forKey: FeatureAvailabilityKey.finderBackgroundRemoval) }
+        set {
+            let synchronized = setFeatureAvailability(
+                newValue,
+                forKey: FeatureAvailabilityKey.finderBackgroundRemoval,
+                synchronize: true
+            )
+            if !synchronized {
+                NSLog("Could not synchronize background-removal preference")
+            }
+            FinderIntegrationSettings.postSettingsChangedNotification(forKey: FeatureAvailabilityKey.finderBackgroundRemoval, isEnabled: newValue)
+        }
+    }
+
+    var finderVoiceIsolationEnabled: Bool {
+        get { featureAvailabilityEnabled(forKey: FeatureAvailabilityKey.finderVoiceIsolation) }
+        set {
+            let synchronized = setFeatureAvailability(
+                newValue,
+                forKey: FeatureAvailabilityKey.finderVoiceIsolation,
+                synchronize: true
+            )
+            if !synchronized {
+                NSLog("Could not synchronize voice-isolation preference")
+            }
+            FinderIntegrationSettings.postSettingsChangedNotification(forKey: FeatureAvailabilityKey.finderVoiceIsolation, isEnabled: newValue)
         }
     }
 
