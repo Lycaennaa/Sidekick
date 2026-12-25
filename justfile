@@ -52,8 +52,8 @@ release_products := derived_data + "/Build/Products/Release"
 @test-release-workflow-helpers:
     bash scripts/test-release-workflow-helpers.sh
 
-@test-equicord-release-network:
-    buildproj xcode test --scheme sidekick-network -- CODE_SIGNING_ALLOWED=NO -only-testing:sidekickTests/EquicordReleaseDownloaderTests
+@test-equicord-release-network: generate-project
+    if command -v distill >/dev/null 2>&1; then distill xcode test -- -project Sidekick.xcodeproj -scheme sidekick-network -configuration Debug -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:sidekickTests/EquicordReleaseDownloaderTests; else xcodebuild -project Sidekick.xcodeproj -scheme sidekick-network -configuration Debug -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:sidekickTests/EquicordReleaseDownloaderTests test; fi
 
 @test: test-justfile generate-project
     if command -v distill >/dev/null 2>&1; then distill xcode test -- -project Sidekick.xcodeproj -scheme sidekick -configuration Debug -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=-; else xcodebuild -project Sidekick.xcodeproj -scheme sidekick -configuration Debug -derivedDataPath "{{derived_data}}" -clonedSourcePackagesDirPath "{{source_packages}}" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- test; fi
