@@ -262,12 +262,13 @@ nonisolated enum EquicordUserPluginImportWorker {
         for directory in directories {
             try Task.checkCancellation()
             let descriptor = try openDirectory(directory.relativePath, under: sourceRootDescriptor)
-            defer { close(descriptor) }
             var finalInfo = stat()
             guard fstat(descriptor, &finalInfo) == 0,
                   directory.snapshot.matches(finalInfo) else {
+                close(descriptor)
                 throw EquicordUserPluginStoreError.pluginSourceChanged(sourceRootURL.path)
             }
+            close(descriptor)
         }
     }
 
