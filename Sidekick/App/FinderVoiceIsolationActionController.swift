@@ -6,11 +6,15 @@ import UniformTypeIdentifiers
 @MainActor
 final class FinderVoiceIsolationActionController {
     private static let logger = Logger(subsystem: "Sidekick", category: "FinderVoiceIsolation")
-    private static let modelPathKey = "finderVoiceIsolationModelPath"
+    private let settings: AppSettings
     private var activeJobID: UUID?
     var activeProcessingTask: Task<Void, Never>?
     var taskForTermination: Task<Void, Never>? { activeProcessingTask }
     private var progressPanel: NSPanel?
+
+    init(settings: AppSettings) {
+        self.settings = settings
+    }
 
     func handle(_ requestURLs: [URL]) {
         guard !requestURLs.isEmpty else { return }
@@ -28,7 +32,12 @@ final class FinderVoiceIsolationActionController {
         }
         guard FinderVoiceIsolationCapability.isAvailable else {
             Self.logger.error("Voice isolation action rejected because Metal tier 2 is unavailable.")
-            presentError("Voice isolation requires Metal tier 2 support on this Mac.")
+            presentError("Voice isolation is unavailable on this Mac.")
+            return
+        }
+        guard settings.finderVoiceIsolationEnabled else {
+            Self.logger.error("Voice isolation action rejected because voice isolation is disabled in Settings.")
+            presentError("Voice isolation is turned off in Settings.")
             return
         }
 
@@ -36,28 +45,38 @@ final class FinderVoiceIsolationActionController {
         activeJobID = jobID
         Self.logger.info("Showing progress window before model selection or processing.")
         showProgress(for: request.sourceURL)
-        guard let modelURL = modelURL() else {
-            Self.logger.info("Model selection was cancelled.")
-            closeProgressPanel()
-            activeJobID = nil
-            return
-        }
-
-        Self.logger.info("Starting media processing.")
-        let processor = VoiceIsolationMediaProcessor()
         let processingTask = Task { [weak self] in
+            guard let self else { return }
+            guard let modelURL = await self.resolveModelURL() else {
+                Self.logger.info("No model could be resolved for the voice isolation job.")
+                self.closeProgressPanel()
+                self.activeJobID = nil
+                return
+            }
+            // Revalidate after the awaited resolution: a toggle-off
+            // during a long download must not let the job proceed.
+            guard settings.finderVoiceIsolationEnabled else {
+                Self.logger.error("Voice isolation was disabled while the model was resolving.")
+                self.closeProgressPanel()
+                self.activeJobID = nil
+                self.activeProcessingTask = nil
+                return
+            }
+
+            Self.logger.info("Starting media processing.")
+            let processor = VoiceIsolationMediaProcessor()
             do {
                 let outputURL = try await Task.detached(priority: .userInitiated) {
                     try await processor.process(request, modelURL: modelURL)
                 }.value
-                guard let self, self.activeJobID == jobID else { return }
+                guard self.activeJobID == jobID else { return }
                 Self.logger.info("Media processing completed.")
                 self.closeProgressPanel()
                 self.activeJobID = nil
                 NSWorkspace.shared.activateFileViewerSelecting([outputURL])
                 self.activeProcessingTask = nil
             } catch {
-                guard let self, self.activeJobID == jobID else { return }
+                guard self.activeJobID == jobID else { return }
                 Self.logger.error("Media processing failed.")
                 self.closeProgressPanel()
                 self.activeJobID = nil
@@ -128,17 +147,32 @@ final class FinderVoiceIsolationActionController {
         }
     }
 
-    private func modelURL() -> URL? {
-        let defaults = UserDefaults.standard
-        if let path = defaults.string(forKey: Self.modelPathKey) {
-            let savedURL = URL(fileURLWithPath: path).standardizedFileURL
-            if Self.isReadableModel(savedURL) {
-                Self.logger.info("Using the saved model.")
-                return savedURL
-            }
-            defaults.removeObject(forKey: Self.modelPathKey)
+    /// Resolves a `.wvi` model for the job: a saved Settings selection,
+    /// the automatic `~/Library/Application Support/LycaennaaML` download when enabled, or the picker.
+    private func resolveModelURL() async -> URL? {
+        if let savedURL = settings.finderVoiceIsolationModelURL,
+           AppSettings.isReadableVoiceIsolationModel(savedURL) {
+            Self.logger.info("Using the saved model.")
+            return savedURL
         }
+        if settings.finderVoiceIsolationModelURL != nil {
+            // The stored selection exists but is not readable (file
+            // moved, drive unmounted). Keep the stored choice and do
+            // not silently replace it with an automatic download;
+            // let the user pick a model instead.
+            Self.logger.error("The stored voice isolation model is no longer readable.")
+            return pickModelURL()
+        }
+        if let automaticURL = try? await MLModelLibrary(settings: settings)
+            .automaticVoiceIsolationModelURL(),
+           AppSettings.isReadableVoiceIsolationModel(automaticURL) {
+            Self.logger.info("Using the automatic model from \(MLModelLibrary.displayPath).")
+            return automaticURL
+        }
+        return pickModelURL()
+    }
 
+    private func pickModelURL() -> URL? {
         let panel = NSOpenPanel()
         Self.logger.info("Presenting model picker.")
         panel.title = "Choose Voice Isolation Model"
@@ -154,22 +188,15 @@ final class FinderVoiceIsolationActionController {
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK,
               let selectedURL = panel.url?.standardizedFileURL,
-              Self.isReadableModel(selectedURL) else {
+              AppSettings.isReadableVoiceIsolationModel(selectedURL) else {
             Self.logger.info("Model picker was cancelled or returned an unreadable model.")
             restoreAccessoryPolicyIfPossible()
             return nil
         }
         Self.logger.info("Model picker returned a readable model.")
-        defaults.set(selectedURL.path, forKey: Self.modelPathKey)
+        settings.finderVoiceIsolationModelURL = selectedURL
         return selectedURL
     }
-
-    private static func isReadableModel(_ url: URL) -> Bool {
-        url.pathExtension.caseInsensitiveCompare("wvi") == .orderedSame
-            && FileManager.default.isReadableFile(atPath: url.path)
-            && (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-    }
-
     private func presentError(_ message: String) {
         Self.logger.error("Presenting voice isolation failure alert.")
         let alert = NSAlert()

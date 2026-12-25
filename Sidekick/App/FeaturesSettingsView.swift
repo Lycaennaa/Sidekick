@@ -149,6 +149,22 @@ final class FeaturesSettingsView: NSView {
                 setEnabled: { settings.finderIntegrationEnabled = $0 }
             ),
             FeatureSetting(
+                identifier: "finderBackgroundRemoval",
+                title: "Background removal",
+                detail: "Finder Remove Background action. The BEN3 model loads on demand when a job runs. "
+                    + "Turned off while Finder integration is off.",
+                isEnabled: { settings.finderBackgroundRemovalEnabled },
+                setEnabled: { settings.finderBackgroundRemovalEnabled = $0 }
+            ),
+            FeatureSetting(
+                identifier: "finderVoiceIsolation",
+                title: "Voice isolation",
+                detail: "Finder voice isolation action. The model loads on demand when a job runs. "
+                    + "Turned off while Finder integration is off.",
+                isEnabled: { settings.finderVoiceIsolationEnabled },
+                setEnabled: { settings.finderVoiceIsolationEnabled = $0 }
+            ),
+            FeatureSetting(
                 identifier: "macCleanup",
                 title: "Mac Cleanup",
                 detail: "Monitor enrolled folders and drives for AppleDouble cleanup.",

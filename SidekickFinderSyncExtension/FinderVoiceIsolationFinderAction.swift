@@ -12,6 +12,7 @@ final class FinderVoiceIsolationFinderAction: NSObject {
     }
 
     func menu(for selectedItemURLs: [URL]?) -> NSMenu? {
+        guard isModelEnabled() else { return nil }
         guard let selectedItemURLs,
               selectedItemURLs.count == 1,
               let sourceURL = selectedItemURLs.first,
@@ -48,6 +49,20 @@ final class FinderVoiceIsolationFinderAction: NSObject {
         item.submenu = submenu
         menu.addItem(item)
         return menu
+    }
+
+    private func isModelEnabled() -> Bool {
+        guard let hostBundleIdentifier = FinderIntegrationSettings.hostBundleIdentifier(
+            from: Bundle.main.bundleIdentifier
+        ) else { return true }
+        let preferencesURL = FinderIntegrationSettings.preferencesURL(
+            appBundleIdentifier: hostBundleIdentifier,
+            homeDirectoryURL: FileManager.default.homeDirectoryForCurrentUser
+        )
+        return FinderIntegrationSettings.isEnabled(
+            forKey: FinderIntegrationSettings.voiceIsolationEnabledKey,
+            preferencesURL: preferencesURL
+        ) ?? true
     }
 
     @objc private func processVoiceIsolationFile(_ sender: NSMenuItem) {

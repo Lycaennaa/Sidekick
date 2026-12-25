@@ -46,6 +46,10 @@ final class AppSettings {
         static let microphoneToastEnabled = "microphoneToastEnabled"
         static let clipboardImageOpeningApplicationPath = "clipboardImageOpeningApplicationPath"
         static let finderImageBackgroundRemovalModelPath = "finderImageBackgroundRemovalModelPath"
+        static let finderVoiceIsolationModelPath = "finderVoiceIsolationModelPath"
+        static let mlModelLibraryEnabled = "mlModelLibraryEnabled"
+        static let ben3Quant = "ben3Quant"
+        static let voiceIsolationQuant = "voiceIsolationQuant"
         static let screenshotSaveDirectoryPath = "screenshotSaveDirectoryPath"
         static let screenshotFilenameTemplate = "screenshotFilenameTemplate"
         static let screenshotCursorIncludedByDefault = "screenshotCursorIncludedByDefault"
@@ -452,6 +456,76 @@ final class AppSettings {
             }
             onChange?()
         }
+    }
+
+    var finderVoiceIsolationModelURL: URL? {
+        get {
+            guard let path = defaults.string(forKey: Key.finderVoiceIsolationModelPath),
+                  !path.isEmpty else {
+                return nil
+            }
+            let url = URL(fileURLWithPath: path).standardizedFileURL
+            guard url.pathExtension.caseInsensitiveCompare("wvi") == .orderedSame else {
+                return nil
+            }
+            return url
+        }
+        set {
+            let normalizedURL: URL?
+            if let newValue {
+                guard newValue.isFileURL,
+                      newValue.pathExtension.caseInsensitiveCompare("wvi") == .orderedSame else {
+                    return
+                }
+                normalizedURL = newValue.standardizedFileURL
+            } else {
+                normalizedURL = nil
+            }
+            let storedPath = defaults.string(forKey: Key.finderVoiceIsolationModelPath)
+            guard normalizedURL?.path != storedPath else { return }
+            if let normalizedURL {
+                defaults.set(normalizedURL.path, forKey: Key.finderVoiceIsolationModelPath)
+            } else {
+                defaults.removeObject(forKey: Key.finderVoiceIsolationModelPath)
+            }
+            onChange?()
+        }
+    }
+
+    var mlModelLibraryEnabled: Bool {
+        get { defaults.object(forKey: Key.mlModelLibraryEnabled) as? Bool ?? false }
+        set {
+            guard newValue != mlModelLibraryEnabled else { return }
+            defaults.set(newValue, forKey: Key.mlModelLibraryEnabled)
+            onChange?()
+        }
+    }
+    /// Selected BEN3 download quant. Defaults to fp16, matching the
+    /// historical automatic download.
+    var ben3Quant: BEN3Quant {
+        get { BEN3Quant(rawValue: defaults.string(forKey: Key.ben3Quant) ?? "") ?? .fp16 }
+        set {
+            guard newValue != ben3Quant else { return }
+            defaults.set(newValue.rawValue, forKey: Key.ben3Quant)
+            onChange?()
+        }
+    }
+
+    /// Selected voice-isolation download quant. Defaults to q8, matching
+    /// the historical automatic conversion.
+    var voiceIsolationQuant: VoiceIsolationQuant {
+        get { VoiceIsolationQuant(rawValue: defaults.string(forKey: Key.voiceIsolationQuant) ?? "") ?? .q8 }
+        set {
+            guard newValue != voiceIsolationQuant else { return }
+            defaults.set(newValue.rawValue, forKey: Key.voiceIsolationQuant)
+            onChange?()
+        }
+    }
+
+    static func isReadableVoiceIsolationModel(_ url: URL) -> Bool {
+        url.pathExtension.caseInsensitiveCompare("wvi") == .orderedSame
+            && FileManager.default.isReadableFile(atPath: url.path)
+            && (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
     }
 
 }

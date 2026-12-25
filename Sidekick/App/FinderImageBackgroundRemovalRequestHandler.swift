@@ -45,7 +45,7 @@ final class FinderImageBackgroundRemovalRequestHandler {
         logger.error("Discarded \(discardedRequestCount, privacy: .public) one-shot request record(s)")
     }
 
-    func handle(_ requestURLs: [URL], integrationEnabled: Bool) {
+    func handle(_ requestURLs: [URL], integrationEnabled: Bool, modelEnabled: Bool) {
         guard !requestURLs.isEmpty else { return }
         Self.logger.info("Received \(requestURLs.count, privacy: .public) image-removal URL(s)")
         guard integrationEnabled else {
@@ -58,7 +58,16 @@ final class FinderImageBackgroundRemovalRequestHandler {
             }
             return
         }
-
+        guard modelEnabled else {
+            Self.logger.error("Ignoring the Finder request because background removal is disabled in Settings")
+            for requestURL in requestURLs {
+                FinderImageBackgroundRemovalRequestURL.discard(
+                    requestURL,
+                    requestDirectoryURL: requestDirectoryURL
+                )
+            }
+            return
+        }
         if controller == nil {
             controller = makeController()
         }
@@ -84,7 +93,8 @@ final class FinderImageBackgroundRemovalRequestHandler {
             },
             modelURLProvider: modelURLProvider,
             processor: processor,
-            requestDirectoryURL: requestDirectoryURL
+            requestDirectoryURL: requestDirectoryURL,
+            isEnabled: { FinderIntegrationSettings.isEnabled(forKey: FinderIntegrationSettings.backgroundRemovalEnabledKey, preferencesURL: FinderIntegrationSettings.preferencesURL(appBundleIdentifier: Bundle.main.bundleIdentifier ?? "", homeDirectoryURL: FileManager.default.homeDirectoryForCurrentUser)) ?? true }
         )
     }
 }

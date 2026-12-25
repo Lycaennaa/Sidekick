@@ -23,18 +23,24 @@ final class FinderImageBackgroundRemovalController {
 
     typealias StatusHandler = @MainActor (String, String?, FeedbackKind) -> Void
     typealias ProgressHandler = FinderImageBackgroundRemovalProcessor.ProgressHandler
-    typealias Processor = @Sendable ([URL], URL?, @escaping ProgressHandler) async throws -> FinderImageBackgroundRemovalBatchResult
-    nonisolated static let defaultProcessor: Processor = { imageURLs, modelURL, progressHandler in
+    typealias Processor = @Sendable ([URL], URL?, @escaping ProgressHandler, @escaping @Sendable () -> Bool) async throws -> FinderImageBackgroundRemovalBatchResult
+    nonisolated static let defaultProcessor: Processor = { imageURLs, modelURL, progressHandler, isEnabled in
         try await FinderImageBackgroundRemovalProcessor.process(
             imageURLs,
             modelURL,
-            progressHandler: progressHandler
+            progressHandler: progressHandler,
+            automaticModelProvider: { try await MLModelLibrary(settings: AppSettings()).automaticBEN3Model() },
+            isEnabled: isEnabled
         )
     }
 
     private let statusHandler: StatusHandler
     private let processor: Processor
     private let modelURLProvider: @MainActor () -> URL?
+    /// Re-checked after the awaited processor run, so a toggle-off
+    /// during a long model download discards the batch instead of
+    /// running inference. Defaults to always enabled for tests.
+    private let isEnabled: @Sendable () -> Bool
     private var activeRequestID: UUID?
     private var lastDownloadMarker: String?
     private var activeProcessingTask: Task<Void, Never>?
@@ -46,10 +52,12 @@ final class FinderImageBackgroundRemovalController {
         statusHandler: @escaping StatusHandler,
         modelURLProvider: @escaping @MainActor () -> URL?,
         processor: @escaping Processor = FinderImageBackgroundRemovalController.defaultProcessor,
-        requestDirectoryURL: URL? = nil
+        requestDirectoryURL: URL? = nil,
+        isEnabled: @escaping @Sendable () -> Bool = { true }
     ) {
         self.statusHandler = statusHandler
         self.modelURLProvider = modelURLProvider
+        self.isEnabled = isEnabled
         self.processor = processor
         self.requestDirectoryURL = requestDirectoryURL
     }
@@ -118,8 +126,15 @@ final class FinderImageBackgroundRemovalController {
                 }
             }
             do {
-                let result = try await processor(imageURLs, modelURL, progressHandler)
+                let result = try await processor(imageURLs, modelURL, progressHandler, isEnabled)
                 guard activeRequestID == requestID else { return }
+                // Revalidate after the awaited run: a toggle-off
+                // during the download must discard the result.
+                guard isEnabled() else {
+                    Self.logger.error("Background removal was disabled while the batch was running.")
+                    statusHandler("Background removal was turned off", nil, .finished)
+                    return
+                }
                 Self.logger.info(
                     "Batch finished: succeeded=\(result.succeededCount, privacy: .public), failed=\(result.failedCount, privacy: .public)"
                 )
@@ -198,11 +213,17 @@ enum FinderImageBackgroundRemovalProcessor {
 
     enum ProcessingError: LocalizedError {
         case modelIsNotARegularBEN3File
+        case automaticModelUnavailable
+        case disabled
 
         var errorDescription: String? {
             switch self {
             case .modelIsNotARegularBEN3File:
                 "The selected model is not a regular .ben3 file. Choose a valid model in Settings."
+            case .automaticModelUnavailable:
+                "No automatic BEN3 model is available. Turn on the model folder in Settings, choose a model, or retry the download."
+            case .disabled:
+                "Background removal was turned off in Settings."
             }
         }
     }
@@ -210,23 +231,19 @@ enum FinderImageBackgroundRemovalProcessor {
     nonisolated static func process(
         _ inputURLs: [URL],
         _ modelURL: URL?,
-        progressHandler: @escaping ProgressHandler
+        progressHandler: @escaping ProgressHandler,
+        automaticModelProvider: (@Sendable () async throws -> MLModelLibrary.ResolvedBEN3Model?)? = nil,
+        isEnabled: @escaping @Sendable () -> Bool = { true }
     ) async throws -> FinderImageBackgroundRemovalBatchResult {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<FinderImageBackgroundRemovalBatchResult, Error>) in
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    continuation.resume(
-                        returning: try processSynchronously(
-                            inputURLs,
-                            modelURL: modelURL,
-                            progressHandler: progressHandler
-                        )
-                    )
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-        }
+        return try await Task.detached(priority: .userInitiated) {
+            try await processSynchronously(
+                inputURLs,
+                modelURL: modelURL,
+                progressHandler: progressHandler,
+                automaticModelProvider: automaticModelProvider,
+                isEnabled: isEnabled
+            )
+        }.value
     }
 
     nonisolated static func isRegularBEN3ModelFile(_ url: URL) -> Bool {
@@ -241,8 +258,15 @@ enum FinderImageBackgroundRemovalProcessor {
     nonisolated private static func processSynchronously(
         _ inputURLs: [URL],
         modelURL: URL?,
-        progressHandler: @escaping ProgressHandler
-    ) throws -> FinderImageBackgroundRemovalBatchResult {
+        progressHandler: @escaping ProgressHandler,
+        automaticModelProvider: (@Sendable () async throws -> MLModelLibrary.ResolvedBEN3Model?)?,
+        isEnabled: @escaping @Sendable () -> Bool = { true }
+    ) async throws -> FinderImageBackgroundRemovalBatchResult {
+        // Reject a disabled feature before any download or engine
+        // load, so a toggle-off during resolution never starts work.
+        guard isEnabled() else {
+            throw ProcessingError.disabled
+        }
         Self.logger.info("Processor began with \(inputURLs.count, privacy: .public) selected image(s)")
         let validImageURLs = inputURLs.filter(FinderImageBackgroundRemovalOutput.isRegularImageFile)
         var failedCount = inputURLs.count - validImageURLs.count
@@ -255,6 +279,7 @@ enum FinderImageBackgroundRemovalProcessor {
         }
 
         let resolvedModelURL: URL
+        let enginePrecision: BEN3Precision
         let hasSecurityScopedModelAccess: Bool
         if let modelURL {
             Self.logger.info("Validating Settings-selected model \(modelURL.lastPathComponent, privacy: .private)")
@@ -265,14 +290,23 @@ enum FinderImageBackgroundRemovalProcessor {
             hasSecurityScopedModelAccess = modelURL.startAccessingSecurityScopedResource()
             Self.logger.info("Security-scoped model access started=\(hasSecurityScopedModelAccess, privacy: .public)")
             resolvedModelURL = modelURL
+            // A manually chosen pack carries its own format; fp16
+            // compute precision loads both packs (only fp32 needs .pth).
+            enginePrecision = .fp16
         } else {
             hasSecurityScopedModelAccess = false
             Self.logger.info("Resolving the automatic BEN3 model")
             progressHandler(.preparingModel)
-            resolvedModelURL = try BEN3ModelStore.resolveModelURL(
-                precision: .fp16,
-                progressHandler: { progressHandler(.downloadingModel($0)) }
-            )
+            guard let provider = automaticModelProvider else {
+                throw ProcessingError.automaticModelUnavailable
+            }
+            guard let resolved = try await provider() else {
+                throw ProcessingError.automaticModelUnavailable
+            }
+            resolvedModelURL = resolved.url
+            // The automatic model is downloaded at the selected quant;
+            // load the pack at the matching compute precision.
+            enginePrecision = resolved.quant.enginePrecision
             Self.logger.info("Automatic model resolved: \(resolvedModelURL.lastPathComponent, privacy: .private)")
         }
         defer {
@@ -282,13 +316,19 @@ enum FinderImageBackgroundRemovalProcessor {
             }
         }
 
+        guard isEnabled() else {
+            throw ProcessingError.disabled
+        }
         Self.logger.info("Loading BEN3 model \(resolvedModelURL.lastPathComponent, privacy: .private)")
         progressHandler(.loadingModel(resolvedModelURL.lastPathComponent))
-        let engine = try BEN3Engine(checkpointURL: resolvedModelURL, precision: .fp16)
+        let engine = try BEN3Engine(checkpointURL: resolvedModelURL, precision: enginePrecision)
         Self.logger.info("BEN3 model loaded; beginning image inference")
 
         var succeededCount = 0
         for (index, inputURL) in validImageURLs.enumerated() {
+            guard isEnabled() else {
+                throw ProcessingError.disabled
+            }
             Self.logger.info(
                 "Processing image \(index + 1, privacy: .public) of \(validImageURLs.count, privacy: .public): \(inputURL.lastPathComponent, privacy: .private)"
             )

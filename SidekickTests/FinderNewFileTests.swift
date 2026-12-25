@@ -155,13 +155,15 @@ final class FinderNewFileTests: XCTestCase {
         finderExtension.finderIntegrationSettingsDidChange(Notification(
             name: FinderIntegrationSettings.didChangeNotification,
             object: nil,
-            userInfo: [FinderIntegrationSettings.enabledNotificationKey: false]
+            userInfo: [FinderIntegrationSettings.enabledNotificationKey: false,
+                FinderIntegrationSettings.enabledForKeyNotificationKey: FinderIntegrationSettings.enabledKey]
         ))
         XCTAssertNil(finderExtension.menu(for: .contextualMenuForContainer, targetedURL: directory))
         finderExtension.finderIntegrationSettingsDidChange(Notification(
             name: FinderIntegrationSettings.didChangeNotification,
             object: nil,
-            userInfo: [FinderIntegrationSettings.enabledNotificationKey: true]
+            userInfo: [FinderIntegrationSettings.enabledNotificationKey: true,
+                FinderIntegrationSettings.enabledForKeyNotificationKey: FinderIntegrationSettings.enabledKey]
         ))
         let menu = try XCTUnwrap(
             finderExtension.menu(for: .contextualMenuForContainer, targetedURL: directory)

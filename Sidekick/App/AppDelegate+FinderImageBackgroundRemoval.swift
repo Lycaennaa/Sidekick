@@ -33,7 +33,8 @@ extension AppDelegate {
         }
         finderImageBackgroundRemovalRequestHandler?.handle(
             requestURLs,
-            integrationEnabled: settings.finderIntegrationEnabled
+            integrationEnabled: settings.finderIntegrationEnabled,
+            modelEnabled: settings.finderBackgroundRemovalEnabled
         )
     }
 }
