@@ -8,7 +8,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT_FILE = ROOT / "Sidekick.xcodeproj" / "project.pbxproj"
 LOCAL_PRODUCT_PACKAGES = {
-    "BEN3Kit": "BEN3Swift",
     "TiktokenSwiftPort": "TiktokenSwiftPort",
 }
 

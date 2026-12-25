@@ -1,6 +1,15 @@
 {
-  "originHash" : "ea4b6d63abe83449604485dd5770df1a5f398f5e703cc55905a6f41a0f4a2a04",
+  "originHash" : "e7b85a5e4f8a2a001f0b6fe85086c3e1eef62f02bc7d3542228f2fd9b4b45b6d",
   "pins" : [
+    {
+      "identity" : "ben3swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Lycaennaa/BEN3Swift.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "025f50966b5966420baf0b9055ef143c5858d006"
+      }
+    },
     {
       "identity" : "libwebp-xcode",
       "kind" : "remoteSourceControl",
