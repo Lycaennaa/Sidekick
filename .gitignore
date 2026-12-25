@@ -25,4 +25,5 @@
 **/*.xcresult
 /dist/
 *.txt
+!LICENSES/*.txt
 /.tmp/
