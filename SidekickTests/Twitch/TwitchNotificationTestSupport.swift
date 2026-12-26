@@ -71,14 +71,16 @@ func twitchEventuallyAsync(
     XCTFail("Condition was not met", file: file, line: line)
 }
 
-// Lock protects the stream continuation; the actor gate signals readiness for one test-scoped source.
+// Lock protects the set of live stream continuations; the actor gate signals
+// readiness for one test-scoped source. Subscribers are kept in a set so a
+// second subscription never orphans the first one.
 final class ProfileResultSource: @unchecked Sendable {
     private let lock = NSLock()
     private let subscriberGate = AsyncGate()
-    private var continuation: AsyncThrowingStream<TwitchAPIClient.ProfileImageResult, Error>.Continuation?
+    private var continuations: [AsyncThrowingStream<TwitchAPIClient.ProfileImageResult, Error>.Continuation] = []
 
     var hasSubscriber: Bool {
-        lock.withLock { continuation != nil }
+        lock.withLock { !continuations.isEmpty }
     }
 
     func waitForSubscriber() async {
@@ -87,18 +89,18 @@ final class ProfileResultSource: @unchecked Sendable {
 
     func makeStream() -> AsyncThrowingStream<TwitchAPIClient.ProfileImageResult, Error> {
         let stream = AsyncThrowingStream<TwitchAPIClient.ProfileImageResult, Error> { continuation in
-            lock.withLock { self.continuation = continuation }
+            lock.withLock { continuations.append(continuation) }
         }
         Task { await subscriberGate.open() }
         return stream
     }
 
     func yield(_ result: TwitchAPIClient.ProfileImageResult) {
-        lock.withLock { continuation }?.yield(result)
+        lock.withLock { continuations }.forEach { $0.yield(result) }
     }
 
     func finish() {
-        lock.withLock { continuation }?.finish()
+        lock.withLock { continuations }.forEach { $0.finish() }
     }
 }
 
