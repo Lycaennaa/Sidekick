@@ -122,23 +122,21 @@ final class TextSelectionPopupController {
             if let formattedStats {
                 label.attributedStringValue = formattedStats.attributedString
             }
-            dividerView.layer?.backgroundColor = palette.dividerFill.cgColor
-            actionButtons.forEach { $0.applyPalette(palette) }
-            surfaceView.apply(
-                palette: palette,
-                caretPlacement: surfaceView.caretPlacement,
-                caretOffsetX: surfaceView.caretOffsetX
-            )
+            applyPalette(palette)
             panel.invalidateShadow()
         } else {
-            dividerView.layer?.backgroundColor = palette.dividerFill.cgColor
-            actionButtons.forEach { $0.applyPalette(palette) }
-            surfaceView.apply(
-                palette: palette,
-                caretPlacement: surfaceView.caretPlacement,
-                caretOffsetX: surfaceView.caretOffsetX
-            )
+            applyPalette(palette)
         }
+    }
+
+    private func applyPalette(_ palette: TextSelectionToolbarPalette) {
+        dividerView.layer?.backgroundColor = palette.dividerFill.cgColor
+        actionButtons.forEach { $0.applyPalette(palette) }
+        surfaceView.apply(
+            palette: palette,
+            caretPlacement: surfaceView.caretPlacement,
+            caretOffsetX: surfaceView.caretOffsetX
+        )
     }
 
     func dismiss() {

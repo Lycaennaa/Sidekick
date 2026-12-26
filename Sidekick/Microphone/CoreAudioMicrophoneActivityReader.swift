@@ -57,7 +57,6 @@ final class CoreAudioMicrophoneActivityReader {
     /// Registers a property listener on the system object for the device
     /// list and the process list. The callback fires on the audio thread;
     /// callers should hop to the main actor before refreshing.
-    /// Returns false if registration failed.
     /// Returns false if registration failed (any selector not added).
     /// On partial failure, selectors already added are rolled back so a
     /// retry does not stack duplicate listeners.

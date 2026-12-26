@@ -48,24 +48,13 @@ final class TextSelectionEventMonitor {
             let location = event.window == nil ? event.locationInWindow : NSEvent.mouseLocation
             let clickCount = event.clickCount
             let modifiers = event.modifierFlags
-            if Thread.isMainThread {
-                MainActor.assumeIsolated {
-                    self?.handleGlobalMouseEvent(
-                        type: type,
-                        location: location,
-                        clickCount: clickCount,
-                        modifiers: modifiers
-                    )
-                }
-            } else {
-                Task { @MainActor [weak self] in
-                    self?.handleGlobalMouseEvent(
-                        type: type,
-                        location: location,
-                        clickCount: clickCount,
-                        modifiers: modifiers
-                    )
-                }
+            self?.dispatchOnMainActor { monitor in
+                monitor.handleGlobalMouseEvent(
+                    type: type,
+                    location: location,
+                    clickCount: clickCount,
+                    modifiers: modifiers
+                )
             }
         }
         globalDismissalMonitor = NSEvent.addGlobalMonitorForEvents(

@@ -96,29 +96,29 @@ final class ScreenshotSelectionView: NSView {
         updateSelectionLayers()
     }
 
-    override func mouseDragged(with event: NSEvent) {
-        guard let dragStart else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        cursorPoint = point
-        selection = selectionAspectRatio.selectionRect(
+    private func currentSelectionRect(to point: CGPoint) -> CGRect {
+        guard let dragStart else { return .zero }
+        return selectionAspectRatio.selectionRect(
             from: dragStart,
             to: point,
             in: bounds,
             imageSize: CGSize(width: image.width, height: image.height)
         )
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard dragStart != nil else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        cursorPoint = point
+        selection = currentSelectionRect(to: point)
         updateSelectionLayers()
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let dragStart else { return }
+        guard dragStart != nil else { return }
         let end = convert(event.locationInWindow, from: nil)
         cursorPoint = end
-        let rect = selectionAspectRatio.selectionRect(
-            from: dragStart,
-            to: end,
-            in: bounds,
-            imageSize: CGSize(width: image.width, height: image.height)
-        )
+        let rect = currentSelectionRect(to: end)
         self.dragStart = nil
         selection = rect.width < 2 || rect.height < 2 ? .zero : rect
         updateSelectionLayers()
@@ -148,12 +148,7 @@ final class ScreenshotSelectionView: NSView {
     private func cycleAspectRatio(reverse: Bool = false) {
         selectionAspectRatio = reverse ? selectionAspectRatio.previous : selectionAspectRatio.next
         if let dragStart, let cursorPoint {
-            selection = selectionAspectRatio.selectionRect(
-                from: dragStart,
-                to: cursorPoint,
-                in: bounds,
-                imageSize: CGSize(width: image.width, height: image.height)
-            )
+            selection = currentSelectionRect(to: cursorPoint)
         }
         updateSelectionLayers()
     }

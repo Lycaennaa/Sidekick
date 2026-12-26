@@ -33,7 +33,7 @@ final class MacArtifactCleanupProcessor {
         self.candidateLifecycle = candidateLifecycle
         candidateLifecycle.onChange = { [weak self] in self?.onChange?() }
         candidateLifecycle.onNotification = { [weak self] title, body in
-            self?.notify(title: title, body: body)
+            self?.sendNotification(title: title, body: body)
         }
         scanner.onScanResult = { [weak self] root, result in self?.didScan(root, result: result) }
         scanner.onScanFailure = { [weak self] root, message in self?.didFailScan(root, message: message) }
@@ -189,10 +189,6 @@ extension MacArtifactCleanupProcessor {
             title: "Mac cleanup complete",
             body: "\(entry.removedCount) removed; \(entry.skippedCount) skipped from \(folderName)."
         )
-    }
-
-    private func notify(title: String, body: String) {
-        sendNotification(title: title, body: body)
     }
 
     private func sendNotification(title: String, body: String) {

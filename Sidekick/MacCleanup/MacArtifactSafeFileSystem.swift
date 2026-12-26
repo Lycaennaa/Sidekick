@@ -2,15 +2,6 @@ import Darwin
 import Foundation
 
 nonisolated enum MacArtifactSafeFileSystem {
-    private struct OpenedLocation {
-        let descriptors: [Int32]
-        let parentComponents: [String]
-        let parent: Int32
-        let leaf: String
-        let targetDescriptor: Int32
-        let targetStatus: stat
-    }
-
     struct StagedEntry {
         let sourceDirectory: Int32
         let sourceName: String

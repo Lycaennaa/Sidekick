@@ -492,14 +492,6 @@ extension ScreenshotCaptureController {
     typealias ImagePreparation = @MainActor (Data, ClipboardImageFormat, Double) async throws -> Data
 }
 
-    typealias SavePreparation = @MainActor (
-        Data,
-        URL,
-        String,
-        ClipboardImageFormat,
-        Double
-    ) async throws -> ScreenshotSaveService.Prepared
-    typealias ImagePreparation = @MainActor (Data, ClipboardImageFormat, Double) async throws -> Data
 extension ScreenshotCaptureController {
     func copyWindowImage(
         _ image: CGImage,
