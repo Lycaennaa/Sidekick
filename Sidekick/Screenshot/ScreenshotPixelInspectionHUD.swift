@@ -170,13 +170,7 @@ final class ScreenshotPixelInspectionHUD {
               ) else {
             guard lastSampledCoordinate != nil else { return }
             lastSampledCoordinate = nil
-            sample = nil
-            coordinateLayer.string = "Move pointer to inspect"
-            hexLayer.string = "HEX —"
-            srgbLayer.string = "sRGB —"
-            displayP3Layer.string = "P3 —"
-            edrLayer.string = "EDR RGB unavailable (SDR)"
-            pixelLayers.forEach { $0.backgroundColor = NSColor.black.cgColor }
+            showPlaceholder()
             return
         }
         // Pending rasterization is not a terminal result: do not latch
@@ -187,25 +181,13 @@ final class ScreenshotPixelInspectionHUD {
         guard !inspector.preparationFailed else {
             guard lastSampledCoordinate != coordinate else { return }
             lastSampledCoordinate = coordinate
-            sample = nil
-            coordinateLayer.string = "Move pointer to inspect"
-            hexLayer.string = "HEX —"
-            srgbLayer.string = "sRGB —"
-            displayP3Layer.string = "P3 —"
-            edrLayer.string = "EDR RGB unavailable (SDR)"
-            pixelLayers.forEach { $0.backgroundColor = NSColor.black.cgColor }
+            showPlaceholder()
             return
         }
         guard coordinate != lastSampledCoordinate else { return }
         lastSampledCoordinate = coordinate
         guard let value = inspector.sample(at: coordinate) else {
-            sample = nil
-            coordinateLayer.string = "Move pointer to inspect"
-            hexLayer.string = "HEX —"
-            srgbLayer.string = "sRGB —"
-            displayP3Layer.string = "P3 —"
-            edrLayer.string = "EDR RGB unavailable (SDR)"
-            pixelLayers.forEach { $0.backgroundColor = NSColor.black.cgColor }
+            showPlaceholder()
             return
         }
 
@@ -217,6 +199,16 @@ final class ScreenshotPixelInspectionHUD {
         let edrValue = value.relativeEDRValue?.replacingOccurrences(of: ", ", with: " ") ?? "unavailable (SDR)"
         edrLayer.string = "EDR RGB \(edrValue)"
         updateMagnifier(around: coordinate)
+    }
+
+    private func showPlaceholder() {
+        sample = nil
+        coordinateLayer.string = "Move pointer to inspect"
+        hexLayer.string = "HEX —"
+        srgbLayer.string = "sRGB —"
+        displayP3Layer.string = "P3 —"
+        edrLayer.string = "EDR RGB unavailable (SDR)"
+        pixelLayers.forEach { $0.backgroundColor = NSColor.black.cgColor }
     }
 
     private var lastSelectionKey: (CGRect?, CGSize) = (nil, .zero)
