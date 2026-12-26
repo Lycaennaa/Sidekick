@@ -1,0 +1,61 @@
+# Shared macOS setup for CI and release jobs: select/report the Xcode
+# toolchain, install XcodeGen if missing, then fetch the ClearURLs build
+# resource and generate the Xcode project. Callers must check out the
+# repository first (the fetch script lives in the repo).
+name: Set up macOS toolchain
+description: Select and report the Xcode toolchain, install XcodeGen, and generate the Xcode project.
+
+inputs:
+  report-xcode-select-path:
+    description: Also print the xcode-select path (CI diagnostics only).
+    required: false
+    default: 'false'
+  report-python-version:
+    description: Also report the Python version (CI diagnostics only).
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Select and report toolchain
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$(uname -s)" = Darwin
+        if [ -n "${XCODE_DEVELOPER_DIR:-}" ]; then
+          export DEVELOPER_DIR="$XCODE_DEVELOPER_DIR"
+          printf 'DEVELOPER_DIR=%s\n' "$XCODE_DEVELOPER_DIR" >> "$GITHUB_ENV"
+        fi
+        if [[ "${{ inputs.report-xcode-select-path }}" == true ]]; then
+          xcode-select --print-path
+        fi
+        xcode_version="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
+        XCODE_VERSION="$xcode_version" python3 - <<'PY'
+        import os
+        import re
+
+        version = tuple(int(part) for part in re.findall(r"\d+", os.environ["XCODE_VERSION"])[:2])
+        if version < (16, 4):
+            raise SystemExit(f"Xcode 16.4 or later required; found {os.environ['XCODE_VERSION']}")
+        PY
+        xcodebuild -version
+        swift --version
+        if [[ "${{ inputs.report-python-version }}" == true ]]; then
+          python3 --version
+        fi
+
+    - name: Install XcodeGen
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! command -v xcodegen >/dev/null 2>&1; then
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+        fi
+
+    - name: Fetch ClearURLs build resource and generate Xcode project
+      shell: bash
+      run: |
+        set -euo pipefail
+        sh scripts/fetch-clearurls-rules.sh --force
+        xcodegen generate --spec project.yml
