@@ -9,7 +9,7 @@ final class AutoQuitControllerTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let preferences = AutoQuitPreferences(defaults: defaults)
         preferences.isEnabled = true
-        let runningApplication = try firstEligibleRunningApplication()
+        let runningApplication = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let bundleIdentifier = try XCTUnwrap(runningApplication.bundleIdentifier)
         let processIdentifier = runningApplication.processIdentifier
         let platform = AutoQuitPlatformStub(
@@ -77,7 +77,7 @@ final class AutoQuitControllerTests: XCTestCase {
         controller.start()
         await fulfillment(of: [firstPoll], timeout: 2)
 
-        let application = try firstEligibleRunningApplication()
+        let application = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let pid = application.processIdentifier
         platform.applications = [application]
         controller.applicationDidLaunch(Notification(
@@ -119,7 +119,7 @@ final class AutoQuitControllerTests: XCTestCase {
         let preferences = AutoQuitPreferences(defaults: defaults)
         preferences.isEnabled = true
         preferences.idleTimeout = AutoQuitPreferences.minimumIdleTimeout
-        let runningApplication = try firstEligibleRunningApplication()
+        let runningApplication = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let pid = runningApplication.processIdentifier
         let platform = AutoQuitPlatformStub(applications: [runningApplication], inspections: [pid: completeInspection(hasVisibleWindow: true)])
         let clock = AutoQuitClockStub(activeTime: 5_000)
@@ -147,7 +147,7 @@ final class AutoQuitControllerTests: XCTestCase {
         preferences.isEnabled = true
         preferences.idleTimeout = AutoQuitPreferences.minimumIdleTimeout
         preferences.forceQuitDelay = AutoQuitPreferences.minimumForceQuitDelay
-        let runningApplication = try firstEligibleRunningApplication()
+        let runningApplication = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let pid = runningApplication.processIdentifier
         let platform = AutoQuitPlatformStub(applications: [runningApplication], inspections: [pid: completeInspection(hasVisibleWindow: true)])
         let clock = AutoQuitClockStub()
@@ -185,7 +185,7 @@ final class AutoQuitControllerTests: XCTestCase {
         let preferences = AutoQuitPreferences(defaults: defaults)
         preferences.isEnabled = true
         preferences.idleTimeout = AutoQuitPreferences.minimumIdleTimeout
-        let runningApplication = try firstEligibleRunningApplication()
+        let runningApplication = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let pid = runningApplication.processIdentifier
         let platform = AutoQuitPlatformStub(applications: [runningApplication], inspections: [pid: completeInspection(hasVisibleWindow: true)])
         let clock = AutoQuitClockStub()
@@ -222,7 +222,7 @@ final class AutoQuitControllerTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let preferences = AutoQuitPreferences(defaults: defaults)
         preferences.isEnabled = true
-        let runningApplication = try firstEligibleRunningApplication()
+        let runningApplication = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let bundleIdentifier = try XCTUnwrap(runningApplication.bundleIdentifier)
         let pid = runningApplication.processIdentifier
         preferences.setLastWindowQuitting(false, for: bundleIdentifier)
@@ -253,7 +253,7 @@ final class AutoQuitControllerTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let preferences = AutoQuitPreferences(defaults: defaults)
         preferences.isEnabled = true
-        let runningApplication = try firstEligibleRunningApplication()
+        let runningApplication = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let pid = runningApplication.processIdentifier
         let platform = AutoQuitPlatformStub(applications: [runningApplication], inspections: [pid: completeInspection(hasVisibleWindow: true)])
         let controller = AutoQuitController(preferences: preferences, platform: platform, clock: AutoQuitClockStub())
@@ -270,10 +270,6 @@ final class AutoQuitControllerTests: XCTestCase {
         controller.isStarted = true
         await controller.poll()
         XCTAssertEqual(platform.quitRequests, [pid])
-    }
-
-    private func firstEligibleRunningApplication() throws -> NSRunningApplication {
-        try AutoQuitTestSupport.firstEligibleRunningApplication()
     }
 
     private var suiteName: String { "AutoQuitControllerTests.\(UUID().uuidString)" }

@@ -7,7 +7,7 @@ final class AutoQuitLifecycleTests: XCTestCase {
         let (suiteName, defaults) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        let application = try firstEligibleRunningApplication()
+        let application = try AutoQuitTestSupport.firstEligibleRunningApplication()
         guard let launchDate = application.launchDate else {
             throw XCTSkip("The selected running application has no LaunchServices launch date.")
         }
@@ -129,7 +129,7 @@ final class AutoQuitLifecycleTests: XCTestCase {
     func testPendingQuitIsDiscardedWhenPIDAndBundleBelongToANewerLaunch() throws {
         let (suiteName, defaults) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suiteName) }
-        let application = try firstEligibleRunningApplication()
+        let application = try AutoQuitTestSupport.firstEligibleRunningApplication()
         guard let launchDate = application.launchDate else {
             throw XCTSkip("The selected running application has no LaunchServices launch date.")
         }
@@ -162,7 +162,7 @@ final class AutoQuitLifecycleTests: XCTestCase {
         let (suiteName, defaults) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let preferences = AutoQuitPreferences(defaults: defaults)
-        let runningApplication = try firstEligibleRunningApplication()
+        let runningApplication = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let bundleIdentifier = try XCTUnwrap(runningApplication.bundleIdentifier)
         let processIdentifier = runningApplication.processIdentifier
         preferences.isEnabled = true
@@ -227,7 +227,7 @@ final class AutoQuitLifecycleTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let preferences = AutoQuitPreferences(defaults: defaults)
         preferences.isEnabled = true
-        let runningApplication = try firstEligibleRunningApplication()
+        let runningApplication = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let bundleIdentifier = try XCTUnwrap(runningApplication.bundleIdentifier)
         let processIdentifier = runningApplication.processIdentifier
         let platform = AutoQuitPlatformStub(
@@ -291,7 +291,7 @@ final class AutoQuitLifecycleTests: XCTestCase {
         preferences.isEnabled = true
         preferences.idleTimeout = AutoQuitPreferences.minimumIdleTimeout
         preferences.forceQuitDelay = AutoQuitPreferences.minimumForceQuitDelay
-        let runningApplication = try firstEligibleRunningApplication()
+        let runningApplication = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let processIdentifier = runningApplication.processIdentifier
         let platform = AutoQuitPlatformStub(
             applications: [runningApplication],
@@ -364,7 +364,7 @@ final class AutoQuitLifecycleTests: XCTestCase {
         preferences.isEnabled = true
         preferences.idleTimeout = AutoQuitPreferences.minimumIdleTimeout
         preferences.forceQuitDelay = AutoQuitPreferences.minimumForceQuitDelay
-        let runningApplication = try firstEligibleRunningApplication()
+        let runningApplication = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let processIdentifier = runningApplication.processIdentifier
         let platform = AutoQuitPlatformStub(
             applications: [runningApplication],
@@ -448,11 +448,6 @@ final class AutoQuitLifecycleTests: XCTestCase {
             return
         }
         XCTAssertEqual(dueAt, 150)
-    }
-
-
-    private func firstEligibleRunningApplication() throws -> NSRunningApplication {
-        try AutoQuitTestSupport.firstEligibleRunningApplication()
     }
 
     private func makeDefaults() throws -> (name: String, defaults: UserDefaults) {
