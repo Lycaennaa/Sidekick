@@ -203,11 +203,6 @@ final class FinderGatekeeperAlertController {
         for applicationURL: URL,
         identity: FinderApplicationBundleIdentity
     ) {
-        guard action != .done else {
-            FinderOpenTrashAlertReader.logger.info("Gatekeeper panel action selected: Done")
-            actionCompleted(.done, nil)
-            return
-        }
         guard isCurrentApplication(applicationURL, identity: identity) else {
             FinderOpenTrashAlertReader.logger.error("Gatekeeper action stopped because the selected app changed")
             presentError("The selected app changed. Sidekick left it untouched.")

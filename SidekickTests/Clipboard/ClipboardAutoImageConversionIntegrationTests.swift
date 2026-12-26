@@ -242,7 +242,10 @@ final class ClipboardAutoImageConversionIntegrationTests: XCTestCase {
         let outputDirectory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: outputDirectory) }
         let outputURL = try ClipboardImageConversionTranscoder.convert(
-            try XCTUnwrap(capturedSource.images.first).source,
+            ClipboardImageConversionImage(
+                source: try XCTUnwrap(capturedSource.images.first).source,
+                preserveOriginalEncoding: false
+            ),
             outputDirectory: outputDirectory,
             format: .webP
         )

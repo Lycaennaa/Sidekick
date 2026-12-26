@@ -316,8 +316,8 @@ final class MLModelLibrary {
         }
     }
 
-    /// Downloads the GGUF checkpoint, converts it to Q8 `.wvi`, and removes
-    /// the intermediate checkpoint.
+    /// Downloads the GGUF checkpoint, converts it to `.wvi` at the selected
+    /// quant, and removes the intermediate checkpoint.
     private static func downloadVoiceIsolation(
         into directory: URL,
         progress: @escaping @Sendable (DownloadProgress) -> Void,

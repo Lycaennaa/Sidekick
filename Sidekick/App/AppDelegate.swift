@@ -305,20 +305,14 @@ extension AppDelegate {
             },
             pollHub: pasteboardPollHub
         )
-        clipboardImageConversionHotKey = makeClipboardImageConversionHotKey(
-            settings.clipboardImageConversionShortcut
+        clipboardImageConversionHotKey = GlobalHotKey(
+            shortcut: settings.clipboardImageConversionShortcut
         ) { [weak self] in
             guard let self, self.settings.clipboardImageConversionAvailable else { return }
             self.startImageConversion()
         }
     }
 
-    func makeClipboardImageConversionHotKey(
-        _ shortcut: GlobalHotKey.Shortcut,
-        action: @escaping @MainActor @Sendable () -> Void
-    ) -> GlobalHotKey {
-        GlobalHotKey(shortcut: shortcut, action: action)
-    }
     private func installAutomaticClipboardImageController() {
         clipboardAutoImageConversionController = ClipboardAutoImageConversionController(
             settings: settings,
@@ -342,17 +336,10 @@ extension AppDelegate {
                 self?.settings.clipboardTokenCountsAvailable ?? false
             }
         )
-        clipboardMarkdownHotKey = makeCleanMarkdownHotKey(settings.cleanMarkdownShortcut) { [weak self] in
+        clipboardMarkdownHotKey = GlobalHotKey(shortcut: settings.cleanMarkdownShortcut) { [weak self] in
             guard let self, self.settings.markdownCleanupAvailable else { return }
             self.cleanMarkdownClipboard(trigger: .hotKey)
         }
-    }
-
-    func makeCleanMarkdownHotKey(
-        _ shortcut: GlobalHotKey.Shortcut,
-        action: @escaping @MainActor @Sendable () -> Void
-    ) -> GlobalHotKey {
-        GlobalHotKey(shortcut: shortcut, action: action)
     }
 
     private func installTwitchController() {

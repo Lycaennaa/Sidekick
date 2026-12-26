@@ -16,6 +16,12 @@ struct PasteboardSnapshot {
         let maximumItems: Int
         let maximumTypesPerItem: Int
     }
+
+    static let clipboardControllerLimits = Limits(
+        maximumBytes: 16 * 1_024 * 1_024,
+        maximumItems: PasteboardSnapshotPolicy.maximumItems,
+        maximumTypesPerItem: PasteboardSnapshotPolicy.maximumTypesPerItem
+    )
     struct ContentMatchConfiguration {
         let maximumBytes: Int
         let maximumTypesPerItem: Int

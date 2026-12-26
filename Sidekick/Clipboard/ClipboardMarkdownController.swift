@@ -19,11 +19,7 @@ final class ClipboardMarkdownController {
     }
 
     static let maximumInputBytes = 1 * 1_024 * 1_024
-    private static let snapshotLimits = PasteboardSnapshot.Limits(
-        maximumBytes: 16 * 1_024 * 1_024,
-        maximumItems: PasteboardSnapshot.defaultMaximumItems,
-        maximumTypesPerItem: PasteboardSnapshotPolicy.maximumTypesPerItem
-    )
+    private static let snapshotLimits = PasteboardSnapshot.clipboardControllerLimits
 
     typealias Cleaner = @Sendable (String) async throws -> String
 

@@ -173,9 +173,7 @@ final class AutoQuitController: NSObject {
     /// Creates or re-tunes the sweep timer from the current tracked
     /// state. Called at every transition that can change the desired
     /// cadence — start, launch, terminate, settings, and the poll tail
-    /// — so the timer never drifts from `trackedApplications`. Fast
-    /// while anything has a pending quit or an unavailable
-    /// inspection; slow otherwise.
+    /// — so the timer never drifts from `trackedApplications`.
     func retunePollInterval() {
         guard isStarted, isEnabled else { return }
         let desired: TimeInterval = trackedApplications.values.contains {

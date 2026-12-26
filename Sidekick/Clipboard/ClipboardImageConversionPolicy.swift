@@ -3,6 +3,10 @@ import Foundation
 nonisolated enum ClipboardImageConversionPolicy {
     typealias CancellationCheck = @Sendable () -> Bool
 
+    static func checkCancellation(_ isCancelled: CancellationCheck) throws {
+        guard !isCancelled(), !Task.isCancelled else { throw CancellationError() }
+    }
+
     static let qualityPresets = [0.25, 0.5, 0.75, 0.9, 1.0]
     static func isValidQuality(_ quality: Double) -> Bool {
         quality.isFinite && (0...1).contains(quality)

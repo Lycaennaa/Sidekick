@@ -151,10 +151,6 @@ final class ClipboardImageConversionArtifactOwner {
         }
         return lease
     }
-    @discardableResult
-    func claim(url: URL, changeCount: Int, token: UInt64) -> Lease {
-        claim(urls: [url], changeCount: changeCount, token: token)
-    }
 
     private func hasSameLeaseIdentity(_ candidate: Lease?, as lease: Lease) -> Bool {
         guard let candidate else { return false }

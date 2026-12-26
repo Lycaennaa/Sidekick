@@ -111,7 +111,7 @@ nonisolated enum ScreenshotSaveService {
         quality: Double = ClipboardImageConversionPolicy.screenshotQuality,
         isCancelled: ClipboardImageConversionPolicy.CancellationCheck
     ) throws -> Prepared {
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         guard directory.isFileURL,
               (try? directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
             throw Failure.invalidDirectory
@@ -122,7 +122,7 @@ nonisolated enum ScreenshotSaveService {
             quality: quality,
             isCancelled: isCancelled
         )
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         let normalizedDirectory = directory.standardizedFileURL
         let stagingURL = normalizedDirectory.appendingPathComponent(
             ".sidekick-screenshot-\(UUID().uuidString).partial",
@@ -130,7 +130,7 @@ nonisolated enum ScreenshotSaveService {
         )
         do {
             try ClipboardImageConversionFileService.writeOutput(imageData, to: stagingURL, isCancelled: isCancelled)
-            try checkCancellation(isCancelled)
+            try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
             return Prepared(
                 stagingURL: stagingURL,
                 directoryURL: normalizedDirectory,
@@ -180,9 +180,5 @@ nonisolated enum ScreenshotSaveService {
 
     static func discard(_ prepared: Prepared) {
         try? FileManager.default.removeItem(at: prepared.stagingURL)
-    }
-
-    private static func checkCancellation(_ isCancelled: ClipboardImageConversionPolicy.CancellationCheck) throws {
-        guard !isCancelled(), !Task.isCancelled else { throw CancellationError() }
     }
 }

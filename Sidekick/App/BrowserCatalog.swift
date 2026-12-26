@@ -35,27 +35,6 @@ enum BrowserFamily: String, CaseIterable {
         }
     }
 
-    var displayLabel: String {
-        switch self {
-        case .safari: "Safari"
-        case .chrome: "Chrome"
-        case .edge: "Edge"
-        case .brave: "Brave"
-        case .braveOrigin: "Brave Origin"
-        case .vivaldi: "Vivaldi"
-        case .chromium: "Chromium"
-        case .opera: "Opera"
-        case .firefox: "Firefox"
-        case .mullvad: "Mullvad Browser"
-        case .zen: "Zen"
-        case .libreWolf: "LibreWolf"
-        case .comet: "Comet"
-        case .helium: "Helium"
-        case .thorium: "Thorium"
-        case .wavebox: "Wavebox"
-        case .arc: "Arc"
-        }
-    }
 }
 
 struct BrowserApplication: Hashable {

@@ -12,19 +12,15 @@ nonisolated enum ClipboardWebPEncoder {
         quality: Double = ClipboardImageConversionPolicy.quality,
         isCancelled: CancellationCheck
     ) throws -> Data {
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         var rendered = try renderPixels(from: image)
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         try unpremultiply(&rendered.data, isCancelled: isCancelled)
         return try encodeRGBA(
             rendered: rendered,
             quality: quality,
             isCancelled: isCancelled
         )
-    }
-
-    private static func checkCancellation(_ isCancelled: CancellationCheck) throws {
-        guard !isCancelled(), !Task.isCancelled else { throw CancellationError() }
     }
 }
 nonisolated private extension ClipboardWebPEncoder {
@@ -91,7 +87,7 @@ nonisolated private extension ClipboardWebPEncoder {
                 pixelIndex += 1
             }
         }
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         if cancelledDuringUnpremultiply {
             throw CancellationError()
         }
@@ -102,7 +98,7 @@ nonisolated private extension ClipboardWebPEncoder {
         quality: Double,
         isCancelled: CancellationCheck
     ) throws -> Data {
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         var encodedBytes: UnsafeMutablePointer<UInt8>?
         let byteCount = rendered.data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
             WebPEncodeRGBA(
@@ -121,9 +117,9 @@ nonisolated private extension ClipboardWebPEncoder {
         guard byteCount <= ClipboardImageConversionPolicy.maximumOutputBytes else {
             throw ClipboardImageConversionError.tooLarge
         }
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         let data = Data(bytes: encodedBytes, count: byteCount)
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         return data
     }
 }

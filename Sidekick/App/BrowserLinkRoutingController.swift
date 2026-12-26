@@ -112,7 +112,7 @@ final class BrowserLinkRoutingController {
                 self.open(selections, for: urls)
             }
             self.presentNextPicker()
-            self.restoreAccessoryPolicyIfPossible()
+            AppActivationPolicy.restoreAccessoryPolicyIfPossible()
         }
         pickerController = picker
         if NSApp.activationPolicy() == .accessory {
@@ -189,13 +189,6 @@ final class BrowserLinkRoutingController {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "OK")
         alert.runModal()
-    }
-
-    private func restoreAccessoryPolicyIfPossible() {
-        let hasVisibleWindow = NSApp.windows.contains { $0.isVisible }
-        if !hasVisibleWindow {
-            NSApp.setActivationPolicy(.accessory)
-        }
     }
 
 }

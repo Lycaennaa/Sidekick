@@ -30,10 +30,6 @@ final class BrowserDefaultHandlerCoordinator {
         isChanging && transitionTargetEnabled
     }
 
-    var isRoutingEnabled: Bool {
-        settings.linkRoutingEnabled
-    }
-
     var statusDescription: String {
         if let transitionDescription {
             return transitionDescription

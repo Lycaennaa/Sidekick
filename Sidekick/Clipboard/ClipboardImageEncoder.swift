@@ -38,11 +38,11 @@ nonisolated enum ClipboardImageEncoder {
         from data: Data,
         isCancelled: CancellationCheck
     ) throws -> CGImage {
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
             throw ClipboardImageConversionError.invalidImage
         }
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         guard CGImageSourceGetCount(source) > 0,
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
                 as? [CFString: Any],
@@ -53,7 +53,7 @@ nonisolated enum ClipboardImageEncoder {
               width <= ClipboardImageConversionPolicy.maximumPixelCount / height else {
             throw ClipboardImageConversionError.invalidImage
         }
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         guard let image = CGImageSourceCreateThumbnailAtIndex(
             source,
             0,
@@ -66,11 +66,7 @@ nonisolated enum ClipboardImageEncoder {
         ) else {
             throw ClipboardImageConversionError.invalidImage
         }
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         return image
-    }
-
-    private static func checkCancellation(_ isCancelled: CancellationCheck) throws {
-        guard !isCancelled(), !Task.isCancelled else { throw CancellationError() }
     }
 }
