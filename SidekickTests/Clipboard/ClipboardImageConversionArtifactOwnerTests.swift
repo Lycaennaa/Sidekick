@@ -35,9 +35,9 @@ final class ClipboardImageConversionArtifactOwnerTests: XCTestCase {
         }
 
         try Data([1]).write(to: firstURL)
-        owner.claim(url: firstURL, changeCount: 1, token: 1)
+        owner.claim(urls: [firstURL], changeCount: 1, token: 1)
         try Data([2]).write(to: secondURL)
-        owner.claim(url: secondURL, changeCount: 2, token: 2)
+        owner.claim(urls: [secondURL], changeCount: 2, token: 2)
         await fulfillment(of: [firstCleanup], timeout: 1)
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: firstURL.path))
@@ -79,7 +79,7 @@ final class ClipboardImageConversionArtifactOwnerTests: XCTestCase {
         XCTAssertTrue(item.setString(url.absoluteString, forType: .fileURL))
         pasteboard.clearContents()
         XCTAssertTrue(pasteboard.writeObjects([item]))
-        let lease = owner.claim(url: url, changeCount: pasteboard.changeCount, token: 1)
+        let lease = owner.claim(urls: [url], changeCount: pasteboard.changeCount, token: 1)
 
         pasteboard.clearContents()
         let replacementItem = NSPasteboardItem()
@@ -122,7 +122,7 @@ final class ClipboardImageConversionArtifactOwnerTests: XCTestCase {
 
         let url = directory.appendingPathComponent("Failed1.webp")
         try Data([1]).write(to: url)
-        owner.claim(url: url, changeCount: 1, token: 1)
+        owner.claim(urls: [url], changeCount: 1, token: 1)
 
         owner.terminate()
         await fulfillment(of: [cleanupCompleted], timeout: 1)
@@ -271,7 +271,7 @@ final class ClipboardImageConversionArtifactOwnerTests: XCTestCase {
         }
         await owner.waitForStartupCleanup()
 
-        let lease = owner.claim(url: url, changeCount: pasteboard.changeCount, token: 1)
+        let lease = owner.claim(urls: [url], changeCount: pasteboard.changeCount, token: 1)
         owner.discard(lease)
         await fulfillment(of: [cleanupCompleted], timeout: 1)
 
@@ -359,8 +359,8 @@ final class ClipboardImageConversionArtifactOwnerTests: XCTestCase {
             try? FileManager.default.removeItem(at: directory)
         }
 
-        let firstLease = owner.claim(url: url, changeCount: 1, token: 1)
-        let currentLease = owner.claim(url: url, changeCount: 2, token: 2)
+        let firstLease = owner.claim(urls: [url], changeCount: 1, token: 1)
+        let currentLease = owner.claim(urls: [url], changeCount: 2, token: 2)
         owner.discard(firstLease)
 
         XCTAssertEqual(owner.currentLease, currentLease)
@@ -425,7 +425,7 @@ final class ClipboardImageConversionArtifactOwnerTests: XCTestCase {
         }
 
         try Data([1]).write(to: url)
-        let originalLease = owner.claim(url: url, changeCount: pasteboard.changeCount, token: 1)
+        let originalLease = owner.claim(urls: [url], changeCount: pasteboard.changeCount, token: 1)
         await fulfillment(of: [expirationStarted], timeout: 1)
 
         owner.updateExpirationInterval(nil)

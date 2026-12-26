@@ -277,6 +277,7 @@ targets:
       - path: Sidekick/App/BrowserLinkPickerController.swift
       - path: Sidekick/App/BrowserLinkPickerViews.swift
       - path: Sidekick/App/BrowserLinkRoutingController.swift
+      - path: Sidekick/App/AppActivationPolicy.swift
       - path: Sidekick/App/BrowserDefaultHandlerCoordinator.swift
       - path: Sidekick/App/LinkRoutingWorkspace.swift
       - path: Sidekick/App/LinkRoutingSettingsView.swift

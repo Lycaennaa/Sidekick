@@ -14,7 +14,10 @@ final class ClipboardImageConversionTranscoderTests: XCTestCase {
 
         XCTAssertThrowsError(
             try ClipboardImageConversionTranscoder.convert(
-                .files([invalidURL, validURL], fallback: nil),
+                ClipboardImageConversionImage(
+                    source: .files([invalidURL, validURL], fallback: nil),
+                    preserveOriginalEncoding: false
+                ),
                 outputDirectory: directory.appendingPathComponent("output"),
                 aggregateSourceBytes: 1
             )
@@ -34,7 +37,10 @@ final class ClipboardImageConversionTranscoderTests: XCTestCase {
 
         XCTAssertThrowsError(
             try ClipboardImageConversionTranscoder.convert(
-                .files([invalidURL], fallback: fallback),
+                ClipboardImageConversionImage(
+                    source: .files([invalidURL], fallback: fallback),
+                    preserveOriginalEncoding: false
+                ),
                 outputDirectory: directory.appendingPathComponent("output"),
                 aggregateSourceBytes: 1
             )

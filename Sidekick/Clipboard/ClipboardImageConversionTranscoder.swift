@@ -12,7 +12,7 @@ nonisolated enum ClipboardImageConversionTranscoder {
         quality: Double = ClipboardImageConversionPolicy.quality,
         isCancelled: CancellationCheck = { false }
     ) throws -> URL {
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         let outputData: Data
         if image.preserveOriginalEncoding {
             guard case let .data(data) = image.source,
@@ -34,9 +34,9 @@ nonisolated enum ClipboardImageConversionTranscoder {
             throw ConversionError.tooLarge
         }
 
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         try ClipboardImageConversionFileService.prepareOutputDirectory(outputDirectory)
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         let outputURL = try ClipboardImageConversionFileService.uniqueOutputURL(
             in: outputDirectory,
             format: format,
@@ -48,24 +48,6 @@ nonisolated enum ClipboardImageConversionTranscoder {
             isCancelled: isCancelled
         )
         return outputURL
-    }
-
-    static func convert(
-        _ source: ClipboardImageSource,
-        outputDirectory: URL,
-        format: ClipboardImageFormat = .webP,
-        aggregateSourceBytes: Int = ClipboardImageConversionPolicy.maximumAggregateSourceBytes,
-        quality: Double = ClipboardImageConversionPolicy.quality,
-        isCancelled: CancellationCheck = { false }
-    ) throws -> URL {
-        try convert(
-            ClipboardImageConversionImage(source: source, preserveOriginalEncoding: false),
-            outputDirectory: outputDirectory,
-            format: format,
-            aggregateSourceBytes: aggregateSourceBytes,
-            quality: quality,
-            isCancelled: isCancelled
-        )
     }
 
     private static func encodedData(
@@ -91,7 +73,7 @@ nonisolated enum ClipboardImageConversionTranscoder {
             var remainingSourceBytes = aggregateSourceBytes
             var lastError: Error?
             for url in urls {
-                try checkCancellation(isCancelled)
+                try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
                 guard remainingSourceBytes > 0 else { break }
                 do {
                     let data = try ClipboardImageConversionFileService.sourceData(
@@ -115,7 +97,7 @@ nonisolated enum ClipboardImageConversionTranscoder {
                 }
             }
             if let fallback {
-                try checkCancellation(isCancelled)
+                try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
                 guard fallback.count <= ClipboardImageConversionPolicy.maximumSourceBytes,
                       fallback.count <= remainingSourceBytes else {
                     throw ConversionError.tooLarge
@@ -130,9 +112,5 @@ nonisolated enum ClipboardImageConversionTranscoder {
             }
             throw lastError ?? ConversionError.invalidImage
         }
-    }
-
-    private static func checkCancellation(_ isCancelled: CancellationCheck) throws {
-        guard !isCancelled(), !Task.isCancelled else { throw CancellationError() }
     }
 }

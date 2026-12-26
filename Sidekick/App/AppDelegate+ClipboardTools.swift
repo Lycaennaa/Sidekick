@@ -76,7 +76,7 @@ extension AppDelegate {
             settings.clipboardImageConversionShortcut = shortcut
             return true
         }
-        let replacement = makeClipboardImageConversionHotKey(shortcut) { [weak self] in
+        let replacement = GlobalHotKey(shortcut: shortcut) { [weak self] in
             guard let self, self.settings.clipboardImageConversionAvailable else { return }
             self.startImageConversion()
         }
@@ -182,7 +182,7 @@ extension AppDelegate {
             settings.cleanMarkdownShortcut = shortcut
             return true
         }
-        let replacement = makeCleanMarkdownHotKey(shortcut) { [weak self] in
+        let replacement = GlobalHotKey(shortcut: shortcut) { [weak self] in
             guard let self, self.settings.markdownCleanupAvailable else { return }
             self.cleanMarkdownClipboard(trigger: .hotKey)
         }

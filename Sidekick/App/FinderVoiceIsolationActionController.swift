@@ -137,14 +137,7 @@ final class FinderVoiceIsolationActionController {
         Self.logger.info("Closing progress panel.")
         progressPanel?.close()
         progressPanel = nil
-        restoreAccessoryPolicyIfPossible()
-    }
-
-    private func restoreAccessoryPolicyIfPossible() {
-        let hasVisibleWindow = NSApp.windows.contains(where: \.isVisible)
-        if !hasVisibleWindow {
-            NSApp.setActivationPolicy(.accessory)
-        }
+        AppActivationPolicy.restoreAccessoryPolicyIfPossible()
     }
 
     /// Resolves a `.wvi` model for the job: a saved Settings selection,
@@ -190,7 +183,7 @@ final class FinderVoiceIsolationActionController {
               let selectedURL = panel.url?.standardizedFileURL,
               AppSettings.isReadableVoiceIsolationModel(selectedURL) else {
             Self.logger.info("Model picker was cancelled or returned an unreadable model.")
-            restoreAccessoryPolicyIfPossible()
+            AppActivationPolicy.restoreAccessoryPolicyIfPossible()
             return nil
         }
         Self.logger.info("Model picker returned a readable model.")
@@ -209,6 +202,6 @@ final class FinderVoiceIsolationActionController {
         }
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
-        restoreAccessoryPolicyIfPossible()
+        AppActivationPolicy.restoreAccessoryPolicyIfPossible()
     }
 }
