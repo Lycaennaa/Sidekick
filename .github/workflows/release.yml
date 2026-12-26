@@ -109,41 +109,11 @@ jobs:
           ref: ${{ needs.validate-release.outputs.sha }}
           persist-credentials: false
 
-      - name: Select and report toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(uname -s)" = Darwin
-          if [ -n "${XCODE_DEVELOPER_DIR:-}" ]; then
-            export DEVELOPER_DIR="$XCODE_DEVELOPER_DIR"
-            printf 'DEVELOPER_DIR=%s\n' "$XCODE_DEVELOPER_DIR" >> "$GITHUB_ENV"
-          fi
-          xcode_version="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
-          XCODE_VERSION="$xcode_version" python3 - <<'PY'
-          import os
-          import re
+      - name: Set up macOS toolchain
+        uses: ./.github/actions/setup-macos-toolchain
 
-          version = tuple(int(part) for part in re.findall(r"\d+", os.environ["XCODE_VERSION"])[:2])
-          if version < (16, 4):
-              raise SystemExit(f"Xcode 16.4 or later required; found {os.environ['XCODE_VERSION']}")
-          PY
-          xcodebuild -version
-          swift --version
 
-      - name: Install XcodeGen
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
-          fi
 
-      - name: Fetch ClearURLs build resource and generate Xcode project
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh scripts/fetch-clearurls-rules.sh --force
-          xcodegen generate --spec project.yml
 
       - name: Build Release app
         shell: bash
@@ -260,27 +230,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - "$RUNNER_TEMP/release-notes.md" "$GITHUB_OUTPUT" <<'PY'
-          import hashlib
-          import re
-          import sys
-          from pathlib import Path
-
-          changelog = Path("CHANGELOG.md").read_text()
-          match = re.search(
-              r"(?ms)^## Unreleased[ \t]*\r?\n(.*?)(?=^## |\Z)",
-              changelog,
-          )
-          if match is None:
-              raise SystemExit("CHANGELOG.md is missing a level-two Unreleased section")
-
-          notes = match.group(1).strip()
-          if not notes:
-              raise SystemExit("CHANGELOG.md Unreleased section is empty")
-          Path(sys.argv[1]).write_text(notes + "\n")
-          with open(sys.argv[2], "a", encoding="utf-8") as output:
-              output.write(f"notes_sha={hashlib.sha256(notes.encode('utf-8')).hexdigest()}\n")
-          PY
+          python3 -B scripts/release-changelog.py load \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --output-file "$GITHUB_OUTPUT"
           printf '\nThe ZIP and DMG contain an ad-hoc-signed app. They are not Developer ID signed or notarized. GitHub displays a SHA-256 digest for each asset.\n' >> "$RUNNER_TEMP/release-notes.md"
           if [[ "${{ github.event.repository.visibility }}" == public ]]; then
             printf 'Verify public release provenance with gh attestation verify <asset> --repo %s.\n' "$GITHUB_REPOSITORY" >> "$RUNNER_TEMP/release-notes.md"
@@ -377,67 +329,9 @@ jobs:
           CHANGELOG_NOTES_SHA: ${{ steps.release_notes.outputs.notes_sha }}
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import hashlib
-          import os
-          import re
-          from pathlib import Path
-
-          path = Path("CHANGELOG.md")
-          changelog = path.read_text()
-          version = os.environ["RELEASE_VERSION"]
-          expected_sha = os.environ["CHANGELOG_NOTES_SHA"]
-          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-              raise SystemExit(f"Invalid release version: {version!r}")
-          if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
-              raise SystemExit("Missing or invalid changelog notes digest")
-
-          unreleased_pattern = re.compile(
-              r"(?ms)^## Unreleased[ \t]*\r?\n(.*?)(?=^## |\Z)"
-          )
-          version_pattern = re.compile(
-              rf"(?ms)^## {re.escape(version)}[ \t]*\r?\n(.*?)(?=^## |\Z)"
-          )
-          unreleased_matches = list(unreleased_pattern.finditer(changelog))
-          version_matches = list(version_pattern.finditer(changelog))
-          if len(unreleased_matches) > 1 or len(version_matches) > 1:
-              raise SystemExit("CHANGELOG.md has duplicate release headings")
-
-          def digest(notes):
-              return hashlib.sha256(notes.encode("utf-8")).hexdigest()
-
-          if version_matches:
-              if digest(version_matches[0].group(1).strip()) != expected_sha:
-                  raise SystemExit(
-                      f"CHANGELOG.md already has a different {version} section"
-                  )
-              print(f"CHANGELOG.md already records {version}; skipping update")
-              raise SystemExit(0)
-
-          if len(unreleased_matches) != 1:
-              raise SystemExit("CHANGELOG.md must contain exactly one Unreleased section")
-          section = unreleased_matches[0]
-          notes = section.group(1).strip()
-          if not notes or digest(notes) != expected_sha:
-              raise SystemExit(
-                  "CHANGELOG.md Unreleased notes changed since release notes were generated"
-              )
-
-          suffix = changelog[section.end():]
-          separator = "\n\n" if suffix else "\n"
-          replacement = f"## Unreleased\n\n## {version}\n\n{notes}{separator}"
-          updated = changelog[:section.start()] + replacement + suffix
-          updated = re.sub(
-              r"(?m)^User-visible changes are listed here\. "
-              r"No public release tag exists yet\.$",
-              "User-visible changes are listed here.",
-              updated,
-              count=1,
-          )
-          temporary_path = path.with_name(f".{path.name}.tmp")
-          temporary_path.write_text(updated)
-          temporary_path.replace(path)
-          PY
+          python3 -B scripts/release-changelog.py record \
+            --version "$RELEASE_VERSION" \
+            --expected-sha "$CHANGELOG_NOTES_SHA"
           if ! git diff --quiet -- CHANGELOG.md; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
