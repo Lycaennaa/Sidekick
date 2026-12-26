@@ -39,7 +39,7 @@ final class AutoQuitIdentityTests: XCTestCase {
     func testUnknownTerminationRecordIsDiscardedByCurrentReconciliation() throws {
         let (suiteName, defaults) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suiteName) }
-        let application = try firstEligibleRunningApplication()
+        let application = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let processIdentifier = application.processIdentifier
         let bundleIdentifier = try XCTUnwrap(application.bundleIdentifier)
         let preferences = AutoQuitPreferences(defaults: defaults)
@@ -76,7 +76,7 @@ final class AutoQuitIdentityTests: XCTestCase {
     func testUnknownLaunchTransitionDiscardsTrackedPendingQuit() throws {
         let (suiteName, defaults) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suiteName) }
-        let application = try firstEligibleRunningApplication()
+        let application = try AutoQuitTestSupport.firstEligibleRunningApplication()
         let processIdentifier = application.processIdentifier
         let bundleIdentifier = try XCTUnwrap(application.bundleIdentifier)
         let preferences = AutoQuitPreferences(defaults: defaults)
@@ -101,10 +101,6 @@ final class AutoQuitIdentityTests: XCTestCase {
         XCTAssertEqual(controller.transitionTrackedApplication(to: application, identity: identity), .unknown)
         XCTAssertNil(controller.trackedApplications[processIdentifier])
         XCTAssertEqual(platform.removedNotices, ["unknown-launch-notice"])
-    }
-
-    private func firstEligibleRunningApplication() throws -> NSRunningApplication {
-        try AutoQuitTestSupport.firstEligibleRunningApplication()
     }
 
     private func makeDefaults() throws -> (name: String, defaults: UserDefaults) {

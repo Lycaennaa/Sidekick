@@ -60,6 +60,10 @@ jobs:
         shell: bash
         run: bash scripts/test-release-workflow-helpers.sh
 
+      - name: Test release changelog
+        shell: bash
+        run: bash scripts/test-release-changelog.sh
+
 
       - name: Run tests
         shell: bash
