@@ -14,7 +14,7 @@ nonisolated enum ClipboardAVIFEncoder {
         quality: Double = ClipboardImageConversionPolicy.quality,
         isCancelled: CancellationCheck
     ) throws -> Data {
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         let encoded = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
             encoded as CFMutableData,
@@ -32,7 +32,7 @@ nonisolated enum ClipboardAVIFEncoder {
         guard CGImageDestinationFinalize(destination) else {
             throw ClipboardImageConversionError.cannotEncode
         }
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         guard encoded.length > 0 else {
             throw ClipboardImageConversionError.cannotEncode
         }
@@ -40,9 +40,5 @@ nonisolated enum ClipboardAVIFEncoder {
             throw ClipboardImageConversionError.tooLarge
         }
         return encoded as Data
-    }
-
-    private static func checkCancellation(_ isCancelled: CancellationCheck) throws {
-        guard !isCancelled(), !Task.isCancelled else { throw CancellationError() }
     }
 }

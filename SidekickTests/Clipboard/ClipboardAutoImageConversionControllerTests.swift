@@ -184,7 +184,10 @@ final class ClipboardAutoImageConversionControllerTests: XCTestCase {
 
     private func makeWebPFile(in directory: URL) throws -> URL {
         try ClipboardImageConversionTranscoder.convert(
-            .data(try pngData(width: 3, height: 2)),
+            ClipboardImageConversionImage(
+                source: .data(try pngData(width: 3, height: 2)),
+                preserveOriginalEncoding: false
+            ),
             outputDirectory: directory.appendingPathComponent("source")
         )
     }

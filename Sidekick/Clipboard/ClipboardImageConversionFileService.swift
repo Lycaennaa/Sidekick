@@ -23,7 +23,7 @@ nonisolated enum ClipboardImageConversionFileService {
                 url.stopAccessingSecurityScopedResource()
             }
         }
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard values.isRegularFile == true else {
             throw ClipboardImageConversionError.invalidImage
@@ -39,14 +39,14 @@ nonisolated enum ClipboardImageConversionFileService {
         var data = Data()
         data.reserveCapacity(fileSize)
         while data.count < fileSize {
-            try checkCancellation(isCancelled)
+            try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
             let readLength = min(Self.ioChunkSize, fileSize - data.count)
             guard let chunk = try handle.read(upToCount: readLength), !chunk.isEmpty else {
                 break
             }
             data.append(chunk)
         }
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         guard data.count <= ClipboardImageConversionPolicy.maximumSourceBytes,
               data.count <= maximumBytes else {
             throw ClipboardImageConversionError.tooLarge
@@ -59,7 +59,7 @@ nonisolated enum ClipboardImageConversionFileService {
         to outputURL: URL,
         isCancelled: CancellationCheck
     ) throws {
-        try checkCancellation(isCancelled)
+        try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
         let temporaryURL = outputURL.appendingPathExtension(
             "partial-\(UUID().uuidString)"
         )
@@ -75,12 +75,12 @@ nonisolated enum ClipboardImageConversionFileService {
             }
             var offset = 0
             while offset < data.count {
-                try checkCancellation(isCancelled)
+                try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
                 let end = min(offset + Self.ioChunkSize, data.count)
                 try writableHandle.write(contentsOf: data.subdata(in: offset..<end))
                 offset = end
             }
-            try checkCancellation(isCancelled)
+            try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
             try writableHandle.synchronize()
             try writableHandle.close()
             handle = nil
@@ -127,7 +127,7 @@ nonisolated enum ClipboardImageConversionFileService {
     ) throws -> URL {
         var generator = SystemRandomNumberGenerator()
         for _ in 0..<32 {
-            try checkCancellation(isCancelled)
+            try ClipboardImageConversionPolicy.checkCancellation(isCancelled)
             let url = directory.appendingPathComponent(randomFilename(using: &generator, format: format))
             if !FileManager.default.fileExists(atPath: url.path) {
                 return url
@@ -151,9 +151,5 @@ nonisolated enum ClipboardImageConversionFileService {
         format: ClipboardImageFormat
     ) -> String {
         "\(randomString(using: &generator)).\(format.fileExtension)"
-    }
-
-    private static func checkCancellation(_ isCancelled: CancellationCheck) throws {
-        guard !isCancelled(), !Task.isCancelled else { throw CancellationError() }
     }
 }

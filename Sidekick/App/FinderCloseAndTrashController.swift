@@ -101,7 +101,7 @@ final class FinderCloseAndTrashController {
         guard pendingConfirmations[key] == nil else { return }
         guard FinderRunningApplicationLookup.isApplicationBundle(applicationURL),
               let identity = FinderApplicationBundleIdentity.capture(at: applicationURL) else {
-            complete(.failure(OperationError.invalidApplication))
+            completion(.failure(OperationError.invalidApplication))
             return
         }
 
@@ -149,7 +149,7 @@ final class FinderCloseAndTrashController {
     ) {
         guard FinderApplicationBundleIdentity.capture(at: applicationURL) == identity,
               FinderRunningApplicationLookup.isApplicationBundle(applicationURL) else {
-            complete(.failure(OperationError.applicationChanged))
+            completion(.failure(OperationError.applicationChanged))
             return
         }
 
@@ -158,7 +158,7 @@ final class FinderCloseAndTrashController {
             $0.processIdentifier == currentProcessIdentifier
         }) {
             guard currentApplications.count == 1 else {
-                complete(.failure(OperationError.anotherInstanceOpened))
+                completion(.failure(OperationError.anotherInstanceOpened))
                 return
             }
             recycleCurrentApplication(
@@ -190,7 +190,7 @@ final class FinderCloseAndTrashController {
         guard pendingOperations[key] == nil,
               currentApplication.processIdentifier == currentProcessIdentifier,
               !currentApplication.isTerminated else {
-            complete(.failure(OperationError.applicationChanged))
+            completion(.failure(OperationError.applicationChanged))
             return
         }
 
@@ -379,10 +379,6 @@ final class FinderCloseAndTrashController {
                 observations.forEach { $0.invalidate() }
             }
         }
-        completion(result)
-    }
-
-    private func complete(_ result: Result<URL, Error>) {
         completion(result)
     }
 

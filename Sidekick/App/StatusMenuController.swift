@@ -118,7 +118,6 @@ final class StatusMenuController: NSObject {
         }
     }
 
-
     func refreshTemporaryVolumeMenu() {
         temporaryVolumeFeature.refresh()
         temporaryVolumeItem.isHidden = !settings.temporaryVolumeControlsEnabled
