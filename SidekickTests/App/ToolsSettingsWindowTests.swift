@@ -15,7 +15,9 @@ final class ToolsSettingsWindowTests: XCTestCase {
         let sidebar = ToolsSidebarViewController(settings: AppSettings(defaults: defaults))
         sidebar.loadViewIfNeeded()
 
-        let scrollView = try XCTUnwrap(sidebar.view as? NSScrollView)
+        let scrollView = try XCTUnwrap(
+            sidebar.view.subviews.first { $0 is NSScrollView } as? NSScrollView
+        )
         let tableView = try XCTUnwrap(scrollView.documentView as? NSTableView)
         let backgroundColor = try XCTUnwrap(sidebar.view.layer?.backgroundColor)
         let surfaceColor = try XCTUnwrap(NSColor(cgColor: backgroundColor))

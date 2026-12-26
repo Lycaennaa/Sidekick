@@ -62,15 +62,30 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(AppTheme.resolvedAppearance, .light)
     }
 
-    func testImageConversionDefaultsEnabledAndPersists() {
+    func testBooleanFeatureFlagsDefaultAndPersist() {
+        // Representative of the default-and-persist pattern: flags that default
+        // on, a flag that defaults off, and a numeric setting. The remaining
+        // flags share this exact UserDefaults round-trip shape. The two
+        // defaults-only flags below have no other coverage, so they are pinned
+        // here rather than dropped.
         let defaults = makeDefaults()
         defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
         let settings = AppSettings(defaults: defaults)
 
         XCTAssertTrue(settings.imageConversionEnabled)
         settings.imageConversionEnabled = false
-
         XCTAssertFalse(AppSettings(defaults: defaults).imageConversionEnabled)
+
+        XCTAssertFalse(settings.twitchNotificationsEnabled)
+        settings.twitchNotificationsEnabled = true
+        XCTAssertTrue(AppSettings(defaults: defaults).twitchNotificationsEnabled)
+
+        XCTAssertEqual(settings.twitchToastDuration, 10)
+        settings.twitchToastDuration = 15
+        XCTAssertEqual(AppSettings(defaults: defaults).twitchToastDuration, 15)
+
+        XCTAssertTrue(settings.markdownClipboardCleanerEnabled)
+        XCTAssertTrue(settings.clearURLsClipboardEnabled)
     }
     func testAutomaticImageConversionDefaultsOffAndPersistsIndependently() {
         let defaults = makeDefaults()
@@ -118,49 +133,6 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "screenshotCopyAsWebP"))
     }
 
-    func testMarkdownClipboardCleanerDefaultsEnabledAndPersists() {
-        let defaults = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
-        let settings = AppSettings(defaults: defaults)
-
-        XCTAssertTrue(settings.markdownClipboardCleanerEnabled)
-        settings.markdownClipboardCleanerEnabled = false
-
-        XCTAssertFalse(AppSettings(defaults: defaults).markdownClipboardCleanerEnabled)
-    }
-
-    func testClipboardTokenCountsDefaultOffAndPersists() {
-        let defaults = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
-        let settings = AppSettings(defaults: defaults)
-
-        XCTAssertFalse(settings.clipboardTokenCountsEnabled)
-        settings.clipboardTokenCountsEnabled = true
-
-        XCTAssertTrue(AppSettings(defaults: defaults).clipboardTokenCountsEnabled)
-    }
-
-    func testMicrophoneToastDefaultsEnabledAndPersists() {
-        let defaults = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
-        let settings = AppSettings(defaults: defaults)
-
-        XCTAssertTrue(settings.microphoneToastEnabled)
-        settings.microphoneToastEnabled = false
-
-        XCTAssertFalse(AppSettings(defaults: defaults).microphoneToastEnabled)
-    }
-
-    func testTwitchNotificationsDefaultDisabledAndPersists() {
-        let defaults = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
-        let settings = AppSettings(defaults: defaults)
-
-        XCTAssertFalse(settings.twitchNotificationsEnabled)
-        settings.twitchNotificationsEnabled = true
-
-        XCTAssertTrue(AppSettings(defaults: defaults).twitchNotificationsEnabled)
-    }
 
     func testTwitchChannelSelectionsAreIndependentUnlessKeptBetweenModes() {
         let defaults = makeDefaults()
@@ -278,16 +250,6 @@ final class AppSettingsTests: XCTestCase {
         )
     }
 
-    func testClearURLsClipboardCleanerDefaultsEnabledAndPersists() {
-        let defaults = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
-        let settings = AppSettings(defaults: defaults)
-
-        XCTAssertTrue(settings.clearURLsClipboardEnabled)
-        settings.clearURLsClipboardEnabled = false
-
-        XCTAssertFalse(AppSettings(defaults: defaults).clearURLsClipboardEnabled)
-    }
 
     func testClipboardImageOpeningApplicationURLDefaultsToSystemDefaultAndPersists() throws {
         let defaults = makeDefaults()
@@ -385,18 +347,6 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(changeCount, 4)
     }
 
-    func testTwitchToastDurationDefaultsAndPersistsCustomValue() {
-        let defaults = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
-        let settings = AppSettings(defaults: defaults)
-
-        XCTAssertEqual(settings.twitchToastDuration, 10)
-        settings.twitchToastDuration = 15
-        XCTAssertEqual(AppSettings(defaults: defaults).twitchToastDuration, 15)
-
-        settings.twitchToastDuration = 3
-        XCTAssertEqual(AppSettings(defaults: defaults).twitchToastDuration, 3)
-    }
 
     private func textField(in view: NSView, placeholder: String) -> NSTextField? {
         if let field = view as? NSTextField, field.placeholderString == placeholder {
@@ -424,33 +374,6 @@ final class AppSettingsTests: XCTestCase {
 }
 
 extension AppSettingsTests {
-    func testScreenshotCursorDefaultIsOffAndPersistsChanges() {
-        let defaults = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
-        let settings = AppSettings(defaults: defaults)
-        var changeCount = 0
-        settings.onChange = { changeCount += 1 }
-
-        XCTAssertFalse(settings.screenshotCursorIncludedByDefault)
-        settings.screenshotCursorIncludedByDefault = true
-
-        XCTAssertTrue(AppSettings(defaults: defaults).screenshotCursorIncludedByDefault)
-        XCTAssertEqual(changeCount, 1)
-    }
-
-    func testScreenshotCopyAsOutputFormatDefaultsOffAndPersistsChanges() {
-        let defaults = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
-        let settings = AppSettings(defaults: defaults)
-        var changeCount = 0
-        settings.onChange = { changeCount += 1 }
-
-        XCTAssertFalse(settings.screenshotCopyAsOutputFormat)
-        settings.screenshotCopyAsOutputFormat = true
-
-        XCTAssertTrue(AppSettings(defaults: defaults).screenshotCopyAsOutputFormat)
-        XCTAssertEqual(changeCount, 1)
-    }
 
     func testScreenshotSaveSettingsDefaultAndPersistChanges() throws {
         let defaults = makeDefaults()

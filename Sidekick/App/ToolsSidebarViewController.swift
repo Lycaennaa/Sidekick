@@ -20,6 +20,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
     case features
     case keybinds
     case music
+    case mlModels
 
     /// Pages in the first sidebar group, above the divider, A–Z by title.
     static let topGroup: [ToolsSettingsPage] = [
@@ -53,6 +54,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
         case .finder: "Finder"
         case .keybinds: "Keybinds"
         case .music: "Music"
+        case .mlModels: "ML Models"
     }
 }
 
@@ -77,6 +79,7 @@ enum ToolsSettingsPage: Int, CaseIterable {
         case .finder: "folder"
         case .keybinds: "command"
         case .music: "music.note"
+        case .mlModels: "cpu"
     }
     }
     @MainActor
@@ -108,6 +111,8 @@ enum ToolsSettingsPage: Int, CaseIterable {
             settings.finderIntegrationEnabled
         case .music:
             settings.automationFeaturesEnabled
+        case .mlModels:
+            true
         case .appearance, .permissions, .tunables, .features, .keybinds:
             true
         }

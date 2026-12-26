@@ -33,7 +33,8 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
 
     func testEnabledBlockerClosesMatchingApplicationLaunchedByWorkspace() async throws {
         let fixtureURL = Bundle(for: Self.self).bundleURL
-            .deletingLastPathComponent()
+            .appendingPathComponent("Contents", isDirectory: true)
+            .appendingPathComponent("Resources", isDirectory: true)
             .appendingPathComponent("musicLaunchFixture.app", isDirectory: true)
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixtureURL.path))
 
@@ -96,7 +97,8 @@ final class MusicAutoLaunchControllerTests: XCTestCase {
 
     func testReplacementIsNotOpenedWhenApplicationCancelsTermination() async throws {
         let fixtureURL = Bundle(for: Self.self).bundleURL
-            .deletingLastPathComponent()
+            .appendingPathComponent("Contents", isDirectory: true)
+            .appendingPathComponent("Resources", isDirectory: true)
             .appendingPathComponent("musicLaunchFixture.app", isDirectory: true)
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixtureURL.path))
 

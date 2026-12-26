@@ -227,6 +227,10 @@ targets:
 
 
       - path: Sidekick/App/FinderVoiceIsolationActionController.swift
+      - path: Sidekick/App/MLModelLibrary.swift
+      - path: Sidekick/App/ModelQuants.swift
+      - path: Sidekick/App/ModelDownloadControl.swift
+      - path: Sidekick/App/VoiceIsolationModelLibrary.swift
       - path: SidekickFinderSyncExtension
       - path: Sidekick/Clipboard
       - path: Sidekick/Microphone
@@ -338,6 +342,8 @@ targets:
       - path: Sidekick/Screenshot/ScreenshotSelectionView.swift
       - path: Sidekick/Screenshot/ScreenshotPixelInspectionHUD.swift
       - path: Sidekick/Screenshot/ScreenshotPixelInspection.swift
+      - path: Sidekick/App/MLModelsSettingsView.swift
+      - path: Sidekick/App/MLModelsSettingsView+Downloads.swift
       - path: Configuration/TwitchOAuthConfiguration.swift
       - path: build/generated/Resources/data.min.json
         buildPhase: resources
@@ -346,6 +352,8 @@ targets:
       Release: Configuration/PublicTestIdentity.xcconfig
     dependencies:
       - target: sidekick
+      - target: musicLaunchFixture
+        embed: true
 
       - package: libwebp-Xcode
         product: libwebp

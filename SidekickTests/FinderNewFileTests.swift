@@ -179,6 +179,7 @@ final class FinderNewFileTests: XCTestCase {
             try? FileManager.default.removeItem(at: secondDirectory)
         }
         let finderExtension = FinderSyncExtension()
+        finderExtension.integrationEnabledForTesting = true
 
         finderExtension.beginObservingDirectory(at: firstDirectory)
         XCTAssertEqual(
