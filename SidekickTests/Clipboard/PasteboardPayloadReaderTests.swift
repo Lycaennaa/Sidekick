@@ -227,7 +227,7 @@ final class PasteboardPayloadReaderTests: XCTestCase {
         pasteboard.clearContents()
         XCTAssertTrue(pasteboard.setData(Data([4, 5, 6]), forType: .png))
         guard case let .data(data) = await PasteboardPayloadReader.readData(
-            from: pasteboard,
+            from: pasteboard.pasteboardItems ?? [],
             forType: .png,
             maximumBytes: 3
         ) else {

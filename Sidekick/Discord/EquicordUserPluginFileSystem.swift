@@ -128,21 +128,32 @@ nonisolated enum EquicordUserPluginFileSystem {
         return stream
     }
 
+    static func hasEntryPoint(in directoryURL: URL) -> Bool {
+        ["index.ts", "index.tsx"].contains {
+            fileType(at: directoryURL.appendingPathComponent($0)) == S_IFREG
+        }
+    }
+
+    static func fileType(at url: URL) -> mode_t? {
+        guard let info = fileInfo(at: url) else { return nil }
+        return info.st_mode & S_IFMT
+    }
+
+    static func fileInfo(at url: URL) -> stat? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return nil }
+        return info
+    }
+
+    static func containsPath(_ parent: String, _ child: String) -> Bool {
+        child.hasPrefix(parent.hasSuffix("/") ? parent : parent + "/")
+    }
+
     static func enumerateChildren(
         in directoryDescriptor: Int32,
         visit: (String, stat) throws -> Void
     ) throws {
-        let streamDescriptor = openat(
-            directoryDescriptor,
-            ".",
-            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
-        )
-        guard streamDescriptor >= 0 else { throw currentPOSIXError() }
-        guard let stream = fdopendir(streamDescriptor) else {
-            let error = currentPOSIXError()
-            close(streamDescriptor)
-            throw error
-        }
+        let stream = try openDirectoryStream(in: directoryDescriptor)
         defer { closedir(stream) }
 
         while true {

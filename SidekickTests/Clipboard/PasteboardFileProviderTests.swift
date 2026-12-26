@@ -58,11 +58,10 @@ final class PasteboardFileProviderTests: XCTestCase {
     }
 
     func testExplicitMaterializerRejectsOversizedData() async {
-        let result = await SystemPasteboardFileURLReader.readInjectedData(
+        let result = await PasteboardProviderOperationOwner.shared.readData(
             maximumBytes: 2,
-            timeout: 1,
-            materialize: { Data([1, 2, 3]) }
-        )
+            timeout: 1
+        ) { _ in .data(Data([1, 2, 3])) }
         guard case let .tooLarge(byteCount) = result else {
             return XCTFail("Expected oversized explicit materialization")
         }
