@@ -9,10 +9,6 @@ struct EquicordUserPluginSyncSelection: Sendable {
 struct EquicordUserPluginAutoSyncSummary {
     let synchronized: [EquicordUserPluginSyncOutcome]
     let messages: [String]
-
-    var enabledPluginNames: [String] {
-        synchronized.filter(\.isEnabled).map(\.name)
-    }
 }
 struct DiscordUserPluginSynchronization {
     private let operation: @MainActor () async throws -> EquicordUserPluginAutoSyncSummary

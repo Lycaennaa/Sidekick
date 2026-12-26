@@ -105,63 +105,9 @@ enum PasteboardPayloadReader {
         return hasData ? .data(data) : .missing
     }
 
-    @MainActor
-    static func readData(
-        from pasteboard: NSPasteboard,
-        forType type: NSPasteboard.PasteboardType,
-        maximumBytes: Int,
-        payloadReader: any PasteboardPayloadReading = SystemPasteboardPayloadReader()
-    ) async -> Result {
-        guard maximumBytes >= 0 else { return .missing }
-        guard !Task.isCancelled else { return .cancelled }
-        let result = await readData(
-            from: pasteboard.pasteboardItems ?? [],
-            forType: type,
-            maximumBytes: maximumBytes,
-            payloadReader: payloadReader
-        )
-        return Task.isCancelled ? .cancelled : result
-    }
-
-    @MainActor
-    static func readString(
-        from item: NSPasteboardItem,
-        forType type: NSPasteboard.PasteboardType,
-        maximumBytes: Int = 1 * 1_024 * 1_024
-    ) async -> String? {
-        if type == .fileURL {
-            guard case let .data(data) = await readFileURLData(
-                from: item,
-                maximumBytes: maximumBytes
-            ), !Task.isCancelled else {
-                return nil
-            }
-            return string(from: data)
-        }
-        guard case let .data(data) = await readData(
-            from: item,
-            forType: type,
-            maximumBytes: maximumBytes
-        ) else {
-            return nil
-        }
-        return string(from: data)
-    }
-
     nonisolated static func string(from data: Data) -> String? {
         String(data: data, encoding: .utf8)
             ?? String(data: data, encoding: .utf16)
     }
 
-    @MainActor
-    static func readFileURLData(
-        from item: NSPasteboardItem,
-        maximumBytes: Int = maximumFileURLBytes
-    ) async -> PasteboardFileURLReadResult {
-        await SystemPasteboardFileURLReader().readFileURLData(
-            from: item,
-            maximumBytes: maximumBytes,
-            timeout: maximumFileURLReadDuration
-        )
-    }
 }

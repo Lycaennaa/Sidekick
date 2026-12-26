@@ -388,27 +388,4 @@ struct SystemPasteboardFileURLReader: PasteboardFileURLReading {
         return result
     }
 
-    /// Explicit test seam using the same provider-operation owner.
-    /// `maximumBytes` is an accepted-output limit; `timeout` bounds result
-    /// delivery only.
-    static func readInjectedData(
-        maximumBytes: Int,
-        timeout: TimeInterval,
-        materialize: @escaping @Sendable () -> Data?
-    ) async -> PasteboardFileURLReadResult {
-        guard !Task.isCancelled else { return .cancelled }
-        guard maximumBytes >= 0, timeout.isFinite, timeout >= 0 else {
-            return .unavailable
-        }
-        let result = await PasteboardProviderOperationOwner.shared.readData(
-            maximumBytes: maximumBytes,
-            timeout: timeout,
-            materialize: { _ in
-                guard let data = materialize() else { return .missing }
-                return .data(data)
-            }
-        )
-        guard !Task.isCancelled else { return .cancelled }
-        return result
-    }
 }

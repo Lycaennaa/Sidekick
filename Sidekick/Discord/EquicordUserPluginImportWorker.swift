@@ -131,11 +131,6 @@ nonisolated enum EquicordUserPluginImportWorker {
     }
 
     @discardableResult
-    static func removeEntry(atParent parentURL: URL, named name: String) throws -> Bool {
-        try EquicordUserPluginFileSystem.removeEntry(atParent: parentURL, named: name)
-    }
-
-    @discardableResult
     static func removeEntry(parentDescriptor: Int32, name: String) throws -> Bool {
         try EquicordUserPluginFileSystem.removeEntry(parentDescriptor: parentDescriptor, name: name)
     }
