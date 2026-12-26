@@ -332,6 +332,11 @@ struct ToolsSettingSearchEntry: Equatable, Hashable {
             description: "Choose an existing .ben3 file for Finder. If none is selected, Sidekick uses its cached model or downloads one on first use."
         ),
         ToolsSettingSearchEntry(
+            title: "ML Models",
+            page: .mlModels,
+            description: "Download, pause, or stop background removal (BEN3) and voice isolation models, and choose their quantization."
+        ),
+        ToolsSettingSearchEntry(
             title: "Selection Counts",
             page: .selection,
             description: "Choose which local counts appear beside a text selection."

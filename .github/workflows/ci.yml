@@ -4,8 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -64,7 +62,6 @@ jobs:
           set -euo pipefail
           sh scripts/fetch-clearurls-rules.sh --force
           xcodegen generate --spec project.yml
-          test -f Sidekick.xcodeproj/project.pbxproj
 
       - name: Validate Swift package lockfile and build-time client ID
         shell: bash
@@ -104,8 +101,6 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/derived-data" \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages" \
             -parallel-testing-enabled NO \
-            -skip-testing:sidekickTests/ClipboardImagePreviewIntegrationTests/testDefaultDependenciesOpenARealImageInPreview \
-            -skip-testing:sidekickTests/ClipboardImagePreviewIntegrationTests/testDefaultFallbackOpensRealImage \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             test

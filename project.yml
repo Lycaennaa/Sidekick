@@ -141,9 +141,8 @@ targets:
           ENABLE_TESTABILITY: YES
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG $(inherited)"
-          SWIFT_COMPILATION_MODE: incremental
         Release:
-          SWIFT_COMPILATION_MODE: incremental
+          ENABLE_TESTABILITY: NO
   sidekickFinderSyncExtension:
     type: app-extension
     platform: macOS
@@ -256,6 +255,10 @@ targets:
       - path: Sidekick/System/FinderKeyboardShortcutTranslation.swift
       - path: Sidekick/System/FinderFocusDispositionReader.swift
       - path: Sidekick/App/AppSettings.swift
+      - path: Sidekick/App/MLModelLibrary.swift
+      - path: Sidekick/App/ModelQuants.swift
+      - path: Sidekick/App/ModelDownloadControl.swift
+      - path: Sidekick/App/VoiceIsolationModelLibrary.swift
       - path: Sidekick/App/AppSettings+FeatureAvailability.swift
       - path: Sidekick/App/AppSettings+AppLauncher.swift
       - path: Sidekick/Launcher
@@ -286,6 +289,8 @@ targets:
       - path: Sidekick/App/KeybindsSettingsView.swift
       - path: Sidekick/App/MusicSettingsView.swift
       - path: Sidekick/App/FinderSettingsView.swift
+      - path: Sidekick/App/MLModelsSettingsView.swift
+      - path: Sidekick/App/MLModelsSettingsView+Downloads.swift
       - path: Sidekick/App/AndroidSettingsView.swift
       - path: Sidekick/App/PermissionsSettingsView.swift
       - path: Sidekick/App/AppSettings+TextSelection.swift
