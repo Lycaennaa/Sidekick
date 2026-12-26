@@ -12,20 +12,20 @@ final class PermissionsSettingsViewTests: XCTestCase {
         let view = PermissionsSettingsView()
 
         let screenRecordingStatusLabel = try XCTUnwrap(
-            findView(NSTextField.self, identifier: "Permissions.ScreenRecording.Status", in: view)
+            SettingsViewTestSupport.find(NSTextField.self, identifier: "Permissions.ScreenRecording.Status", in: view)
         )
         let notificationStatusLabel = try XCTUnwrap(
-            findView(NSTextField.self, identifier: "Permissions.Notifications.Status", in: view)
+            SettingsViewTestSupport.find(NSTextField.self, identifier: "Permissions.Notifications.Status", in: view)
         )
 
         let inputMonitoringStatusLabel = try XCTUnwrap(
-            findView(NSTextField.self, identifier: "Permissions.InputMonitoring.Status", in: view)
+            SettingsViewTestSupport.find(NSTextField.self, identifier: "Permissions.InputMonitoring.Status", in: view)
         )
         let notificationDetailLabel = try XCTUnwrap(
-            findView(NSTextField.self, identifier: "Permissions.Notifications.Detail", in: view)
+            SettingsViewTestSupport.find(NSTextField.self, identifier: "Permissions.Notifications.Detail", in: view)
         )
         let inputMonitoringDetailLabel = try XCTUnwrap(
-            findView(NSTextField.self, identifier: "Permissions.InputMonitoring.Detail", in: view)
+            SettingsViewTestSupport.find(NSTextField.self, identifier: "Permissions.InputMonitoring.Detail", in: view)
         )
         XCTAssertEqual(screenRecordingStatusLabel.stringValue, screenRecordingAllowed ? "Allowed" : "Not Allowed")
         XCTAssertEqual(notificationStatusLabel.stringValue, "Checking…")
@@ -36,36 +36,36 @@ final class PermissionsSettingsViewTests: XCTestCase {
         XCTAssertTrue(inputMonitoringDetailLabel.stringValue.contains("Auto Quit"))
 
         let requestScreenRecordingButton = try XCTUnwrap(
-            findView(NSButton.self, identifier: "Permissions.ScreenRecording.Request", in: view)
+            SettingsViewTestSupport.find(NSButton.self, identifier: "Permissions.ScreenRecording.Request", in: view)
         )
         let requestNotificationButton = try XCTUnwrap(
-            findView(NSButton.self, identifier: "Permissions.Notifications.Request", in: view)
+            SettingsViewTestSupport.find(NSButton.self, identifier: "Permissions.Notifications.Request", in: view)
         )
 
         let inputMonitoringRequestButton = try XCTUnwrap(
-            findView(NSButton.self, identifier: "Permissions.InputMonitoring.Request", in: view)
+            SettingsViewTestSupport.find(NSButton.self, identifier: "Permissions.InputMonitoring.Request", in: view)
         )
         let screenRecordingSettingsButton = try XCTUnwrap(
-            findView(NSButton.self, identifier: "Permissions.ScreenRecording.Settings", in: view)
+            SettingsViewTestSupport.find(NSButton.self, identifier: "Permissions.ScreenRecording.Settings", in: view)
         )
         let notificationSettingsButton = try XCTUnwrap(
-            findView(NSButton.self, identifier: "Permissions.Notifications.Settings", in: view)
+            SettingsViewTestSupport.find(NSButton.self, identifier: "Permissions.Notifications.Settings", in: view)
         )
 
         let inputMonitoringSettingsButton = try XCTUnwrap(
-            findView(NSButton.self, identifier: "Permissions.InputMonitoring.Settings", in: view)
+            SettingsViewTestSupport.find(NSButton.self, identifier: "Permissions.InputMonitoring.Settings", in: view)
         )
         let automationStatusLabel = try XCTUnwrap(
-            findView(NSTextField.self, identifier: "Permissions.Automation.Status", in: view)
+            SettingsViewTestSupport.find(NSTextField.self, identifier: "Permissions.Automation.Status", in: view)
         )
         let accessibilityDetailLabel = try XCTUnwrap(
-            findView(NSTextField.self, identifier: "Permissions.Accessibility.Detail", in: view)
+            SettingsViewTestSupport.find(NSTextField.self, identifier: "Permissions.Accessibility.Detail", in: view)
         )
         let automationRequestButton = try XCTUnwrap(
-            findView(NSButton.self, identifier: "Permissions.Automation.Request", in: view)
+            SettingsViewTestSupport.find(NSButton.self, identifier: "Permissions.Automation.Request", in: view)
         )
         let automationSettingsButton = try XCTUnwrap(
-            findView(NSButton.self, identifier: "Permissions.Automation.Settings", in: view)
+            SettingsViewTestSupport.find(NSButton.self, identifier: "Permissions.Automation.Settings", in: view)
         )
         XCTAssertEqual(requestScreenRecordingButton.isEnabled, !screenRecordingAllowed)
         XCTAssertFalse(requestNotificationButton.isEnabled)
@@ -108,7 +108,7 @@ final class PermissionsSettingsViewTests: XCTestCase {
         let newerRefresh = try XCTUnwrap(view.notificationRefreshTask)
         await newerRefresh.value
         let statusLabel = try XCTUnwrap(
-            findView(NSTextField.self, identifier: "Permissions.Notifications.Status", in: view)
+            SettingsViewTestSupport.find(NSTextField.self, identifier: "Permissions.Notifications.Status", in: view)
         )
         XCTAssertEqual(statusLabel.stringValue, "Not Allowed")
 
@@ -129,7 +129,7 @@ final class PermissionsSettingsViewTests: XCTestCase {
         await refreshTask.value
 
         let requestButton = try XCTUnwrap(
-            findView(NSButton.self, identifier: "Permissions.Notifications.Request", in: view)
+            SettingsViewTestSupport.find(NSButton.self, identifier: "Permissions.Notifications.Request", in: view)
         )
         XCTAssertTrue(requestButton.isEnabled)
         let action = try XCTUnwrap(requestButton.action)
@@ -138,7 +138,7 @@ final class PermissionsSettingsViewTests: XCTestCase {
         await requestTask.value
 
         let statusLabel = try XCTUnwrap(
-            findView(NSTextField.self, identifier: "Permissions.Notifications.Status", in: view)
+            SettingsViewTestSupport.find(NSTextField.self, identifier: "Permissions.Notifications.Status", in: view)
         )
         XCTAssertEqual(statusLabel.stringValue, "Allowed")
         XCTAssertFalse(requestButton.isEnabled)
@@ -156,7 +156,7 @@ final class PermissionsSettingsViewTests: XCTestCase {
         let refreshTask = try XCTUnwrap(view.notificationRefreshTask)
         await refreshTask.value
         let requestButton = try XCTUnwrap(
-            findView(NSButton.self, identifier: "Permissions.Notifications.Request", in: view)
+            SettingsViewTestSupport.find(NSButton.self, identifier: "Permissions.Notifications.Request", in: view)
         )
 
         let action = try XCTUnwrap(requestButton.action)
@@ -168,7 +168,7 @@ final class PermissionsSettingsViewTests: XCTestCase {
         await requestTask.value
 
         let statusLabel = try XCTUnwrap(
-            findView(NSTextField.self, identifier: "Permissions.Notifications.Status", in: view)
+            SettingsViewTestSupport.find(NSTextField.self, identifier: "Permissions.Notifications.Status", in: view)
         )
         XCTAssertEqual(statusLabel.stringValue, "Not Requested")
         XCTAssertTrue(requestButton.isEnabled)
@@ -238,21 +238,6 @@ final class PermissionsSettingsViewTests: XCTestCase {
         }
     }
 
-    private func findView<ViewType: NSView>(
-        _ type: ViewType.Type,
-        identifier: String,
-        in view: NSView
-    ) -> ViewType? {
-        if let match = view as? ViewType, match.identifier?.rawValue == identifier {
-            return match
-        }
-        for subview in view.subviews {
-            if let match = findView(type, identifier: identifier, in: subview) {
-                return match
-            }
-        }
-        return nil
-    }
 }
 
 @MainActor

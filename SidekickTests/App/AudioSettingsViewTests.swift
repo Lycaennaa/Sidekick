@@ -12,7 +12,7 @@ final class AudioSettingsViewTests: XCTestCase {
         let menu = NSMenu()
         settings.microphoneToastEnabled = false
         let view = AudioSettingsView(settings: settings, microphoneToastOptionsMenu: menu)
-        let optionsButton = try XCTUnwrap(findButton("Toast Options…", in: view))
+        let optionsButton = try XCTUnwrap(SettingsViewTestSupport.findButton("Toast Options…", in: view))
 
         XCTAssertFalse(optionsButton.isEnabled)
         settings.microphoneToastEnabled = true
@@ -20,15 +20,4 @@ final class AudioSettingsViewTests: XCTestCase {
         XCTAssertTrue(optionsButton.isEnabled)
     }
 
-    private func findButton(_ title: String, in view: NSView) -> NSButton? {
-        if let button = view as? NSButton, button.title == title {
-            return button
-        }
-        for subview in view.subviews {
-            if let button = findButton(title, in: subview) {
-                return button
-            }
-        }
-        return nil
-    }
 }

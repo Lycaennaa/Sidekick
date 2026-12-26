@@ -428,25 +428,6 @@ private final class LazyImagePasteboardProvider: NSObject, NSPasteboardItemDataP
 }
 
 @MainActor
-private final class FailureForFileURLReader: PasteboardFileURLReading {
-    private let failure: PasteboardFileURLReadResult
-    private(set) var injectedFailureCount = 0
-
-    init(failure: PasteboardFileURLReadResult) {
-        self.failure = failure
-    }
-
-    func readFileURLData(
-        from _: NSPasteboardItem,
-        maximumBytes _: Int,
-        timeout _: TimeInterval
-    ) async -> PasteboardFileURLReadResult {
-        injectedFailureCount += 1
-        return failure
-    }
-}
-
-@MainActor
 private final class FixedFileURLReader: PasteboardFileURLReading {
     private let result: PasteboardFileURLReadResult
     private(set) var readCount = 0

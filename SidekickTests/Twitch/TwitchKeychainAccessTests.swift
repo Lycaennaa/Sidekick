@@ -288,23 +288,11 @@ private struct OAuthClientControls {
 @MainActor
 private func makeOAuthClientControls(in view: NSView) throws -> OAuthClientControls {
     OAuthClientControls(
-        clientIDField: try XCTUnwrap(findTextField(in: view, placeholder: "Twitch OAuth client ID")),
-        saveClientIDButton: try XCTUnwrap(findButton(in: view, title: "Save ID")),
-        clearClientIDButton: try XCTUnwrap(findButton(in: view, title: "Use App/Source")),
-        usernameField: try XCTUnwrap(findTextField(in: view, placeholder: "Twitch username"))
+        clientIDField: try XCTUnwrap(SettingsViewTestSupport.findTextField(in: view, placeholder: "Twitch OAuth client ID")),
+        saveClientIDButton: try XCTUnwrap(SettingsViewTestSupport.findButton("Save ID", in: view)),
+        clearClientIDButton: try XCTUnwrap(SettingsViewTestSupport.findButton("Use App/Source", in: view)),
+        usernameField: try XCTUnwrap(SettingsViewTestSupport.findTextField(in: view, placeholder: "Twitch username"))
     )
-}
-
-@MainActor
-private func findTextField(in view: NSView, placeholder: String) -> NSTextField? {
-    if let field = view as? NSTextField, field.placeholderString == placeholder { return field }
-    return view.subviews.lazy.compactMap { findTextField(in: $0, placeholder: placeholder) }.first
-}
-
-@MainActor
-private func findButton(in view: NSView, title: String) -> NSButton? {
-    if let button = view as? NSButton, button.title == title { return button }
-    return view.subviews.lazy.compactMap { findButton(in: $0, title: title) }.first
 }
 
 private struct KeychainPromptControls {
@@ -328,23 +316,23 @@ private func makeKeychainPromptControlSet(
     _ = NSApplication.shared
     let view = TwitchNotificationView(settings: settings, controller: controller)
     view.refresh()
-    let tokenField = try XCTUnwrap(findTextField(in: view, placeholder: "paste Twitch OAuth access token"))
+    let tokenField = try XCTUnwrap(SettingsViewTestSupport.findTextField(in: view, placeholder: "paste Twitch OAuth access token"))
     tokenField.stringValue = "queued-token"
-    let oauthClientIDField = try XCTUnwrap(findTextField(in: view, placeholder: "Twitch OAuth client ID"))
+    let oauthClientIDField = try XCTUnwrap(SettingsViewTestSupport.findTextField(in: view, placeholder: "Twitch OAuth client ID"))
     oauthClientIDField.stringValue = "new-client-id"
     view.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: tokenField))
     view.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: oauthClientIDField))
     let controls = KeychainPromptControls(
         view: view,
         tokenField: tokenField,
-        saveTokenButton: try XCTUnwrap(findButton(in: view, title: "Save Token")),
+        saveTokenButton: try XCTUnwrap(SettingsViewTestSupport.findButton("Save Token", in: view)),
         oauthClientIDField: oauthClientIDField,
-        saveClientIDButton: try XCTUnwrap(findButton(in: view, title: "Save ID")),
-        clearClientIDButton: try XCTUnwrap(findButton(in: view, title: "Use App/Source")),
-        usernameField: try XCTUnwrap(findTextField(in: view, placeholder: "Twitch username")),
-        getOAuthTokenButton: try XCTUnwrap(findButton(in: view, title: "Get Token from Twitch")),
-        browserFallbackButton: try XCTUnwrap(findButton(in: view, title: "Use Browser Fallback")),
-        testNotificationButton: try XCTUnwrap(findButton(in: view, title: "Send Test Notification"))
+        saveClientIDButton: try XCTUnwrap(SettingsViewTestSupport.findButton("Save ID", in: view)),
+        clearClientIDButton: try XCTUnwrap(SettingsViewTestSupport.findButton("Use App/Source", in: view)),
+        usernameField: try XCTUnwrap(SettingsViewTestSupport.findTextField(in: view, placeholder: "Twitch username")),
+        getOAuthTokenButton: try XCTUnwrap(SettingsViewTestSupport.findButton("Get Token from Twitch", in: view)),
+        browserFallbackButton: try XCTUnwrap(SettingsViewTestSupport.findButton("Use Browser Fallback", in: view)),
+        testNotificationButton: try XCTUnwrap(SettingsViewTestSupport.findButton("Send Test Notification", in: view))
     )
     XCTAssertTrue(controls.tokenField.isEnabled)
     XCTAssertTrue(controls.saveTokenButton.isEnabled)
