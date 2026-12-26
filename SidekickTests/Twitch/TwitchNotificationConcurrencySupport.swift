@@ -1,19 +1,20 @@
 import Foundation
 
 actor PendingQueryGate {
-    private var continuation: CheckedContinuation<Set<String>, Never>?
+    private var waiters: [CheckedContinuation<Set<String>, Never>] = []
 
     var hasWaiter: Bool {
-        continuation != nil
+        !waiters.isEmpty
     }
 
     func wait() async -> Set<String> {
-        await withCheckedContinuation { continuation = $0 }
+        await withCheckedContinuation { waiters.append($0) }
     }
 
     func resume(with identifiers: Set<String>) {
-        continuation?.resume(returning: identifiers)
-        continuation = nil
+        let pending = waiters
+        waiters.removeAll()
+        for waiter in pending { waiter.resume(returning: identifiers) }
     }
 }
 
@@ -40,41 +41,39 @@ final class TokenStorage: @unchecked Sendable {
 }
 
 actor AsyncGate {
-    private var continuation: CheckedContinuation<Void, Never>?
-    private var waiterReady: CheckedContinuation<Void, Never>?
+    private var continuations: [CheckedContinuation<Void, Never>] = []
+    private var waiterReadyContinuations: [CheckedContinuation<Void, Never>] = []
     private var isOpen = false
 
     var hasWaiter: Bool {
-        continuation != nil
+        !continuations.isEmpty
     }
 
     func waitUntilWaiterAttached() async {
-        guard continuation == nil, !isOpen else { return }
-        await withCheckedContinuation { continuation in
-            waiterReady = continuation
-        }
+        guard continuations.isEmpty, !isOpen else { return }
+        await withCheckedContinuation { waiterReadyContinuations.append($0) }
     }
 
     func wait() async {
-        if isOpen {
-            isOpen = false
-            return
-        }
+        if isOpen { return }
         await withCheckedContinuation { continuation in
-            self.continuation = continuation
-            waiterReady?.resume()
-            waiterReady = nil
+            continuations.append(continuation)
+            let ready = waiterReadyContinuations
+            waiterReadyContinuations.removeAll()
+            for readyContinuation in ready { readyContinuation.resume() }
         }
     }
 
     func open() {
-        if let continuation {
-            continuation.resume()
-            self.continuation = nil
-        } else {
+        if continuations.isEmpty {
             isOpen = true
-            waiterReady?.resume()
-            waiterReady = nil
+            let ready = waiterReadyContinuations
+            waiterReadyContinuations.removeAll()
+            for readyContinuation in ready { readyContinuation.resume() }
+        } else {
+            let pending = continuations
+            continuations.removeAll()
+            for continuation in pending { continuation.resume() }
         }
     }
 }
