@@ -42,7 +42,6 @@ final class AutoQuitPreferencesTests: XCTestCase {
     }
 
     private func makeDefaults() throws -> (name: String, defaults: UserDefaults) {
-        let name = "AutoQuitPreferencesTests.\(UUID().uuidString)"
-        return (name, try XCTUnwrap(UserDefaults(suiteName: name)))
+        try AutoQuitTestSupport.isolatedDefaults(named: "AutoQuitPreferencesTests")
     }
 }

@@ -236,7 +236,7 @@ final class ClipboardToastPreviewTests: XCTestCase {
     }
 
     func testConfiguredApplicationIsUsedWhenItExists() throws {
-        let directory = makeTemporaryDirectory()
+        let directory = makeTemporaryDirectory(named: "ClipboardToastPreviewTests")
         try FileManager.default.createDirectory(
             at: directory,
             withIntermediateDirectories: true
@@ -277,7 +277,7 @@ final class ClipboardToastPreviewTests: XCTestCase {
     }
 
     func testStaleOpenFailureDoesNotPresentFailureToast() async throws {
-        let directory = makeTemporaryDirectory()
+        let directory = makeTemporaryDirectory(named: "ClipboardToastPreviewTests")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let sourceURL = directory.appendingPathComponent("source.png")
@@ -338,17 +338,6 @@ final class ClipboardToastPreviewTests: XCTestCase {
             [.posixPermissions: 0o755],
             ofItemAtPath: executableURL.path
         )
-    }
-
-    private func makeTemporaryDirectory() -> URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent(
-                ".kilo-tmp/ClipboardToastPreviewTests.\(UUID().uuidString)",
-                isDirectory: true
-            )
     }
 
     private func writeText(_ text: String, to pasteboard: NSPasteboard) {

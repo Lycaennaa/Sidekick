@@ -315,9 +315,5 @@ private func terminatePreviewApplication(_ application: NSRunningApplication) as
 
 @MainActor
 private func makeSettings() -> AppSettings {
-    let suiteName = "ClipboardImagePreviewOpenerTests.\(UUID().uuidString)"
-    guard let defaults = UserDefaults(suiteName: suiteName) else {
-        preconditionFailure("Unable to create test defaults suite")
-    }
-    return AppSettings(defaults: defaults)
+    makeSettings(suiteName: "ClipboardImagePreviewIntegrationTests")
 }

@@ -10,7 +10,7 @@ final class ClipboardExcludedApplicationsViewTests: XCTestCase {
         let view = ClipboardExcludedApplicationsView(settings: AppSettings(defaults: defaults))
         let rowsStack = try XCTUnwrap(findExclusionRowsStack(in: view))
         XCTAssertTrue(rowsStack.isHidden, "exclusion rows should be hidden until expanded")
-        XCTAssertNotNil(findTextField(
+        XCTAssertNotNil(SettingsViewTestSupport.findTextField(
             "Hide the toast when the app that caused the copy is one of these.",
             in: view
         ))
@@ -32,11 +32,4 @@ final class ClipboardExcludedApplicationsViewTests: XCTestCase {
         return nil
     }
 
-    private func findTextField(_ value: String, in view: NSView) -> NSTextField? {
-        if let field = view as? NSTextField, field.stringValue == value { return field }
-        for subview in view.subviews {
-            if let field = findTextField(value, in: subview) { return field }
-        }
-        return nil
-    }
 }

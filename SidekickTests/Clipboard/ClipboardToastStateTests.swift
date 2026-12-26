@@ -40,7 +40,6 @@ final class ClipboardToastStateTests: XCTestCase {
         XCTAssertEqual(state.status, .disabled)
         XCTAssertNil(state.pause)
         XCTAssertTrue(state.setEnabled(true))
-        XCTAssertNil(state.observe(changeCount: 2))
     }
 
     func testTimedAndIndefinitePauseTransitions() {

@@ -19,7 +19,7 @@ final class ClipboardAutoDeleteSettingsViewTests: XCTestCase {
             onCleanMarkdownNow: {},
         )
         let slider = try XCTUnwrap(
-            findControl(
+            SettingsViewTestSupport.find(
                 NSSlider.self,
                 identifier: NSUserInterfaceItemIdentifier("ClipboardConversionAutoDeleteMinutes"),
                 in: view
@@ -34,10 +34,10 @@ final class ClipboardAutoDeleteSettingsViewTests: XCTestCase {
         }
         XCTAssertTrue(NSApplication.shared.sendAction(delayAction, to: slider.target, from: slider))
         XCTAssertEqual(settings.clipboardImageConversionAutoDeleteMinutes, 17)
-        XCTAssertNotNil(findTextField("Delete after 17 minutes", in: view))
+        XCTAssertNotNil(SettingsViewTestSupport.findTextField("Delete after 17 minutes", in: view))
 
         let autoDeleteSwitch = try XCTUnwrap(
-            findControl(
+            SettingsViewTestSupport.find(
                 NSSwitch.self,
                 identifier: NSUserInterfaceItemIdentifier("AutoDeleteConvertedClipboard"),
                 in: view
@@ -83,19 +83,19 @@ final class ClipboardAutoDeleteSettingsViewTests: XCTestCase {
             clipboardToastStatus: { isPaused ? .paused : .active },
             onCleanMarkdownNow: { cleanCount += 1 }
         )
-        let pausePopup = try XCTUnwrap(findPopup(withTitles: ["15 Minutes", "1 Hour", "Until Resumed"], in: view))
+        let pausePopup = try XCTUnwrap(SettingsViewTestSupport.findPopup(withTitles: ["15 Minutes", "1 Hour", "Until Resumed"], in: view))
         pausePopup.selectItem(at: 2)
         guard let action = pausePopup.action else { return XCTFail("Pause popup has no action") }
         XCTAssertTrue(NSApplication.shared.sendAction(action, to: pausePopup.target, from: pausePopup))
         XCTAssertEqual(pauses.count, 1)
         XCTAssertNil(pauses[0])
-        let resumeButton = try XCTUnwrap(findButton("Resume clipboard toasts", in: view))
+        let resumeButton = try XCTUnwrap(SettingsViewTestSupport.findButton("Resume clipboard toasts", in: view))
         XCTAssertTrue(resumeButton.isEnabled)
         guard let resumeAction = resumeButton.action else { return XCTFail("Resume button has no action") }
         XCTAssertTrue(NSApplication.shared.sendAction(resumeAction, to: resumeButton.target, from: resumeButton))
         XCTAssertEqual(resumeCount, 1)
         XCTAssertFalse(resumeButton.isEnabled)
-        let cleanButton = try XCTUnwrap(findButton("Clean Markdown Clipboard Now", in: view))
+        let cleanButton = try XCTUnwrap(SettingsViewTestSupport.findButton("Clean Markdown Clipboard Now", in: view))
         guard let cleanAction = cleanButton.action else { return XCTFail("Clean button has no action") }
         XCTAssertTrue(NSApplication.shared.sendAction(cleanAction, to: cleanButton.target, from: cleanButton))
         XCTAssertEqual(cleanCount, 1)
@@ -121,7 +121,7 @@ final class ClipboardAutoDeleteSettingsViewTests: XCTestCase {
         )
         XCTAssertEqual(disclosure.title, "▸")
         let pausePopup = try XCTUnwrap(
-            findPopup(withTitles: ["15 Minutes", "1 Hour", "Until Resumed"], in: view),
+            SettingsViewTestSupport.findPopup(withTitles: ["15 Minutes", "1 Hour", "Until Resumed"], in: view),
             "Pause popup is missing"
         )
         XCTAssertTrue(
@@ -129,7 +129,7 @@ final class ClipboardAutoDeleteSettingsViewTests: XCTestCase {
             "Pause controls must be hidden while collapsed"
         )
         XCTAssertTrue(
-            findButton("Resume clipboard toasts", in: view)?.superview?.isHidden ?? true,
+            SettingsViewTestSupport.findButton("Resume clipboard toasts", in: view)?.superview?.isHidden ?? true,
             "Resume button must be hidden while collapsed"
         )
 
@@ -180,7 +180,7 @@ final class ClipboardAutoDeleteSettingsViewTests: XCTestCase {
             onCleanMarkdownNow: {}
         )
         // The saved-but-not-running entry is listed, checked on, and toggling it off persists.
-        let savedSwitch = try XCTUnwrap(findSwitch("com.example.saved", in: view))
+        let savedSwitch = try XCTUnwrap(SettingsViewTestSupport.findSwitch("com.example.saved", in: view))
         XCTAssertEqual(savedSwitch.state, .on)
         savedSwitch.state = .off
         guard let action = savedSwitch.action else {
@@ -190,51 +190,4 @@ final class ClipboardAutoDeleteSettingsViewTests: XCTestCase {
         XCTAssertFalse(AppSettings(defaults: defaults).excludedToastApplicationBundleIdentifiers.contains("com.example.saved"))
     }
 
-    private func findSwitch(_ identifier: String, in view: NSView) -> NSSwitch? {
-        if let switchView = view as? NSSwitch, switchView.identifier?.rawValue == identifier {
-            return switchView
-        }
-        for subview in view.subviews {
-            if let switchView = findSwitch(identifier, in: subview) { return switchView }
-        }
-        return nil
-    }
-
-    private func findPopup(withTitles titles: [String], in view: NSView) -> NSPopUpButton? {
-        if let popup = view as? NSPopUpButton, popup.itemTitles == titles { return popup }
-        for subview in view.subviews {
-            if let popup = findPopup(withTitles: titles, in: subview) { return popup }
-        }
-        return nil
-    }
-
-    private func findButton(_ title: String, in view: NSView) -> NSButton? {
-        if let button = view as? NSButton, button.title == title { return button }
-        for subview in view.subviews {
-            if let button = findButton(title, in: subview) { return button }
-        }
-        return nil
-    }
-
-    private func findControl<Control: NSView>(
-        _ type: Control.Type,
-        identifier: NSUserInterfaceItemIdentifier,
-        in view: NSView
-    ) -> Control? {
-        if let match = view as? Control, match.identifier == identifier { return match }
-        for subview in view.subviews {
-            if let match = findControl(type, identifier: identifier, in: subview) {
-                return match
-            }
-        }
-        return nil
-    }
-
-    private func findTextField(_ value: String, in view: NSView) -> NSTextField? {
-        if let field = view as? NSTextField, field.stringValue == value { return field }
-        for subview in view.subviews {
-            if let field = findTextField(value, in: subview) { return field }
-        }
-        return nil
-    }
 }

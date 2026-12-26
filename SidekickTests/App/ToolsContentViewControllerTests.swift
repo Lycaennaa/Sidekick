@@ -17,12 +17,12 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         let sidebar = ToolsSidebarViewController(settings: AppSettings(defaults: defaults))
         sidebar.onSelection = { pageHost.select($0) }
         sidebar.loadViewIfNeeded()
-        let tableView = try XCTUnwrap(findView(NSTableView.self, in: sidebar.view))
+        let tableView = try XCTUnwrap(SettingsViewTestSupport.find(NSTableView.self, in: sidebar.view))
         XCTAssertEqual(ToolsSettingsPage.twitch.title, "Twitch")
         XCTAssertEqual(ToolsSettingsPage.tunables.title, "Tunables")
         XCTAssertEqual(ToolsSettingsPage.permissions.title, "Permissions")
         XCTAssertEqual(ToolsSettingsPage.selection.title, "Selection")
-        let sidebarScrollView = try XCTUnwrap(findView(NSScrollView.self, in: sidebar.view))
+        let sidebarScrollView = try XCTUnwrap(SettingsViewTestSupport.find(NSScrollView.self, in: sidebar.view))
         XCTAssertTrue(sidebarScrollView.hasVerticalScroller)
         XCTAssertEqual(tableView.rowHeight, 36, "sidebar rows stay compact")
         XCTAssertEqual(tableView.intercellSpacing.height, 2, "sidebar rows stay compact")
@@ -81,50 +81,9 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         XCTAssertEqual(createdPages.last, .clipboard)
     }
     func testSelectingSettingsPagesShowsSelectionAndAndroidControls() throws {
-        let suiteName = "SelectionSettingsPageTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let settings = AppSettings(defaults: defaults)
-        let store = MacArtifactCleanupStore(
-            defaults: defaults,
-            volumeIdentityAt: { _ in nil },
-            folderEnrollmentSupported: { _, _ in false }
-        )
-        let controller = ToolsContentViewController(
-            settings: settings,
-            twitchNotificationController: makeController(
-                settings: settings,
-                authenticate: { _ in throw CancellationError() },
-                followedStreams: { _ in [] },
-                sleeper: TwitchSleepClient(sleep: { _ in })
-            ),
-            autoQuitController: AutoQuitController(
-                preferences: AutoQuitPreferences(defaults: defaults)
-            ),
-            onScreenshotShortcutChange: { _ in true },
-            onScreenshotShortcutRecordingChanged: { _ in },
-            onAppLauncherShortcutChange: { _ in true },
-            onAppLauncherShortcutRecordingChanged: { _ in },
-            onClipboardHistoryShortcutChange: { _ in true },
-            onClipboardHistoryShortcutRecordingChanged: { _ in },
-            onClipboardImageConversionShortcutChange: { _ in true },
-            onClipboardImageConversionShortcutRecordingChanged: { _ in },
-            onCleanMarkdownShortcutChange: { _ in true },
-            onCleanMarkdownShortcutRecordingChanged: { _ in },
-            onClipboardHistoryDirectPasteChange: { _ in },
-            isClipboardHistoryPermissionGranted: { true },
-            onOpenClipboardHistoryPermissionSettings: {},
-            onPauseClipboardToasts: { _ in },
-            onResumeClipboardToasts: {},
-            clipboardToastStatus: { nil },
-            onCleanMarkdownNow: {},
-            clearURLsClipboardAvailable: false,
-            microphoneToastOptionsMenu: NSMenu(),
-            outputVolumeMenu: NSMenu(),
-            macArtifactCleanupStore: store,
-            macArtifactCleanupCoordinator: MacArtifactCleanupCoordinator(store: store),
-            onCaptureScreenshot: {}
-        )
+        let harness = try makeHarness(suiteName: "SelectionSettingsPageTests.\(UUID().uuidString)")
+        defer { harness.defaults.removePersistentDomain(forName: harness.suiteName) }
+        let controller = harness.controller
 
         controller.loadViewIfNeeded()
         controller.select(.selection)
@@ -133,8 +92,8 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         let selectionPage = try XCTUnwrap(
             controller.view.subviews.first(where: { $0.identifier?.rawValue == "Selection" })
         )
-        XCTAssertNotNil(findTextField("Selection Counts", in: selectionPage))
-        let rootStack = try XCTUnwrap(findView(NSStackView.self, in: selectionPage))
+        XCTAssertNotNil(SettingsViewTestSupport.findTextField("Selection Counts", in: selectionPage))
+        let rootStack = try XCTUnwrap(SettingsViewTestSupport.find(NSStackView.self, in: selectionPage))
         let nestedStacks = rootStack.arrangedSubviews.compactMap { $0 as? NSStackView }
         let actionStack = try XCTUnwrap(
             nestedStacks.first { $0.identifier?.rawValue == "TextSelection.ActionPreferences" }
@@ -155,7 +114,7 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         let reopenedSelectionPage = try XCTUnwrap(
             controller.view.subviews.first { $0.identifier?.rawValue == "Selection" }
         )
-        let reopenedRootStack = try XCTUnwrap(findView(NSStackView.self, in: reopenedSelectionPage))
+        let reopenedRootStack = try XCTUnwrap(SettingsViewTestSupport.find(NSStackView.self, in: reopenedSelectionPage))
         let reopenedNestedStacks = reopenedRootStack.arrangedSubviews.compactMap { $0 as? NSStackView }
         let reopenedApplicationStack = try XCTUnwrap(
             reopenedNestedStacks.first { $0.identifier?.rawValue == "TextSelection.RunningApplications" }
@@ -166,13 +125,18 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         let androidPage = try XCTUnwrap(
             controller.view.subviews.first(where: { $0.identifier?.rawValue == "Android" })
         )
-        XCTAssertNotNil(findTextField("Android SDK path", in: androidPage))
+        XCTAssertNotNil(SettingsViewTestSupport.findTextField("Android SDK path", in: androidPage))
     }
 
-    func testClosingToolsWindowReleasesScreenshotSaveSettingsView() throws {
-        let suiteName = "ToolsWindowCloseTests.\(UUID().uuidString)"
+    private struct Harness {
+        let suiteName: String
+        let defaults: UserDefaults
+        let settings: AppSettings
+        let controller: ToolsContentViewController
+    }
+
+    private func makeHarness(suiteName: String) throws -> Harness {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
         let settings = AppSettings(defaults: defaults)
         let store = MacArtifactCleanupStore(
             defaults: defaults,
@@ -214,6 +178,19 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
             macArtifactCleanupCoordinator: MacArtifactCleanupCoordinator(store: store),
             onCaptureScreenshot: {}
         )
+        return Harness(
+            suiteName: suiteName,
+            defaults: defaults,
+            settings: settings,
+            controller: controller
+        )
+    }
+
+    func testClosingToolsWindowReleasesScreenshotSaveSettingsView() throws {
+        let harness = try makeHarness(suiteName: "ToolsWindowCloseTests.\(UUID().uuidString)")
+        defer { harness.defaults.removePersistentDomain(forName: harness.suiteName) }
+        let controller = harness.controller
+
         let weakView = try loadScreenshotSaveSettingsViewWeakly(in: controller)
         XCTAssertNotNil(weakView.view)
 
@@ -243,9 +220,9 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         clipboardView.frame = NSRect(x: 0, y: 0, width: 700, height: 600)
         clipboardView.layoutSubtreeIfNeeded()
 
-        let heading = try XCTUnwrap(findTextField("Clipboard", in: clipboardView))
-        let section = try XCTUnwrap(findTextField("Clipboard tools", in: clipboardView))
-        let firstTool = try XCTUnwrap(findTextField("Convert clipboard images", in: clipboardView))
+        let heading = try XCTUnwrap(SettingsViewTestSupport.findTextField("Clipboard", in: clipboardView))
+        let section = try XCTUnwrap(SettingsViewTestSupport.findTextField("Clipboard tools", in: clipboardView))
+        let firstTool = try XCTUnwrap(SettingsViewTestSupport.findTextField("Convert clipboard images", in: clipboardView))
         XCTAssertEqual(heading.alignment, .left)
         XCTAssertEqual(section.alignment, .left)
         XCTAssertEqual(firstTool.alignment, .left)
@@ -275,7 +252,7 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         )
         let formats = ClipboardImageFormat.availableForEncoding
         let expectedTitles = formats.map(\.displayName)
-        let formatPopup = try XCTUnwrap(findPopup(withTitles: expectedTitles, in: clipboardView))
+        let formatPopup = try XCTUnwrap(SettingsViewTestSupport.findPopup(withTitles: expectedTitles, in: clipboardView))
 
         XCTAssertEqual(formatPopup.itemTitles, expectedTitles)
         let selectedFormat = try XCTUnwrap(formats.last)
@@ -298,19 +275,19 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
             "\(Int(($0 * 100).rounded()))%"
         }
         let clipboardQuality = try XCTUnwrap(
-            findComboBox(withIdentifier: "Clipboard image quality percentage", in: view)
+            SettingsViewTestSupport.findComboBox(withIdentifier: "Clipboard image quality percentage", in: view)
         )
         let screenshotQuality = try XCTUnwrap(
-            findComboBox(withIdentifier: "Screenshot image quality percentage", in: view)
+            SettingsViewTestSupport.findComboBox(withIdentifier: "Screenshot image quality percentage", in: view)
         )
         let utilityToastDuration = try XCTUnwrap(
-            findComboBox(withIdentifier: "Utility toast duration in seconds", in: view)
+            SettingsViewTestSupport.findComboBox(withIdentifier: "Utility toast duration in seconds", in: view)
         )
         let twitchToastDuration = try XCTUnwrap(
-            findComboBox(withIdentifier: "Twitch toast duration in seconds", in: view)
+            SettingsViewTestSupport.findComboBox(withIdentifier: "Twitch toast duration in seconds", in: view)
         )
         let twitchPollFrequency = try XCTUnwrap(
-            findComboBox(withIdentifier: "Twitch poll frequency in seconds", in: view)
+            SettingsViewTestSupport.findComboBox(withIdentifier: "Twitch poll frequency in seconds", in: view)
         )
 
         XCTAssertEqual(comboTitles(clipboardQuality), qualityOptions)
@@ -348,18 +325,6 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         XCTAssertEqual(settings.twitchPollInterval, 30)
     }
 
-    private func findPopup(withTitles titles: [String], in view: NSView) -> NSPopUpButton? {
-        if let popup = view as? NSPopUpButton, popup.itemTitles == titles {
-            return popup
-        }
-        for subview in view.subviews {
-            if let popup = findPopup(withTitles: titles, in: subview) {
-                return popup
-            }
-        }
-        return nil
-    }
-
     func testSidebarSearchShowsSettingResults() throws {
         _ = NSApplication.shared
         let suiteName = "SidebarSearchTests.\(UUID().uuidString)"
@@ -369,8 +334,8 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         var selected: [ToolsSettingsPage] = []
         sidebar.onSelection = { selected.append($0) }
         sidebar.loadViewIfNeeded()
-        let searchField = try XCTUnwrap(findView(NSSearchField.self, in: sidebar.view))
-        let tableView = try XCTUnwrap(findView(NSTableView.self, in: sidebar.view))
+        let searchField = try XCTUnwrap(SettingsViewTestSupport.find(NSSearchField.self, in: sidebar.view))
+        let tableView = try XCTUnwrap(SettingsViewTestSupport.find(NSTableView.self, in: sidebar.view))
 
         searchField.stringValue = "filename template"
         guard let action = searchField.action, let target = searchField.target else {
@@ -380,7 +345,7 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         NSApp.sendAction(action, to: target, from: searchField)
         XCTAssertEqual(sidebar.numberOfRows(in: tableView), 1)
         let cell = try XCTUnwrap(sidebar.tableView(tableView, viewFor: nil, row: 0) as? NSTableCellView)
-        XCTAssertNil(findView(NSButton.self, in: cell))
+        XCTAssertNil(SettingsViewTestSupport.find(NSButton.self, in: cell))
 
         tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         XCTAssertEqual(selected.last, .screenshots)
@@ -393,25 +358,13 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let sidebar = ToolsSidebarViewController(settings: AppSettings(defaults: defaults))
         sidebar.loadViewIfNeeded()
-        let searchField = try XCTUnwrap(findView(NSSearchField.self, in: sidebar.view))
-        let tableView = try XCTUnwrap(findView(NSTableView.self, in: sidebar.view))
+        let searchField = try XCTUnwrap(SettingsViewTestSupport.find(NSSearchField.self, in: sidebar.view))
+        let tableView = try XCTUnwrap(SettingsViewTestSupport.find(NSTableView.self, in: sidebar.view))
 
         searchField.stringValue = "zzz-no-such-setting"
         NSApp.sendAction(searchField.action!, to: searchField.target, from: searchField)
 
         XCTAssertEqual(sidebar.numberOfRows(in: tableView), 0)
-    }
-
-    private func findComboBox(withIdentifier identifier: String, in view: NSView) -> NSComboBox? {
-        if let comboBox = view as? NSComboBox, comboBox.identifier?.rawValue == identifier {
-            return comboBox
-        }
-        for subview in view.subviews {
-            if let match = findComboBox(withIdentifier: identifier, in: subview) {
-                return match
-            }
-        }
-        return nil
     }
 
     private func comboTitles(_ comboBox: NSComboBox) -> [String] {
@@ -428,18 +381,6 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         )
     }
 
-    private func findTextField(_ value: String, in view: NSView) -> NSTextField? {
-        if let field = view as? NSTextField, field.stringValue == value {
-            return field
-        }
-        for subview in view.subviews {
-            if let field = findTextField(value, in: subview) {
-                return field
-            }
-        }
-        return nil
-    }
-
     private func loadScreenshotSaveSettingsViewWeakly(
         in controller: ToolsContentViewController
     ) throws -> WeakScreenshotSaveSettingsReference {
@@ -447,11 +388,10 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
             controller.loadViewIfNeeded()
             controller.select(.screenshots)
             return WeakScreenshotSaveSettingsReference(
-                try XCTUnwrap(findView(ScreenshotSaveSettingsView.self, in: controller.view))
+                try XCTUnwrap(SettingsViewTestSupport.find(ScreenshotSaveSettingsView.self, in: controller.view))
             )
         }
     }
-
 
     @MainActor
     private final class WeakScreenshotSaveSettingsReference {
@@ -462,11 +402,4 @@ final class ToolsContentViewControllerTests: TwitchNotificationControllerTestSup
         }
     }
 
-    private func findView<ViewType: NSView>(_ type: ViewType.Type, in view: NSView) -> ViewType? {
-        if let match = view as? ViewType { return match }
-        for subview in view.subviews {
-            if let match = findView(type, in: subview) { return match }
-        }
-        return nil
-    }
 }

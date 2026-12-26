@@ -67,8 +67,8 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         XCTAssertTrue(containsText("Voice isolation", in: page, exact: false))
         XCTAssertTrue(containsText(MLModelLibrary.displayPath, in: page, exact: false))
 
-        let backgroundRemoval = try XCTUnwrap(findSwitch(identifier: "finderBackgroundRemoval", in: page))
-        let voiceIsolation = try XCTUnwrap(findSwitch(identifier: "finderVoiceIsolation", in: page))
+        let backgroundRemoval = try XCTUnwrap(SettingsViewTestSupport.findSwitch("finderBackgroundRemoval", in: page))
+        let voiceIsolation = try XCTUnwrap(SettingsViewTestSupport.findSwitch("finderVoiceIsolation", in: page))
         XCTAssertEqual(backgroundRemoval.state, .on)
         XCTAssertEqual(voiceIsolation.state, .on)
 
@@ -99,7 +99,7 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         let page = try XCTUnwrap(
             harness.controller.view.subviews.first { $0.identifier?.rawValue == ToolsSettingsPage.features.title }
         )
-        let rootStack = try XCTUnwrap(findView(NSStackView.self, in: page))
+        let rootStack = try XCTUnwrap(SettingsViewTestSupport.find(NSStackView.self, in: page))
         // Toggle rows are the root stack's horizontal rows; each row's
         // labels stack holds a semibold 14pt title as its first child.
         let titles: [String] = rootStack.arrangedSubviews.compactMap { row in
@@ -149,13 +149,6 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         XCTAssertFalse(containsText("Clipboard history shortcut", in: featuresPage))
     }
 
-    private func findView<ViewType: NSView>(_ type: ViewType.Type, in view: NSView) -> ViewType? {
-        if let match = view as? ViewType { return match }
-        for subview in view.subviews {
-            if let match = findView(type, in: subview) { return match }
-        }
-        return nil
-    }
     func testFeatureAvailabilitySwitchesHideTabsAndCanBeReenabled() throws {
         _ = NSApplication.shared
         let harness = try makeHarness()
@@ -302,7 +295,7 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
     }
 
     private func sidebarPageTitles(in sidebar: ToolsSidebarViewController) throws -> [String] {
-        let tableView = try XCTUnwrap(findView(NSTableView.self, in: sidebar.view))
+        let tableView = try XCTUnwrap(SettingsViewTestSupport.find(NSTableView.self, in: sidebar.view))
         return try (0..<sidebar.numberOfRows(in: tableView)).compactMap { row in
             guard let cell = sidebar.tableView(tableView, viewFor: nil, row: row) as? NSTableCellView,
                   let title = cell.textField?.stringValue, !title.isEmpty else {
@@ -427,13 +420,6 @@ final class FeaturesSettingsViewTests: TwitchNotificationControllerTestSupport {
         return root.subviews.contains { containsText(text, in: $0, exact: exact) }
     }
 
-    private func findSwitch(identifier: String, in root: NSView) -> NSSwitch? {
-        if let featureSwitch = root as? NSSwitch,
-           featureSwitch.identifier?.rawValue == identifier {
-            return featureSwitch
-        }
-        return root.subviews.compactMap { findSwitch(identifier: identifier, in: $0) }.first
-    }
 
 }
 

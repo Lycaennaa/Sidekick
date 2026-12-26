@@ -4,9 +4,6 @@ import XCTest
 @MainActor
 final class AutoQuitControllerTests: XCTestCase {
 
-
-
-
     func testCombinedRuleChangeQueuesPollAfterInFlightInspection() async throws {
         let (suiteName, defaults) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -65,7 +62,6 @@ final class AutoQuitControllerTests: XCTestCase {
         XCTAssertEqual(platform.interactionMonitorInstallCount, 0)
     }
 
-
     func testNewWindowlessAppWaitsForVisibleWindowThenItsClosure() async throws {
         let (suiteName, defaults) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -103,7 +99,6 @@ final class AutoQuitControllerTests: XCTestCase {
         XCTAssertEqual(platform.quitRequests, [pid])
         controller.stop()
     }
-
 
     func testLaunchAtLoginStateReadsRegisteredServiceInsteadOfPersistedMirror() throws {
         let (suiteName, defaults) = try makeDefaults()
@@ -277,23 +272,14 @@ final class AutoQuitControllerTests: XCTestCase {
         XCTAssertEqual(platform.quitRequests, [pid])
     }
 
-
-    private func runEventTrackingRunLoop(until deadline: Date) {
-        _ = RunLoop.main.run(mode: .eventTracking, before: deadline)
-    }
-
     private func firstEligibleRunningApplication() throws -> NSRunningApplication {
-        guard let application = MacAutoQuitPlatform().runningApplications().first else {
-            throw XCTSkip("No eligible regular app is running in this test host.")
-        }
-        return application
+        try AutoQuitTestSupport.firstEligibleRunningApplication()
     }
 
     private var suiteName: String { "AutoQuitControllerTests.\(UUID().uuidString)" }
 
     private func makeDefaults() throws -> (name: String, defaults: UserDefaults) {
-        let name = "AutoQuitControllerTests.\(UUID().uuidString)"
-        return (name, try XCTUnwrap(UserDefaults(suiteName: name)))
+        try AutoQuitTestSupport.isolatedDefaults(named: "AutoQuitControllerTests")
     }
 }
 

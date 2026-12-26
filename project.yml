@@ -26,11 +26,6 @@ settings:
     SWIFT_VERSION: "6.0"
     SIDEKICK_FINDER_IMAGE_REQUESTS_APP_GROUP_ID: "$(TeamIdentifierPrefix)com.lycaennaa.sidekick.finder"
 
-  configs:
-    Debug:
-      SWIFT_COMPILATION_MODE: incremental
-    Release:
-      SWIFT_COMPILATION_MODE: incremental
 
 targets:
   sidekick:

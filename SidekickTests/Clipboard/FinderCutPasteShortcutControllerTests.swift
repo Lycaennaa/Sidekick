@@ -221,15 +221,7 @@ final class FinderCutPasteShortcutControllerTests: XCTestCase {
     }
 
     private func makeTemporaryDirectory() throws -> URL {
-        let repositoryRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let directory = repositoryRoot
-            .appendingPathComponent("build/test-tmp", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
+        try makeBuildTemporaryDirectory()
     }
 }
 @MainActor

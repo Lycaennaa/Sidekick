@@ -452,14 +452,10 @@ final class AutoQuitLifecycleTests: XCTestCase {
 
 
     private func firstEligibleRunningApplication() throws -> NSRunningApplication {
-        guard let application = MacAutoQuitPlatform().runningApplications().first else {
-            throw XCTSkip("No eligible regular app is running in this test host.")
-        }
-        return application
+        try AutoQuitTestSupport.firstEligibleRunningApplication()
     }
 
     private func makeDefaults() throws -> (name: String, defaults: UserDefaults) {
-        let name = "AutoQuitLifecycleTests.\(UUID().uuidString)"
-        return (name, try XCTUnwrap(UserDefaults(suiteName: name)))
+        try AutoQuitTestSupport.isolatedDefaults(named: "AutoQuitLifecycleTests")
     }
 }
