@@ -28,11 +28,6 @@ enum FinderIntegrationSettings {
         )
     }
 
-    /// Backward-compatible call for the master integration toggle.
-    nonisolated     static func postSettingsChangedNotification(isEnabled: Bool) {
-        postSettingsChangedNotification(forKey: enabledKey, isEnabled: isEnabled)
-    }
-
     /// The enabled value for the named feature key, if the
     /// notification carries one. Unkeyed notifications (none in
     /// production) return nil so caches cannot be clobbered.
