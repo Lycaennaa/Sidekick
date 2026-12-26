@@ -65,7 +65,7 @@ enum EquicordUserPluginScanner {
     nonisolated static let readChunkSize = 64 * 1024
 
     nonisolated static func isWatchableDirectory(at url: URL) -> Bool {
-        fileType(at: url.standardizedFileURL) == S_IFDIR
+        EquicordUserPluginFileSystem.fileType(at: url.standardizedFileURL) == S_IFDIR
     }
 
     nonisolated static func scan(
@@ -103,9 +103,9 @@ enum EquicordUserPluginScanner {
 
             while let (directoryURL, depth) = pendingDirectories.popLast() {
                 if Task.isCancelled { throw CancellationError() }
-                guard fileType(at: directoryURL) == S_IFDIR else { continue }
+                guard EquicordUserPluginFileSystem.fileType(at: directoryURL) == S_IFDIR else { continue }
 
-                if hasEntryPoint(in: directoryURL) {
+                if EquicordUserPluginFileSystem.hasEntryPoint(in: directoryURL) {
                     let name = directoryURL.lastPathComponent
                     if isSafePluginName(name) {
                         candidatesByPath[directoryURL.path] = EquicordUserPluginCandidate(
@@ -127,7 +127,7 @@ enum EquicordUserPluginScanner {
                         throw EquicordUserPluginStoreError.scanLimitExceeded(root.path)
                     }
                     totalEntriesVisited += 1
-                    if fileType(at: childURL) == S_IFDIR {
+                    if EquicordUserPluginFileSystem.fileType(at: childURL) == S_IFDIR {
                         pendingDirectories.append((childURL.standardizedFileURL, depth + 1))
                     }
                 }
@@ -148,7 +148,7 @@ enum EquicordUserPluginScanner {
         return EquicordUserPluginScanResult(candidates: candidates, managedSHA256ByName: managedHashes)
     }
     nonisolated private static func normalizedWatchedRoots(_ roots: [URL]) -> [URL] {
-        let directories = roots.map(\.standardizedFileURL).filter { fileType(at: $0) == S_IFDIR }
+        let directories = roots.map(\.standardizedFileURL).filter { EquicordUserPluginFileSystem.fileType(at: $0) == S_IFDIR }
         let ordered = directories.sorted {
             if $0.pathComponents.count != $1.pathComponents.count {
                 return $0.pathComponents.count < $1.pathComponents.count
@@ -157,7 +157,7 @@ enum EquicordUserPluginScanner {
         }
         var selected = [URL]()
         for root in ordered where !selected.contains(where: {
-            $0.path == root.path || containsPath($0.path, root.path)
+            $0.path == root.path || EquicordUserPluginFileSystem.containsPath($0.path, root.path)
         }) {
             selected.append(root)
         }
@@ -259,26 +259,6 @@ enum EquicordUserPluginScanner {
             totalBytesHashed: &totalBytesHashed,
             totalEntriesVisited: &totalEntriesVisited
         )
-    }
-
-    nonisolated private static func hasEntryPoint(in directoryURL: URL) -> Bool {
-        ["index.ts", "index.tsx"].contains { name in
-            fileType(at: directoryURL.appendingPathComponent(name)) == S_IFREG
-        }
-    }
-
-    nonisolated private static func fileType(at url: URL) -> mode_t? {
-        guard let info = fileInfo(at: url) else { return nil }
-        return info.st_mode & S_IFMT
-    }
-
-    nonisolated private static func fileInfo(at url: URL) -> stat? {
-        var info = stat()
-        guard lstat(url.path, &info) == 0 else { return nil }
-        return info
-    }
-    nonisolated private static func containsPath(_ parent: String, _ child: String) -> Bool {
-        child.hasPrefix(parent.hasSuffix("/") ? parent : parent + "/")
     }
 
 }

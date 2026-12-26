@@ -370,7 +370,6 @@ extension ClipboardToastPayloadPipeline {
     private func processStablePasteboardPayload(_ operation: PayloadOperation) async {
         guard isValid(operation) else { return }
         let suppressesToast = ClipboardPayloadClassifier.shouldSuppressToast(items: operation.items)
-        guard isValid(operation) else { return }
         guard !suppressesToast else {
             clearCurrentToast()
             return
