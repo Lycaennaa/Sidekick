@@ -58,10 +58,6 @@ final class FinderCutPasteTransactionCoordinator {
         self.pendingPasteEvents = FinderCutPastePendingPasteEventQueue(eventPoster: pendingPasteEventPoster)
     }
 
-    var hasPendingCut: Bool {
-        shortcutPolicy.hasPendingCut
-    }
-
     var isWaitingForFinderCopy: Bool {
         shortcutPolicy.isWaitingForFinderCopy
     }

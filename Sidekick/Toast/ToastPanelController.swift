@@ -353,17 +353,6 @@ extension ToastPanelController {
         )
     }
 
-    static func summarySize(for label: NSTextField, maximumSize: CGSize) -> CGSize {
-        ToastContentLayout.summarySize(for: label, maximumSize: maximumSize)
-    }
-
-    static func displayedIconSize(hasIcon: Bool, showsImagePreview: Bool) -> CGFloat {
-        ToastContentLayout.displayedIconSize(
-            hasIcon: hasIcon,
-            showsImagePreview: showsImagePreview
-        )
-    }
-
     private func layoutContent(size: CGSize) {
         contentLayout.layout(
             size: size,
