@@ -116,14 +116,14 @@ extension AppLauncherPanelController {
     }
 
     @objc private func reuseCalculatorQuery(_ sender: NSMenuItem) {
-        guard let query = sender.representedObject as? String else { return }
-        searchField.stringValue = query
-        isShowingCalculatorHistory = false
-        updateResults()
-        panel.makeFirstResponder(searchField)
+        applyCalculatorQuery(from: sender)
     }
 
     @objc private func swapCalculatorUnits(_ sender: NSMenuItem) {
+        applyCalculatorQuery(from: sender)
+    }
+
+    private func applyCalculatorQuery(from sender: NSMenuItem) {
         guard let query = sender.representedObject as? String else { return }
         searchField.stringValue = query
         isShowingCalculatorHistory = false
