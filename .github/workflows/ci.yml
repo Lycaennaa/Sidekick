@@ -25,43 +25,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select and report toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(uname -s)" = Darwin
-          if [ -n "${XCODE_DEVELOPER_DIR:-}" ]; then
-            export DEVELOPER_DIR="$XCODE_DEVELOPER_DIR"
-            printf 'DEVELOPER_DIR=%s\n' "$XCODE_DEVELOPER_DIR" >> "$GITHUB_ENV"
-          fi
-          xcode-select --print-path
-          xcode_version="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
-          XCODE_VERSION="$xcode_version" python3 - <<'PY'
-          import os
-          import re
+      - name: Set up macOS toolchain
+        uses: ./.github/actions/setup-macos-toolchain
+        with:
+          report-xcode-select-path: true
+          report-python-version: true
 
-          version = tuple(int(part) for part in re.findall(r"\d+", os.environ["XCODE_VERSION"])[:2])
-          if version < (16, 4):
-              raise SystemExit(f"Xcode 16.4 or later required; found {os.environ['XCODE_VERSION']}")
-          PY
-          xcodebuild -version
-          swift --version
-          python3 --version
 
-      - name: Install XcodeGen
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
-          fi
 
-      - name: Fetch ClearURLs build resource and generate Xcode project
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh scripts/fetch-clearurls-rules.sh --force
-          xcodegen generate --spec project.yml
 
       - name: Validate Swift package lockfile and build-time client ID
         shell: bash
