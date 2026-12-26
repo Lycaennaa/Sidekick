@@ -22,8 +22,8 @@ final class TwitchDeliveryOwner {
     }
 
     private let dependencies: Dependencies
-    private let scheduler: TwitchNotificationScheduler
-    private let scope: TwitchNotificationScheduler.Scope
+    let scheduler: TwitchNotificationScheduler
+    let scope: TwitchNotificationScheduler.Scope
 
     init(
         dependencies: Dependencies,
@@ -39,13 +39,6 @@ final class TwitchDeliveryOwner {
         scope = scheduler.makeScope()
     }
 
-    var pendingIdentifierCount: Int {
-        scheduler.pendingIdentifierCount(for: scope)
-    }
-
-    var isCleanupMonitorRunning: Bool {
-        scheduler.isCleanupMonitorRunning
-    }
 
     func activate(generation: UInt64) {
         scheduler.activate(generation: generation, scope: scope)
@@ -98,9 +91,6 @@ final class TwitchDeliveryOwner {
         scheduler.cancel(scope: scope)
     }
 
-    func reconcilePendingNotifications() async {
-        await scheduler.reconcilePendingNotifications(for: scope)
-    }
 
     private func deliverIndividuals(
         _ streams: [TwitchFollowedStream],

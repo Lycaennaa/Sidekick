@@ -59,7 +59,6 @@ final class TwitchPollingOwner {
         }
     }
 
-    typealias StatusHandler = @MainActor @Sendable (Status) -> Void
     typealias GenerationStatusHandler = @MainActor @Sendable (Status, UInt64) -> Void
     typealias CurrentStreamsHandler = @MainActor @Sendable ([TwitchFollowedStream], UInt64) -> Void
     typealias FollowedChannelsHandler = @MainActor @Sendable ([TwitchFollowedChannel]?, UInt64) -> Void
@@ -130,23 +129,6 @@ final class TwitchPollingOwner {
 
     var isRunning: Bool {
         task != nil
-    }
-
-    @discardableResult
-    func start(
-        token: String,
-        onStatus: @escaping StatusHandler,
-        onStreams: @escaping StreamsHandler,
-        onCurrentStreams: CurrentStreamsHandler? = nil,
-        onFollowedChannels: FollowedChannelsHandler? = nil
-    ) -> UInt64 {
-        start(
-            token: token,
-            onStatusWithGeneration: { status, _ in onStatus(status) },
-            onStreams: onStreams,
-            onCurrentStreams: onCurrentStreams,
-            onFollowedChannels: onFollowedChannels
-        )
     }
 
     @discardableResult

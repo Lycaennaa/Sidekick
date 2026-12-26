@@ -10,8 +10,6 @@ final class TwitchTokenOwner {
     }
 
     enum StorageError: Error {
-        case read
-        case write
         case delete
     }
 

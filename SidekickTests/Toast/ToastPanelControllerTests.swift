@@ -7,12 +7,12 @@ final class ToastPanelControllerTests: XCTestCase {
     func testSummarySizeWrapsCopiedCommandWithoutChangingText() {
         let text = "Sidekick % buildxcodeprojv2 xcode build --scheme sidekick"
         let label = summaryLabel(text)
-        let singleLineHeight = ToastPanelController.summarySize(
+        let singleLineHeight = ToastContentLayout.summarySize(
             for: summaryLabel("Text"),
             maximumSize: CGSize(width: 360, height: 318)
         ).height
 
-        let size = ToastPanelController.summarySize(
+        let size = ToastContentLayout.summarySize(
             for: label,
             maximumSize: CGSize(width: 360, height: 318)
         )
@@ -27,7 +27,7 @@ final class ToastPanelControllerTests: XCTestCase {
         let text = String(repeating: "\u{FDFA}", count: 320)
         let label = summaryLabel(text)
 
-        let size = ToastPanelController.summarySize(
+        let size = ToastContentLayout.summarySize(
             for: label,
             maximumSize: CGSize(width: 698, height: 318)
         )
@@ -39,15 +39,15 @@ final class ToastPanelControllerTests: XCTestCase {
 
     func testIconUsesCompactSizeWhileImagePreviewStays192Pixels() {
         XCTAssertEqual(
-            ToastPanelController.displayedIconSize(hasIcon: true, showsImagePreview: false),
+            ToastContentLayout.displayedIconSize(hasIcon: true, showsImagePreview: false),
             96
         )
         XCTAssertEqual(
-            ToastPanelController.displayedIconSize(hasIcon: true, showsImagePreview: true),
+            ToastContentLayout.displayedIconSize(hasIcon: true, showsImagePreview: true),
             192
         )
         XCTAssertEqual(
-            ToastPanelController.displayedIconSize(hasIcon: false, showsImagePreview: true),
+            ToastContentLayout.displayedIconSize(hasIcon: false, showsImagePreview: true),
             0
         )
     }

@@ -110,8 +110,8 @@ enum AppLauncherCalculatorDateTimeParser {
             in: query
         ), let startText = groups[safe: 1],
            let endText = groups[safe: 2],
-           let start = parseClock(startText, locale: locale),
-           let end = parseClock(endText, locale: locale) else {
+           let start = AppLauncherCalculatorClock.parseClock(startText, locale: locale),
+           let end = AppLauncherCalculatorClock.parseClock(endText, locale: locale) else {
             return nil
         }
 
@@ -354,25 +354,6 @@ enum AppLauncherCalculatorDateTimeParser {
             answer: "\(formatter.string(from: date)) · \(context)",
             interpretation: "Calendar calculation using the device time zone",
         )
-    }
-
-    private static func parseClock(_ value: String, locale: Locale) -> (hour: Int, minute: Int)? {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        for pattern in ["h:mm a", "h a", "ha"] {
-            formatter.dateFormat = pattern
-            guard let date = formatter.date(from: value.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-                continue
-            }
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
-            let components = calendar.dateComponents([.hour, .minute], from: date)
-            if let hour = components.hour, let minute = components.minute {
-                return (hour, minute)
-            }
-        }
-        return nil
     }
 
     private static func durationUnit(matching alias: String) -> DurationUnit? {

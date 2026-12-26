@@ -32,17 +32,6 @@ final class ClipboardExcludedApplicationsViewTests: XCTestCase {
         return nil
     }
 
-    private func findStack(withAccessibilityLabel label: String, in view: NSView) -> NSStackView? {
-        if let button = view as? NSButton, button.accessibilityLabel() == label,
-           let stack = view.superview as? NSStackView {
-            return stack
-        }
-        for subview in view.subviews {
-            if let found = findStack(withAccessibilityLabel: label, in: subview) { return found }
-        }
-        return nil
-    }
-
     private func findTextField(_ value: String, in view: NSView) -> NSTextField? {
         if let field = view as? NSTextField, field.stringValue == value { return field }
         for subview in view.subviews {

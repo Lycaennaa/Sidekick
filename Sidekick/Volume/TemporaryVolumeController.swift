@@ -80,7 +80,7 @@ final class TemporaryVolumeController {
         startDelay: TimeInterval,
         duration: TimeInterval
     ) -> Bool {
-        guard isValidDuration(startDelay), isValidDuration(duration), startDelay > 0 else {
+        guard TemporaryVolumeDuration.isValidInterval(startDelay), TemporaryVolumeDuration.isValidInterval(duration), startDelay > 0 else {
             report(.invalidDuration)
             return false
         }
@@ -121,7 +121,7 @@ final class TemporaryVolumeController {
 
     @discardableResult
     func mute(deviceID: AudioDeviceID, for duration: TimeInterval) -> Bool {
-        guard isValidDuration(duration) else {
+        guard TemporaryVolumeDuration.isValidInterval(duration) else {
             report(.invalidDuration)
             return false
         }
@@ -341,10 +341,6 @@ final class TemporaryVolumeController {
 
     private func report(_ error: TemporaryVolumeError) {
         onFailure?(error)
-    }
-
-    private func isValidDuration(_ duration: TimeInterval) -> Bool {
-        TemporaryVolumeDuration.isValidInterval(duration)
     }
 
     private static func matches(_ lhs: Float32, _ rhs: Float32) -> Bool {

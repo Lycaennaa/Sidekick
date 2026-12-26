@@ -247,8 +247,8 @@ final class FinderCutPastePendingPasteEventQueue {
             flags.remove(.maskAlternate)
         case .move:
             flags.insert(.maskAlternate)
-        case .cancel:
-            return
+        default:
+            break
         }
         replay.flags = flags
         replay.setIntegerValueField(.eventSourceUserData, value: Self.replayEventMarker)

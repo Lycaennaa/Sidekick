@@ -111,7 +111,7 @@ enum AppLauncherCalculatorTimeZoneParser {
         ), let timeText = groups[safe: 1],
            let sourceName = groups[safe: 2],
            let targetName = groups[safe: 3],
-           let clock = parseClock(timeText, locale: locale) else {
+           let clock = AppLauncherCalculatorClock.parseClock(timeText, locale: locale, allows24Hour: true) else {
             return nil
         }
 
@@ -174,25 +174,6 @@ enum AppLauncherCalculatorTimeZoneParser {
                 ?? zone.identifier.replacingOccurrences(of: "_", with: " ")
             return ZoneMatch(zone: zone, label: label)
         }
-    }
-
-    private static func parseClock(_ value: String, locale: Locale) -> (hour: Int, minute: Int)? {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        for pattern in ["h:mm a", "h a", "ha", "H:mm", "H"] {
-            formatter.dateFormat = pattern
-            guard let date = formatter.date(from: value.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-                continue
-            }
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
-            let components = calendar.dateComponents([.hour, .minute], from: date)
-            if let hour = components.hour, let minute = components.minute {
-                return (hour, minute)
-            }
-        }
-        return nil
     }
 
     private static func date(

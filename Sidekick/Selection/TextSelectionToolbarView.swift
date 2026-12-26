@@ -320,7 +320,7 @@ final class TextSelectionToolbarSurfaceView: NSView {
         )
 
         if caretPlacement == .above {
-            appendTopCaret(to: path, tipX: tipX, edgeY: bodyRect.maxY, tipY: bounds.maxY - 0.5)
+            appendCaret(to: path, tipX: tipX, edgeY: bodyRect.maxY, tipY: bounds.maxY - 0.5, pointingDown: false)
         }
 
         path.line(to: CGPoint(x: bodyRect.maxX - radius, y: bodyRect.maxY))
@@ -333,42 +333,28 @@ final class TextSelectionToolbarSurfaceView: NSView {
         )
 
         if caretPlacement == .below {
-            appendBottomCaret(to: path, tipX: tipX, edgeY: bodyRect.minY, tipY: 0.5)
+            appendCaret(to: path, tipX: tipX, edgeY: bodyRect.minY, tipY: 0.5, pointingDown: true)
         }
 
         path.close()
         return path
     }
 
-    private func appendTopCaret(
+    private func appendCaret(
         to path: NSBezierPath,
         tipX: CGFloat,
         edgeY: CGFloat,
-        tipY: CGFloat
+        tipY: CGFloat,
+        pointingDown: Bool
     ) {
         let half = Self.caretHalfWidth
-        path.line(to: CGPoint(x: tipX - half, y: edgeY))
-        path.line(to: CGPoint(x: tipX - 1.2, y: tipY - 1.1))
+        let sign: CGFloat = pointingDown ? 1 : -1
+        path.line(to: CGPoint(x: tipX + sign * half, y: edgeY))
+        path.line(to: CGPoint(x: tipX + sign * 1.2, y: tipY + sign * 1.1))
         path.curve(
-            to: CGPoint(x: tipX + 1.2, y: tipY - 1.1),
+            to: CGPoint(x: tipX - sign * 1.2, y: tipY + sign * 1.1),
             controlPoint: CGPoint(x: tipX, y: tipY)
         )
-        path.line(to: CGPoint(x: tipX + half, y: edgeY))
-    }
-
-    private func appendBottomCaret(
-        to path: NSBezierPath,
-        tipX: CGFloat,
-        edgeY: CGFloat,
-        tipY: CGFloat
-    ) {
-        let half = Self.caretHalfWidth
-        path.line(to: CGPoint(x: tipX + half, y: edgeY))
-        path.line(to: CGPoint(x: tipX + 1.2, y: tipY + 1.1))
-        path.curve(
-            to: CGPoint(x: tipX - 1.2, y: tipY + 1.1),
-            controlPoint: CGPoint(x: tipX, y: tipY)
-        )
-        path.line(to: CGPoint(x: tipX - half, y: edgeY))
+        path.line(to: CGPoint(x: tipX - sign * half, y: edgeY))
     }
 }

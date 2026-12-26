@@ -22,7 +22,7 @@ final class TwitchPollingOwnerTests: XCTestCase {
         var followedChannelIDs: [String] = []
         owner.start(
             token: "token",
-            onStatus: { statuses.append($0) },
+            onStatusWithGeneration: { status, _ in statuses.append(status) },
             onStreams: { _, _, _ in [] },
             onFollowedChannels: { channels, _ in
                 followedChannelIDs = channels?.map(\.id) ?? []
@@ -58,7 +58,7 @@ final class TwitchPollingOwnerTests: XCTestCase {
 
         owner.start(
             token: "token",
-            onStatus: { statuses.append($0) },
+            onStatusWithGeneration: { status, _ in statuses.append(status) },
             onStreams: { _, _, _ in [] }
         )
 
@@ -97,7 +97,7 @@ final class TwitchPollingOwnerTests: XCTestCase {
 
         owner.start(
             token: "token",
-            onStatus: { statuses.append($0) },
+            onStatusWithGeneration: { status, _ in statuses.append(status) },
             onStreams: { _, _, _ in [] }
         )
         await twitchEventuallyAsync { await permissionGate.hasWaiter }
@@ -135,7 +135,7 @@ final class TwitchPollingOwnerTests: XCTestCase {
 
         owner.start(
             token: "token",
-            onStatus: { statuses.append($0) },
+            onStatusWithGeneration: { status, _ in statuses.append(status) },
             onStreams: { _, _, _ in [] }
         )
 
@@ -173,7 +173,7 @@ final class TwitchPollingOwnerTests: XCTestCase {
 
         owner.start(
             token: session.accessToken,
-            onStatus: { statuses.append($0) },
+            onStatusWithGeneration: { status, _ in statuses.append(status) },
             onStreams: { _, _, _ in [] }
         )
 
@@ -204,7 +204,7 @@ final class TwitchPollingOwnerTests: XCTestCase {
 
         owner.start(
             token: session.accessToken,
-            onStatus: { statuses.append($0) },
+            onStatusWithGeneration: { status, _ in statuses.append(status) },
             onStreams: { _, _, _ in [] }
         )
 
@@ -235,7 +235,7 @@ final class TwitchPollingOwnerTests: XCTestCase {
 
         owner.start(
             token: session.accessToken,
-            onStatus: { statuses.append($0) },
+            onStatusWithGeneration: { status, _ in statuses.append(status) },
             onStreams: { _, _, _ in [] }
         )
 
@@ -274,7 +274,7 @@ final class TwitchPollingOwnerTests: XCTestCase {
 
         owner.start(
             token: session.accessToken,
-            onStatus: { statuses.append($0) },
+            onStatusWithGeneration: { status, _ in statuses.append(status) },
             onStreams: { streams, _, _ in
                 deliveredStreamIDs.append(streams.map(\.id))
                 return []
@@ -312,7 +312,7 @@ final class TwitchPollingOwnerTests: XCTestCase {
 
         owner.start(
             token: "token",
-            onStatus: { statuses.append($0) },
+            onStatusWithGeneration: { status, _ in statuses.append(status) },
             onStreams: { _, _, _ in [] }
         )
         owner.stop()
@@ -350,7 +350,7 @@ final class TwitchPollingOwnerTests: XCTestCase {
         var currentStreamIDs: [[String]] = []
         owner.start(
             token: "token",
-            onStatus: { statuses.append($0) },
+            onStatusWithGeneration: { status, _ in statuses.append(status) },
             onStreams: { streams, _, _ in
                 deliveredStreamIDs.append(streams.map(\.id))
                 return Set(streams.map(\.id))
@@ -410,7 +410,7 @@ final class TwitchPollingOwnerIntervalTests: XCTestCase {
         )
         defer { owner.stop() }
 
-        owner.start(token: "token", onStatus: { _ in }, onStreams: { _, _, _ in [] })
+        owner.start(token: "token", onStatusWithGeneration: { _, _ in }, onStreams: { _, _, _ in [] })
         let firstInterval = await intervalRecorder.next()
         XCTAssertEqual(firstInterval, 45)
 
@@ -462,7 +462,7 @@ final class TwitchPollingOwnerStatusTests: XCTestCase {
 
         owner.start(
             token: session.accessToken,
-            onStatus: { statuses.append($0) },
+            onStatusWithGeneration: { status, _ in statuses.append(status) },
             onStreams: { _, _, _ in [] }
         )
         await twitchEventually { statuses.filter({ $0 == .active(1) }).count >= 3 }

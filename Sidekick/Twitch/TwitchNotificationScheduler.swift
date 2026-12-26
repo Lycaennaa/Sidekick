@@ -41,10 +41,6 @@ final class TwitchNotificationScheduler {
         return scope
     }
 
-    var pendingIdentifierCount: Int {
-        pendingIdentifierCount(for: defaultScope)
-    }
-
     func pendingIdentifierCount(for scope: Scope) -> Int {
         states[scope]?.pendingIdentifiers.count ?? 0
     }
@@ -53,30 +49,8 @@ final class TwitchNotificationScheduler {
         cleanupTask != nil
     }
 
-    func activate(generation: UInt64) {
-        activate(generation: generation, scope: defaultScope)
-    }
-
     func activate(generation: UInt64, scope: Scope) {
         states[scope, default: State(activeGeneration: nil)].activeGeneration = generation
-    }
-
-    @discardableResult
-    func schedule(
-        identifier: String,
-        content: UNNotificationContent,
-        trigger: UNNotificationTrigger? = nil,
-        fallbackContent: UNNotificationContent? = nil,
-        generation: UInt64
-    ) async -> Bool {
-        await schedule(
-            identifier: identifier,
-            content: content,
-            trigger: trigger,
-            fallbackContent: fallbackContent,
-            generation: generation,
-            scope: defaultScope
-        )
     }
 
     @discardableResult
@@ -140,17 +114,6 @@ final class TwitchNotificationScheduler {
 
     func removeScheduledNotification(
         identifier: String,
-        includingDelivered: Bool = true
-    ) {
-        removeScheduledNotification(
-            identifier: identifier,
-            includingDelivered: includingDelivered,
-            scope: defaultScope
-        )
-    }
-
-    func removeScheduledNotification(
-        identifier: String,
         includingDelivered: Bool = true,
         scope: Scope
     ) {
@@ -166,10 +129,6 @@ final class TwitchNotificationScheduler {
         stopCleanupMonitorIfIdle()
     }
 
-    func cancel() {
-        cancel(scope: defaultScope)
-    }
-
     func cancel(scope: Scope) {
         guard var state = states[scope] else { return }
         let identifiers = Array(state.pendingIdentifiers)
@@ -182,10 +141,6 @@ final class TwitchNotificationScheduler {
             notifications.removePending(identifiers)
         }
         stopCleanupMonitorIfIdle()
-    }
-
-    func reconcilePendingNotifications() async {
-        await reconcilePendingNotifications(for: defaultScope)
     }
 
     func reconcilePendingNotifications(for scope: Scope) async {
@@ -204,10 +159,6 @@ final class TwitchNotificationScheduler {
         }
         states[scope] = current
         stopCleanupMonitorIfIdle()
-    }
-
-    func isCurrent(_ generation: UInt64) -> Bool {
-        isCurrent(generation, scope: defaultScope)
     }
 
     func isCurrent(_ generation: UInt64, scope: Scope) -> Bool {

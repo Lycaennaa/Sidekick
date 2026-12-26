@@ -31,7 +31,7 @@ final class TwitchNotificationDeliveryTests: XCTestCase {
         let failedIDs = await delivery.value
         XCTAssertEqual(failedIDs, [])
         XCTAssertEqual(delivered, ["second", "first"])
-        XCTAssertTrue(owner.isCleanupMonitorRunning)
+        XCTAssertTrue(owner.scheduler.isCleanupMonitorRunning)
     }
 
     func testDeliveryRequiresExplicitActivationAndCancelStaysInactive() async {
@@ -93,10 +93,10 @@ final class TwitchNotificationDeliveryTests: XCTestCase {
             ) { _ in }
         }
         _ = await initialDelivery.value
-        XCTAssertEqual(owner.pendingIdentifierCount, 1)
+        XCTAssertEqual(owner.scheduler.pendingIdentifierCount(for: owner.scope), 1)
 
         let reconciliation = Task {
-            await owner.reconcilePendingNotifications()
+            await owner.scheduler.reconcilePendingNotifications(for: owner.scope)
         }
         await twitchEventuallyAsync { await gate.hasWaiter }
 
@@ -108,11 +108,11 @@ final class TwitchNotificationDeliveryTests: XCTestCase {
             ) { _ in }
         }
         _ = await addedDelivery.value
-        XCTAssertEqual(owner.pendingIdentifierCount, 2)
+        XCTAssertEqual(owner.scheduler.pendingIdentifierCount(for: owner.scope), 2)
 
         await gate.resume(with: ["twitch-stream-1-one"])
         await reconciliation.value
-        XCTAssertEqual(owner.pendingIdentifierCount, 2)
+        XCTAssertEqual(owner.scheduler.pendingIdentifierCount(for: owner.scope), 2)
         owner.cancel()
     }
 
@@ -140,30 +140,32 @@ final class TwitchNotificationDeliveryTests: XCTestCase {
                 try await twitchSuspendUntilCancelled()
             })
         )
-        scheduler.activate(generation: 1)
+        let scope = scheduler.makeScope()
+        scheduler.activate(generation: 1, scope: scope)
         let content = UNMutableNotificationContent()
         let scheduled = Task {
             await scheduler.schedule(
                 identifier: "in-flight",
                 content: content,
-                generation: 1
+                generation: 1,
+                scope: scope
             )
         }
 
         await fulfillment(of: [addStarted], timeout: 1)
         let reconciliation = Task {
-            await scheduler.reconcilePendingNotifications()
+            await scheduler.reconcilePendingNotifications(for: scope)
         }
         await twitchEventuallyAsync { await queryGate.hasWaiter }
         await queryGate.open()
         await reconciliation.value
-        XCTAssertEqual(scheduler.pendingIdentifierCount, 1)
+        XCTAssertEqual(scheduler.pendingIdentifierCount(for: scope), 1)
 
         await addGate.open()
         let didSchedule = await scheduled.value
         XCTAssertTrue(didSchedule)
-        XCTAssertEqual(scheduler.pendingIdentifierCount, 1)
-        scheduler.cancel()
+        XCTAssertEqual(scheduler.pendingIdentifierCount(for: scope), 1)
+        scheduler.cancel(scope: scope)
     }
 
     func testDeliveryUsesOneCleanupMonitorAndReconcilesCompleteSet() async {
@@ -184,16 +186,16 @@ final class TwitchNotificationDeliveryTests: XCTestCase {
         source.finish()
         _ = await delivery.value
 
-        XCTAssertEqual(owner.pendingIdentifierCount, 2)
-        XCTAssertTrue(owner.isCleanupMonitorRunning)
+        XCTAssertEqual(owner.scheduler.pendingIdentifierCount(for: owner.scope), 2)
+        XCTAssertTrue(owner.scheduler.isCleanupMonitorRunning)
         notifications.systemPendingIdentifiers = ["twitch-stream-1-two"]
-        await owner.reconcilePendingNotifications()
-        XCTAssertEqual(owner.pendingIdentifierCount, 1)
-        XCTAssertTrue(owner.isCleanupMonitorRunning)
+        await owner.scheduler.reconcilePendingNotifications(for: owner.scope)
+        XCTAssertEqual(owner.scheduler.pendingIdentifierCount(for: owner.scope), 1)
+        XCTAssertTrue(owner.scheduler.isCleanupMonitorRunning)
 
         owner.cancel()
-        XCTAssertEqual(owner.pendingIdentifierCount, 0)
-        XCTAssertFalse(owner.isCleanupMonitorRunning)
+        XCTAssertEqual(owner.scheduler.pendingIdentifierCount(for: owner.scope), 0)
+        XCTAssertFalse(owner.scheduler.isCleanupMonitorRunning)
         XCTAssertEqual(Set(notifications.removedPendingIdentifiers), ["twitch-stream-1-two"])
     }
 

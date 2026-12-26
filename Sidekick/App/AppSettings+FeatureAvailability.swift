@@ -54,7 +54,10 @@ extension AppSettings {
             if !synchronized {
                 NSLog("Could not synchronize Finder integration preference")
             }
-            FinderIntegrationSettings.postSettingsChangedNotification(isEnabled: newValue)
+            FinderIntegrationSettings.postSettingsChangedNotification(
+                forKey: FeatureAvailabilityKey.finderIntegration,
+                isEnabled: newValue
+            )
         }
     }
 
