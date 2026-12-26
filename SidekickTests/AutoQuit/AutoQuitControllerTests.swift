@@ -272,8 +272,6 @@ final class AutoQuitControllerTests: XCTestCase {
         XCTAssertEqual(platform.quitRequests, [pid])
     }
 
-    private var suiteName: String { "AutoQuitControllerTests.\(UUID().uuidString)" }
-
     private func makeDefaults() throws -> (name: String, defaults: UserDefaults) {
         try AutoQuitTestSupport.isolatedDefaults(named: "AutoQuitControllerTests")
     }
