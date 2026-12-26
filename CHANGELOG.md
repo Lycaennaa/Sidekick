@@ -1,6 +1,6 @@
 # Changelog
 
-User-visible changes are listed here. No public release tag exists yet.
+User-visible changes are listed here.
 
 ## Unreleased
 

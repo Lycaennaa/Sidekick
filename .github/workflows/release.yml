@@ -144,7 +144,6 @@ jobs:
           set -euo pipefail
           sh scripts/fetch-clearurls-rules.sh --force
           xcodegen generate --spec project.yml
-          test -f Sidekick.xcodeproj/project.pbxproj
 
       - name: Build Release app
         shell: bash

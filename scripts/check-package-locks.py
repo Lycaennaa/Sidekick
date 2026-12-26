@@ -9,24 +9,20 @@ LOCKFILES = (
 )
 
 
-def normalized_pins(path):
+def validate_lockfile(path):
     try:
         document = json.loads(path.read_text())
     except (OSError, json.JSONDecodeError) as error:
         raise ValueError(f"cannot read {path}: {error}") from error
-
-    pins = []
-    for pin in document.get("pins", []):
-        state = pin.get("state", {})
-        pins.append(
-            (
-                pin.get("identity"),
-                pin.get("location"),
-                state.get("revision"),
-                state.get("version"),
-            )
-        )
-    return tuple(sorted(pins))
+    pins = document.get("pins")
+    if not isinstance(pins, list) or not pins:
+        raise ValueError(f"{path}: no Swift package pins")
+    for pin in pins:
+        if not isinstance(pin, dict) or not pin.get("identity") or not pin.get("location"):
+            raise ValueError(f"{path}: pin missing identity or location: {pin!r}")
+        state = pin.get("state")
+        if not isinstance(state, dict) or not state.get("revision"):
+            raise ValueError(f"{path}: pin {pin.get('identity')!r} missing revision")
 
 
 def main():
@@ -36,7 +32,7 @@ def main():
         return 1
     try:
         for path in LOCKFILES:
-            normalized_pins(path)
+            validate_lockfile(path)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
