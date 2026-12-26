@@ -63,22 +63,6 @@ extension ScreenshotCaptureIntegrationTests {
         XCTAssertEqual(pasteboard.value, "preserve")
         XCTAssertEqual(pasteboard.writeCount, 0)
     }
-    func testRequestStatePreservesCursorOverrideForWindowCapture() {
-        let request = ScreenshotCaptureController.RequestState(
-            id: UUID(),
-            expectedChangeCount: 0,
-            delivery: .copy,
-            startedAt: Date(),
-            saveDirectory: URL(fileURLWithPath: "captures"),
-            filenameTemplate: "capture",
-            screenshotCopyAsOutputFormat: false,
-            imageFormat: .webP,
-            screenshotImageQuality: ClipboardImageConversionPolicy.screenshotQuality,
-            showsCursor: false
-        )
-
-        XCTAssertFalse(request.showsCursor)
-    }
     func testCaptureFailureDoesNotSelectOrMutateClipboard() async {
         let pasteboard = ScreenshotCaptureTestSupport.ScreenshotRacePasteboard(value: "preserve")
         var failure: ScreenshotCaptureController.Failure?

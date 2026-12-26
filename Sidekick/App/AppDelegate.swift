@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var clipboardClearURLsController: ClipboardClearURLsController?
     var finderCutPasteShortcutController: FinderCutPasteShortcutController?
     var finderCloseAndTrashController: FinderCloseAndTrashController?
-    var finderVoiceIsolationActionController = FinderVoiceIsolationActionController()
+    lazy var finderVoiceIsolationActionController = FinderVoiceIsolationActionController(settings: settings)
 
     var finderImageBackgroundRemovalRequestHandler: FinderImageBackgroundRemovalRequestHandler?
     private var finderRequestCleanupTimer: Timer?

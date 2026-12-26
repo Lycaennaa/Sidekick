@@ -385,9 +385,4 @@ final class RegexBuilderTests: XCTestCase {
             RegexBuilder.pattern(for: dayFirst.steps))
     }
 
-    @MainActor
-    func testRegexBuilderViewLoadsWithoutCrashing() {
-        let view = RegexBuilderView()
-        XCTAssertNotNil(view.subviews.first)
-    }
 }

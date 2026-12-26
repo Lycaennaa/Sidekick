@@ -36,6 +36,7 @@ final class FinderCloseAndTrashTests: XCTestCase {
         }
 
         let finderSyncExtension = FinderSyncExtension()
+        finderSyncExtension.integrationEnabledForTesting = true
         let menu = finderSyncExtension.menu(
             for: .contextualMenuForItems,
             targetedURL: applicationURL
@@ -47,6 +48,7 @@ final class FinderCloseAndTrashTests: XCTestCase {
         XCTAssertTrue(menu?.items.allSatisfy { $0.target === finderSyncExtension } ?? false)
 
         let selectedItemExtension = FinderSyncExtension()
+        selectedItemExtension.integrationEnabledForTesting = true
         let selectedItemMenu = selectedItemExtension.menu(
             for: .contextualMenuForItems,
             targetedURL: testDirectory,
@@ -323,7 +325,8 @@ final class FinderCloseAndTrashTests: XCTestCase {
 
     private func fixtureApplicationURL() throws -> URL {
         let url = Bundle(for: Self.self).bundleURL
-            .deletingLastPathComponent()
+            .appendingPathComponent("Contents", isDirectory: true)
+            .appendingPathComponent("Resources", isDirectory: true)
             .appendingPathComponent("musicLaunchFixture.app", isDirectory: true)
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: url.path])

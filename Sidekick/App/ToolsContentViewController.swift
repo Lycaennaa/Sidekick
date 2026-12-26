@@ -50,6 +50,7 @@ final class ToolsContentViewController: NSViewController {
     private weak var androidView: AndroidSettingsView?
     private weak var finderView: FinderSettingsView?
     private weak var musicView: MusicSettingsView?
+    private weak var mlModelsView: MLModelsSettingsView?
     private(set) var selectedPage: ToolsSettingsPage
     private var previousFeatureAvailability: [ToolsSettingsPage: Bool]?
     private var isWindowClosedForPageEviction = false
@@ -292,6 +293,8 @@ final class ToolsContentViewController: NSViewController {
             keybindsView?.refresh()
         case .music:
             musicView?.refresh()
+        case .mlModels:
+            mlModelsView?.refresh()
         case .finder:
             finderView?.refresh()
         case .links:
@@ -307,14 +310,30 @@ final class ToolsContentViewController: NSViewController {
 
     private func makePageView(for page: ToolsSettingsPage) -> NSView? {
         guard page.isAvailable(in: settings) else { return nil }
+        switch page {
+        case .features, .finder, .android, .autoQuit, .music, .mlModels,
+             .twitch, .appearance, .permissions, .tunables:
+            return makeSimplePageView(for: page)
+        case .keybinds: return Self.makeScrollablePage(content: makeKeybindsPageView())
+        case .clipboard: return Self.makeScrollablePage(content: makeClipboardPageView())
+        case .screenshots: return Self.makeScrollablePage(content: makeScreenshotPageView())
+        case .discord: return Self.makeScrollablePage(content: makeDiscordPageView())
+        case .outputVolume: return Self.makeScrollablePage(content: makeOutputVolumePageView())
+        case .selection: return Self.makeScrollablePage(content: makeSelectionPageView())
+        case .macCleanup: return Self.makeScrollablePage(content: makeMacCleanupPageView())
+        case .links: return Self.makeScrollablePage(content: makeLinkRoutingPageView())
+        case .regexBuilder: return Self.makeScrollablePage(content: RegexBuilderView())
+        case .audio: return Self.makeScrollablePage(content: makeAudioPageView())
+        }
+    }
+
+    private func makeSimplePageView(for page: ToolsSettingsPage) -> NSView? {
         let content: NSView
         switch page {
         case .features:
             let view = FeaturesSettingsView(settings: settings)
             featuresView = view
             content = view
-        case .keybinds:
-            content = makeKeybindsPageView()
         case .finder:
             let view = FinderSettingsView(settings: settings)
             finderView = view
@@ -331,21 +350,10 @@ final class ToolsContentViewController: NSViewController {
             let view = MusicSettingsView(settings: settings)
             musicView = view
             content = view
-        case .clipboard:
-            let picker = ClipboardImageOpeningApplicationPickerView(settings: settings)
-            let view = ClipboardSettingsView(
-                settings: settings,
-                imageOpeningApplicationPicker: picker,
-                clearURLsAvailable: clearURLsClipboardAvailable,
-                onPauseClipboardToasts: onPauseClipboardToasts,
-                onResumeClipboardToasts: onResumeClipboardToasts,
-                clipboardToastStatus: clipboardToastStatus,
-                onCleanMarkdownNow: onCleanMarkdownNow
-            )
-            clipboardView = view
+        case .mlModels:
+            let view = MLModelsSettingsView(settings: settings)
+            mlModelsView = view
             content = view
-        case .screenshots:
-            content = makeScreenshotPageView()
         case .twitch:
             let view = TwitchSettingsView(
                 twitchNotificationView: TwitchNotificationView(
@@ -355,44 +363,55 @@ final class ToolsContentViewController: NSViewController {
             )
             twitchView = view
             content = view
-        case .discord:
-            content = makeDiscordPageView()
-        case .audio:
-            let view = AudioSettingsView(
-                settings: settings,
-                microphoneToastOptionsMenu: microphoneToastOptionsMenu
-            )
-            audioView = view
-            content = view
-        case .outputVolume:
-            content = makeOutputVolumePageView()
         case .appearance:
             let view = AppearanceSettingsView(settings: settings)
             appearanceView = view
             content = view
-        case .selection:
-            content = makeSelectionPageView()
         case .permissions:
             let view = PermissionsSettingsView()
             permissionsView = view
             content = view
-        case .macCleanup:
-            content = makeMacCleanupPageView()
         case .tunables:
             let view = TunablesSettingsView(settings: settings)
             tunablesView = view
             content = view
-        case .links:
-            let view = LinkRoutingSettingsView(
-                routingController: linkRoutingController,
-                settings: settings
-            )
-            linkRoutingView = view
-            content = view
-        case .regexBuilder:
-            content = RegexBuilderView()
+        default:
+            return nil
         }
         return Self.makeScrollablePage(content: content)
+    }
+
+    private func makeClipboardPageView() -> NSView {
+        let picker = ClipboardImageOpeningApplicationPickerView(settings: settings)
+        let view = ClipboardSettingsView(
+            settings: settings,
+            imageOpeningApplicationPicker: picker,
+            clearURLsAvailable: clearURLsClipboardAvailable,
+            onPauseClipboardToasts: onPauseClipboardToasts,
+            onResumeClipboardToasts: onResumeClipboardToasts,
+            clipboardToastStatus: clipboardToastStatus,
+            onCleanMarkdownNow: onCleanMarkdownNow
+        )
+        clipboardView = view
+        return view
+    }
+
+    private func makeAudioPageView() -> NSView {
+        let view = AudioSettingsView(
+            settings: settings,
+            microphoneToastOptionsMenu: microphoneToastOptionsMenu
+        )
+        audioView = view
+        return view
+    }
+
+    private func makeLinkRoutingPageView() -> NSView {
+        let view = LinkRoutingSettingsView(
+            routingController: linkRoutingController,
+            settings: settings
+        )
+        linkRoutingView = view
+        return view
     }
 
     private func makeKeybindsPageView() -> NSView {

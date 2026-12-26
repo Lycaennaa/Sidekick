@@ -408,6 +408,11 @@ struct ToolsSettingSearchEntry: Equatable, Hashable {
             title: "Your pattern",
             page: .regexBuilder,
             description: "Choose what kind of piece to add, then press Add piece. The last piece can be repeated with the repeat choices below."
+        ),
+        ToolsSettingSearchEntry(
+            title: "ML Models",
+            page: .mlModels,
+            description: "Choose the background-removal and voice-isolation model variants to download on demand."
         )
     ]
 }

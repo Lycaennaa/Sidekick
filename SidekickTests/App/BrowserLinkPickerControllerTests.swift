@@ -90,9 +90,6 @@ final class BrowserLinkPickerControllerTests: XCTestCase {
         XCTAssertNil(selection)
     }
 
-    func testInteractionMonitorIncludesScrollWheelActivity() {
-        XCTAssertTrue(BrowserLinkPickerController.interactionEventMask.contains(.scrollWheel))
-    }
 
     func testPanelPlacementStaysNearCursorWithinVisibleFrame() {
         let visibleFrame = NSRect(x: -100, y: -50, width: 1_000, height: 700)

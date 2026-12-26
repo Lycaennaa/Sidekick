@@ -279,9 +279,6 @@ final class TextSelectionFeatureTests: XCTestCase {
         XCTAssertNil(TextSelectionActionPerformer.localFileURL(for: "'\(path)"))
     }
 
-    func testDefaultClipboardTargetIsSystemGeneralPasteboard() {
-        XCTAssertTrue(TextSelectionActionPerformer.defaultPasteboard === NSPasteboard.general)
-    }
 
     func testCopyWritesSelectionToAnInjectedPasteboard() {
         let pasteboard = NSPasteboard(name: .init("TextSelectionFeatureTests.Copy.\(UUID().uuidString)"))

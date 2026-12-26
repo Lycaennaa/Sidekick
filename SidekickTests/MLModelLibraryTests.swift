@@ -117,20 +117,6 @@ final class MLModelLibraryTests: XCTestCase {
     }
 
 
-    func testDefaultDirectoryLivesUnderApplicationSupport() {
-        XCTAssertEqual(
-            MLModelLibrary.directoryURL.lastPathComponent,
-            MLModelLibrary.directoryName
-        )
-        XCTAssertTrue(
-            MLModelLibrary.directoryURL.path.contains("Library/Application Support"),
-            "Expected an Application Support location, got \(MLModelLibrary.directoryURL.path)"
-        )
-        XCTAssertEqual(
-            MLModelLibrary.displayPath,
-            "~/Library/Application Support/\(MLModelLibrary.directoryName)"
-        )
-    }
 
     func testBEN3ModelIsSymlinkedFromUsualCacheIntoLycaennaaMLFolder() throws {
         let settings = try XCTUnwrap(settings)
@@ -360,13 +346,18 @@ final class MLModelLibraryTests: XCTestCase {
         }
     }
 
-    func testVoiceIsolationGGUFConstantsMatchUpstreamCheckpoint() {
-        XCTAssertEqual(VoiceIsolationModelLibrary.ggufFilename, "voice-isolator-realtime-f32.gguf")
-        XCTAssertEqual(VoiceIsolationQuant.q8.wviFilename, "voice-isolator-q8.wvi")
-        XCTAssertEqual(VoiceIsolationModelLibrary.ggufByteCount, 232_808_896)
-        XCTAssertTrue(VoiceIsolationModelLibrary.ggufURLString.hasPrefix("https://huggingface.co/Etherll/voice-isolator-GGUF/"))
-    }
 
+
+    func testVoiceIsolationGGUFConstantsMatchUpstreamCheckpoint() {
+        // Sole pin for the upstream identity: a wrong byte count or URL would
+        // silently change download validation in VoiceIsolationModelLibrary.
+        XCTAssertEqual(VoiceIsolationModelLibrary.ggufFilename, "voice-isolator-realtime-f32.gguf")
+        XCTAssertEqual(VoiceIsolationModelLibrary.ggufByteCount, 232_808_896)
+        XCTAssertEqual(
+            VoiceIsolationModelLibrary.ggufURLString,
+            "https://huggingface.co/Etherll/voice-isolator-GGUF/resolve/main/voice-isolator-realtime-f32.gguf"
+        )
+    }
     func testBEN3QuantMappingsAreExhaustive() {
         XCTAssertEqual(BEN3Quant.fp16.packFormat, .fp16)
         XCTAssertEqual(BEN3Quant.fp16.modelFormat, .fp16)

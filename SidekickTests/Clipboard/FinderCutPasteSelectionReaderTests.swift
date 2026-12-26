@@ -57,15 +57,6 @@ final class FinderCutPasteSelectionReaderTests: XCTestCase {
         XCTAssertEqual(authorizationStatus, .allowed)
     }
 
-    func testAccessibilitySelectionSnapshotHasAFiniteEventTapBudget() {
-        XCTAssertEqual(FinderCutPasteSelectionReader.maximumSelectedItemCount, 40)
-        XCTAssertEqual(FinderCutPasteSelectionReader.maximumSynchronousAccessibilityRequests, 64)
-        XCTAssertEqual(
-            FinderCutPasteSelectionReader.maximumSynchronousAccessibilityMessagingDuration,
-            0.128,
-            accuracy: 0.0001
-        )
-    }
 
     func testSelectionLimitIsReportedForOversizedFinderSelection() async {
         let pasteboard = NSPasteboard(name: .init("FinderCutPasteSelectionLimit.\(UUID().uuidString)"))

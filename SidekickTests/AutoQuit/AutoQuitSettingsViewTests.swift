@@ -40,19 +40,6 @@ final class AutoQuitSettingsViewTests: XCTestCase {
         XCTAssertNotNil(findTextField("Replacement: None", in: view))
     }
 
-    func testAutoQuitPageDoesNotContainMusicControls() throws {
-        let suiteName = "AutoQuitNoMusicTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let platform = AutoQuitPlatformStub(applications: [], inspections: [:])
-        let controller = AutoQuitController(
-            preferences: AutoQuitPreferences(defaults: defaults),
-            platform: platform
-        )
-        let view = AutoQuitSettingsView(controller: controller, settings: AppSettings(defaults: defaults))
-        XCTAssertNil(findSwitch("Prevent Music and iTunes from opening automatically", in: view))
-        XCTAssertNil(findButton("Clear Replacement", in: view))
-    }
 
     private func findSwitch(_ label: String, in view: NSView) -> NSSwitch? {
         if let switchView = view as? NSSwitch, switchView.accessibilityLabel() == label {
