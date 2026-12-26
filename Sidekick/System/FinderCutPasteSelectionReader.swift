@@ -50,10 +50,6 @@ nonisolated enum FinderCutPasteSelectionReader {
     private static let finderBundleIdentifier = "com.apple.finder"
     static let maximumSelectedItemCount = 40
     static let maximumSynchronousAccessibilityRequests = FinderAccessibilityMessageBudget.maximumRequests
-    static let accessibilityRequestTimeout = FinderAccessibilityMessageBudget.requestTimeout
-    static var maximumSynchronousAccessibilityMessagingDuration: TimeInterval {
-        Double(maximumSynchronousAccessibilityRequests) * Double(accessibilityRequestTimeout)
-    }
 
     struct CutCapture: Sendable {
         let selection: Result
@@ -80,11 +76,6 @@ nonisolated enum FinderCutPasteSelectionReader {
             await authorizationReader()
         }
         return CutCapture(selection: selection, authorizationTask: authorizationTask)
-    }
-
-    static func readSelectionSynchronously(processIdentifier: pid_t?) -> Result {
-        var budget = FinderAccessibilityMessageBudget()
-        return readSelectionSynchronously(processIdentifier: processIdentifier, budget: &budget)
     }
 
     static func readSelectionSynchronously(

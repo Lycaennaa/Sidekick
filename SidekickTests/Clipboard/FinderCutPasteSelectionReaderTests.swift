@@ -58,6 +58,7 @@ final class FinderCutPasteSelectionReaderTests: XCTestCase {
     }
 
 
+
     func testSelectionLimitIsReportedForOversizedFinderSelection() async {
         let pasteboard = NSPasteboard(name: .init("FinderCutPasteSelectionLimit.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }

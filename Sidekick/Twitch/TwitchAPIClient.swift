@@ -10,7 +10,6 @@ struct TwitchAPIClient: Sendable {
     static let maximumAPIResponseBytes = 4 * 1_048_576
     static let maximumConcurrentImageDownloads = 4
     static let maximumBufferedProfileImageResults = maximumConcurrentImageDownloads * 2
-    static let maximumProfileImageAggregateBytes = maximumProfileImageBytes * maximumConcurrentImageDownloads
     static let maximumProfileImageUsers = maximumPages * pageSize
     static let profileImageRequestTimeout: TimeInterval = 10
     static let profileTestRequestTimeout: TimeInterval = 10
@@ -252,24 +251,6 @@ extension TwitchAPIClient {
             }
             continuation.onTermination = { _ in producer.cancel() }
         }
-    }
-
-    func profileImageData(
-        for userIDs: [String],
-        session: Session
-    ) async throws -> [String: Data] {
-        var images: [String: Data] = [:]
-        var aggregateBytes = 0
-        for try await result in profileImageResults(for: userIDs, session: session) {
-            // Results past the aggregate cap are treated as missing avatars.
-            guard let data = result.data,
-                  data.count <= Self.maximumProfileImageAggregateBytes - aggregateBytes else {
-                continue
-            }
-            images[result.userID] = data
-            aggregateBytes += data.count
-        }
-        return images
     }
 
     func profileImageData(
