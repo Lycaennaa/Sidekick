@@ -301,7 +301,7 @@ final class ToolsContentViewController: NSViewController {
             linkRoutingView?.refresh()
         case .clipboard:
             clipboardView?.refresh()
-        case .screenshots, .audio, .outputVolume, .appearance, .regexBuilder, .mlModels:
+        case .screenshots, .audio, .outputVolume, .appearance, .regexBuilder:
             break
         case .autoQuit:
             autoQuitView?.refresh()
@@ -375,17 +375,6 @@ final class ToolsContentViewController: NSViewController {
             let view = TunablesSettingsView(settings: settings)
             tunablesView = view
             content = view
-        case .links:
-            let view = LinkRoutingSettingsView(
-                routingController: linkRoutingController,
-                settings: settings
-            )
-            linkRoutingView = view
-            content = view
-        case .regexBuilder:
-            content = RegexBuilderView()
-        case .mlModels:
-            content = MLModelsSettingsView(settings: settings)
         default:
             return nil
         }
