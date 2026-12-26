@@ -15,6 +15,27 @@ final class FinderSyncExtension: FIFinderSync {
     // Startup enables integration only after resolving a valid setting.
     private var integrationEnabled = false
     private var hasReceivedSettingsChange = false
+    // Test-only seam: the real extension only flips integration on when it is
+    // the authoritative installation (see init), which the unit-test host
+    // never satisfies. Tests set this to exercise menu/observation logic.
+    #if DEBUG
+    var integrationEnabledForTesting: Bool? {
+        get {
+            integrationEnabledLock.lock()
+            defer { integrationEnabledLock.unlock() }
+            return integrationEnabledForTestingValue
+        }
+        set {
+            integrationEnabledLock.lock()
+            integrationEnabledForTestingValue = newValue
+            integrationEnabled = newValue ?? integrationEnabled
+            integrationEnabledLock.unlock()
+        }
+    }
+    #endif
+    #if DEBUG
+    private var integrationEnabledForTestingValue: Bool?
+    #endif
     private var imageBackgroundRemovalAction: FinderImageBackgroundRemovalFinderAction?
     private var voiceIsolationAction: FinderVoiceIsolationFinderAction?
 
@@ -80,14 +101,22 @@ final class FinderSyncExtension: FIFinderSync {
     }
 
     override func beginObservingDirectory(at url: URL) {
+        #if DEBUG
+        guard Self.isAuthoritativeInstallation() || integrationEnabledForTesting != nil else { return }
+        #else
         guard Self.isAuthoritativeInstallation() else { return }
+        #endif
         observedDirectoriesLock.lock()
         observedDirectories.insert(url.standardizedFileURL)
         observedDirectoriesLock.unlock()
     }
 
     override func endObservingDirectory(at url: URL) {
+        #if DEBUG
+        guard Self.isAuthoritativeInstallation() || integrationEnabledForTesting != nil else { return }
+        #else
         guard Self.isAuthoritativeInstallation() else { return }
+        #endif
         observedDirectoriesLock.lock()
         observedDirectories.remove(url.standardizedFileURL)
         observedDirectoriesLock.unlock()
