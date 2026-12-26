@@ -156,9 +156,6 @@ final class ClipboardImageConversionControllerTests: XCTestCase {
 
         controller.terminate()
         await controller.waitForTerminationCleanup()
-        for _ in 0..<64 {
-            await Task.yield()
-        }
     }
 
     @MainActor

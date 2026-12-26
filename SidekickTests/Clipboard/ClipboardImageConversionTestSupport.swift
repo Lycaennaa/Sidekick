@@ -69,6 +69,37 @@ func temporaryDirectory() throws -> URL {
 }
 
 @MainActor
+func makeSettings(suiteName: String) -> AppSettings {
+    guard let defaults = UserDefaults(suiteName: "\(suiteName).\(UUID().uuidString)") else {
+        preconditionFailure("Unable to create test defaults suite")
+    }
+    return AppSettings(defaults: defaults)
+}
+
+func makeTemporaryDirectory(named suiteName: String) -> URL {
+    URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appendingPathComponent(
+            ".kilo-tmp/\(suiteName).\(UUID().uuidString)",
+            isDirectory: true
+        )
+}
+
+func makeBuildTemporaryDirectory() throws -> URL {
+    let repositoryRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let directory = repositoryRoot
+        .appendingPathComponent("build/test-tmp", isDirectory: true)
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    return directory
+}
+
+@MainActor
 final class GenerationChangingPasteboard: PasteboardAccess {
     private var generation = 1
     private var changeCountReads = 0
