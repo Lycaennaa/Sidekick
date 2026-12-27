@@ -133,6 +133,11 @@ final class WindowScreenshotSelectionTests: XCTestCase {
         }
         panelA.contentView = viewA
         panelB.contentView = viewB
+        // This test exists to prove hover is re-delivered when the
+        // pointer returns to a surface window; with the panels
+        // ordered invisibly the mouseMoved events never reach the
+        // views, so the panels stay visible here. The Session-based
+        // tests above still exercise the invisible ordering.
         panelA.orderFrontRegardless()
         panelB.orderFrontRegardless()
 
@@ -199,7 +204,7 @@ final class WindowScreenshotSelectionTests: XCTestCase {
             selection.close()
             throw XCTSkip("The window picker panel could not be created")
         }
-        panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontInvisibleInTests(makeKey: true)
         if let contentView = panel.contentView {
             _ = panel.makeFirstResponder(contentView)
         }

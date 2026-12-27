@@ -107,8 +107,7 @@ final class ToastPanelController: NSObject {
         panel.invalidateShadow()
 
         if wasVisible {
-            panel.alphaValue = 1
-            panel.orderFrontRegardless()
+            panel.orderFrontInvisibleInTests()
         } else {
             animateIn(to: panel.frame)
         }
@@ -281,6 +280,7 @@ extension ToastPanelController {
         panel.isMovableByWindowBackground = false
         panel.animationBehavior = .none
         panel.contentView = contentView
+        panel.alphaValue = 0
     }
 
     private func configureContent() {
@@ -371,7 +371,9 @@ extension ToastPanelController {
         panel.setFrame(finalFrame, display: true)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
-
+        // In test mode the panel stays ordered (so `isVisible` and
+        // window lookups keep working) but must not paint on screen.
+        guard !SidekickTestMode.isActive else { return }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Self.fadeInDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)

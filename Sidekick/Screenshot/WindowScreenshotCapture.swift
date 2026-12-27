@@ -372,13 +372,21 @@ enum WindowScreenshotSelection {
                 view.onSaveHoveredWindow = { [weak self] in self?.selectHoveredWindow(mode: .saveAndCopy) }
                 view.onCancel = { [weak self] in self?.cancel() }
                 panel.contentView = view
-                panel.orderFrontRegardless()
+                panel.orderFrontInvisibleInTests()
                 return Surface(screenFrame: screenFrame, panel: panel, view: view)
             }
             self.surfaces = surfaces
 
+            // Activation is unconditional: the test host is not the
+            // active app, so `makeKeyAndOrderFront` alone cannot make
+            // the first panel key, and tests drive the picker with
+            // sendEvent. The host itself does no feature work under
+            // SIDEKICK_TEST_MODE; the helper below only stops the
+            // panel painting in test mode.
             NSApp.activate(ignoringOtherApps: true)
-            surfaces.first?.panel.makeKeyAndOrderFront(nil)
+            if let firstPanel = surfaces.first?.panel {
+                firstPanel.orderFrontInvisibleInTests(makeKey: true)
+            }
         }
 
         func update(

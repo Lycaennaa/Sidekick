@@ -69,6 +69,9 @@ final class WindowScreenshotCaptureOcclusionTests: XCTestCase {
         occluder.isOpaque = true
         occluder.backgroundColor = .red
 
+        // ScreenCaptureKit captures what is actually on screen, so
+        // these fixtures must be visible and frontmost; the picker
+        // Session above is what stays invisible in test mode.
         NSApp.activate(ignoringOtherApps: true)
         window.orderFrontRegardless()
         occluder.orderFrontRegardless()

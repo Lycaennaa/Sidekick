@@ -334,6 +334,16 @@ final class TextSelectionFeatureTests: XCTestCase {
         let textView = NSTextView(frame: window.contentView?.bounds ?? .zero)
         textView.string = "before selection after"
         window.contentView = textView
+        // This test drives a real AX delete through the text view, so
+        // the window must be genuinely visible: an invisible
+        // (alphaValue 0) window makes AXUIElementSetAttributeValue
+        // block indefinitely. The host app stays inert in test mode,
+        // so this one small window is the only thing shown.
+        // `makeKeyAndOrderFront` also activates the test host, but
+        // this single test cannot run without it: `orderFront`
+        // alone never exposes the selection to AX, and the delete
+        // then fails. Keep the activation; the host itself does no
+        // feature work under SIDEKICK_TEST_MODE.
         window.makeKeyAndOrderFront(nil)
         XCTAssertTrue(window.makeFirstResponder(textView))
         textView.setSelectedRange(NSRange(location: 7, length: 9))

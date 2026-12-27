@@ -93,7 +93,8 @@ extension ScreenshotCaptureIntegrationTests {
         }
 
         _ = NSApplication.shared
-        NSApp.activate(ignoringOtherApps: true)
+        // Capturing does not need the app frontmost; do not steal
+        // the user's focus while testing.
         let withoutCursor = try await ActiveDisplayScreenshotCapture.capture(showsCursor: false)
         let withCursor = try await ActiveDisplayScreenshotCapture.capture(showsCursor: true)
 

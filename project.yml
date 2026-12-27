@@ -240,6 +240,7 @@ targets:
           - TwitchNotificationController+Delegate.swift
       - path: Sidekick/Discord
       - path: Sidekick/System/KeychainStore.swift
+      - path: Sidekick/System/SidekickTestMode.swift
       - path: Sidekick/System/GlobalHotKey.swift
       - path: Sidekick/System/FinderCutPasteShortcutPolicy.swift
       - path: Sidekick/System/FinderCutPasteShortcutController.swift
@@ -461,6 +462,7 @@ schemes:
           parallelizable: true
       environmentVariables:
         SIDEKICK_DISABLE_KEYCHAIN_UI: "1"
+        SIDEKICK_TEST_MODE: "1"
     archive:
       config: Release
   finderSyncExtension:
@@ -492,3 +494,4 @@ schemes:
       environmentVariables:
         SIDEKICK_DISABLE_KEYCHAIN_UI: "1"
         SIDEKICK_RUN_NETWORK_TESTS: "1"
+        SIDEKICK_TEST_MODE: "1"

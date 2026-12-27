@@ -419,7 +419,7 @@ final class TextSelectionChromePolicyTests: XCTestCase {
         container.addSubview(textView)
         container.addSubview(button)
         window.contentView = container
-        window.makeKeyAndOrderFront(nil)
+        window.orderFrontInvisibleInTests(makeKey: true)
         XCTAssertTrue(window.makeFirstResponder(textView))
         textView.setSelectedRange(NSRange(location: 7, length: 15))
         defer { window.close() }
