@@ -265,6 +265,13 @@ actor AccessibilitySelectionWorker {
         defer { releaseOperationSlot() }
 
         let queue = self.queue
+        // The AX set below is synchronous and cannot be interrupted
+        // from another task, so there is no hard deadline to race
+        // here: the messaging timeout set inside
+        // `AccessibilitySelectionInspector.deleteSelectedText` is the
+        // only bound. Keep the plain continuation like the read
+        // paths, rather than a task group whose `next()` return
+        // would still wait for the wedged call.
         return await withCheckedContinuation { continuation in
             queue.async {
                 continuation.resume(returning: AccessibilitySelectionInspector.deleteSelectedText(

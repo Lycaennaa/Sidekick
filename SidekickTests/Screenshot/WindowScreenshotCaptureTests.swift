@@ -22,6 +22,9 @@ final class WindowScreenshotCaptureTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.title = title
         window.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 320))
+        // ScreenCaptureKit captures what is actually on screen, so
+        // this fixture must be visible and frontmost; the picker
+        // Session below is what stays invisible in test mode.
         NSApp.activate(ignoringOtherApps: true)
         window.orderFrontRegardless()
         window.displayIfNeeded()

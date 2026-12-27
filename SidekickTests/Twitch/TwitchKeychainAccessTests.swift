@@ -45,7 +45,7 @@ final class TwitchKeychainAccessTests: TwitchNotificationControllerTestSupport {
             defer: false
         )
         window.contentView?.addSubview(view)
-        window.makeKeyAndOrderFront(nil)
+        window.orderFrontInvisibleInTests(makeKey: true)
         defer { window.orderOut(nil) }
         view.refresh()
 

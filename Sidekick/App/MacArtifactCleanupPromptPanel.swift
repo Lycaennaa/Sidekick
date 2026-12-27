@@ -111,7 +111,7 @@ final class MacArtifactCleanupPromptPanel: NSObject, NSWindowDelegate {
             frame.origin.y -= cascadeOffset
             window.setFrame(frame, display: false)
         }
-        window.makeKeyAndOrderFront(nil)
+        window.orderFrontInvisibleInTests(makeKey: true)
     }
 
     func close() {

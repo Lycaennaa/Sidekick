@@ -206,7 +206,7 @@ final class TwitchNotificationControllerTests: TwitchNotificationControllerTestS
             defer: false
         )
         window.contentView?.addSubview(view)
-        window.makeKeyAndOrderFront(nil)
+        window.orderFrontInvisibleInTests(makeKey: true)
         defer { window.orderOut(nil) }
         XCTAssertTrue(window.isVisible)
         view.isHidden = true

@@ -71,6 +71,51 @@ final class KeychainStoreTests: XCTestCase {
         XCTAssertEqual(promptedToken, "default-token")
     }
 
+    // The host app must stay inert while tests run: its delegate
+    // starts pasteboard polling, selection popups, hotkeys, and
+    // toasts, which would spam the user's screen. Test schemes set
+    // SIDEKICK_TEST_MODE=1 (project.yml); if the variable is missing,
+    // the scheme wiring is broken, not skippable.
+    func testTestModeGateIsSetInTestSchemes() {
+        XCTAssertEqual(
+            ProcessInfo.processInfo.environment["SIDEKICK_TEST_MODE"],
+            "1",
+            "SIDEKICK_TEST_MODE must be 1 in test schemes (project.yml)."
+        )
+        XCTAssertTrue(SidekickTestMode.isActive)
+    }
+
+    // The unpainted-but-ordered contract the gate exists for: a
+    // window ordered via orderFrontInvisibleInTests in test mode
+    // must be visible and key while drawing nothing. This pins the
+    // alphaValue assignment, not just the scheme variable.
+    @MainActor
+    func testOrderFrontInvisibleInTestsKeepsWindowOrderedUnpainted() {
+        guard SidekickTestMode.isActive else {
+            XCTFail("SIDEKICK_TEST_MODE must be 1 in test schemes (project.yml).")
+            return
+        }
+        // A plain NSWindow cannot become key in the test host, so use
+        // a keyable window like the production overlays do.
+        let window = KeyableTestWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        defer { window.orderOut(nil) }
+
+        window.orderFrontInvisibleInTests(makeKey: true)
+
+        XCTAssertTrue(window.isVisible)
+        // Key-ness is not asserted: makeKeyAndOrderFront reports
+        // success in the test host even when the host is not the
+        // active app, so isKeyWindow is unreliable here. The
+        // load-bearing contract is the unpainted alpha, which is
+        // what this test pins.
+        XCTAssertEqual(window.alphaValue, 0)
+    }
+
     func testCancelledAuthorizationAtMutationBoundaryPreservesExistingItem() async throws {
         let account = "test.twitch.cancelled-boundary.\(UUID().uuidString)"
         let store = KeychainStore()
@@ -135,4 +180,11 @@ final class KeychainStoreTests: XCTestCase {
         let storedToken = try await store.read(account: account)
         XCTAssertEqual(storedToken, "newer-token")
     }
+}
+
+// A plain NSWindow reports canBecomeKey == false in the test host;
+// production windows that need key-ness opt in the same way.
+private final class KeyableTestWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 }

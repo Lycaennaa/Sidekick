@@ -75,6 +75,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var utilityToastPresentationToken: UInt64 = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // The test host runs this real app binary. Starting features
+        // here would poll the pasteboard, watch for text selections,
+        // register global hotkeys, and show toasts on the user's
+        // screen while tests run. Test schemes set
+        // SIDEKICK_TEST_MODE=1 so the delegate stays inert; tests
+        // build their own controllers instead.
+        guard !SidekickTestMode.isActive else { return }
         VoiceIsolationMediaProcessor.scheduleInterruptedJobCleanup()
         Task.detached(priority: .utility) {
             FinderRequestRecordStore.cleanupStaleRequests()

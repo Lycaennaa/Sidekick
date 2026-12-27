@@ -42,6 +42,12 @@ nonisolated enum AccessibilitySelectionInspector {
         expectedRange: AccessibilityTextRange,
         authorization: AccessibilityDeleteAuthorization
     ) -> Bool {
+        // The delete runs against the element the read returned, so
+        // bound it with the same messaging timeout used for reads.
+        // Without it the AX server can block the calling queue
+        // indefinitely when the focused text view is not servicing
+        // requests (e.g. an invisible test window).
+        AXUIElementSetMessagingTimeout(element, messagingTimeoutSeconds)
         guard AXIsProcessTrusted(),
               let currentText = copyAttributeValue(
                 kAXSelectedTextAttribute as CFString,

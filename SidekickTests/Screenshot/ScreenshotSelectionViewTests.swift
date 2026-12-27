@@ -58,7 +58,7 @@ final class ScreenshotSelectionViewTests: XCTestCase {
             defer: false
         )
         window.contentView = view
-        window.makeKeyAndOrderFront(nil)
+        window.orderFrontInvisibleInTests(makeKey: true)
         defer { window.orderOut(nil) }
         let (choices, continuation) = AsyncStream<ScreenshotSelectionChoice>.makeStream(
             bufferingPolicy: .bufferingOldest(1)

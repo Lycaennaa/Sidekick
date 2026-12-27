@@ -299,14 +299,16 @@ final class TextSelectionPopupController {
         if animate, !reduceMotion() {
             panel.alphaValue = 0
             panel.orderFrontRegardless()
+            // In test mode keep the panel ordered but unpainted, so
+            // visibility assertions hold without spamming the screen.
+            guard !SidekickTestMode.isActive else { return }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = Self.popInDuration
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 panel.animator().alphaValue = 1
             }
         } else {
-            panel.alphaValue = 1
-            panel.orderFrontRegardless()
+            panel.orderFrontInvisibleInTests()
         }
     }
 

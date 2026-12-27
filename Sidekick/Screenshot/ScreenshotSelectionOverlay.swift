@@ -102,6 +102,11 @@ enum ScreenshotSelectionOverlay {
               screen.frame == screenshot.screenFrame else {
             return .displayUnavailable
         }
+        // Activation is unconditional: the test host is not the
+        // active app, so `makeKeyAndOrderFront` alone cannot make
+        // this window key. The host itself does no feature work
+        // under SIDEKICK_TEST_MODE; the helper below only stops
+        // the window painting in test mode.
         NSApp.activate(ignoringOtherApps: true)
         let window = ScreenshotSelectionWindow(
             contentRect: screenshot.screenFrame,
@@ -124,7 +129,9 @@ enum ScreenshotSelectionOverlay {
         )
         view.choiceContinuation = continuation
         window.contentView = view
-        window.makeKeyAndOrderFront(nil)
+        // Tests send the key event directly to this window, so it
+        // stays ordered and key; in test mode it just does not paint.
+        window.orderFrontInvisibleInTests(makeKey: true)
         window.makeFirstResponder(view)
         defer {
             continuation.finish()

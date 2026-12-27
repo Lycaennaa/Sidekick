@@ -144,7 +144,7 @@ final class BrowserLinkPickerController: NSWindowController, NSWindowDelegate {
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
         installInteractionMonitor()
-        window?.makeKeyAndOrderFront(nil)
+        window?.orderFrontInvisibleInTests(makeKey: true)
         resetDismissalTimeout()
     }
 
