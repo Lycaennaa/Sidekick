@@ -123,10 +123,13 @@ enum VoiceIsolationModelLibrary {
         }
     }
 
-    private final class DownloadTaskState: NSObject, URLSessionDownloadDelegate {
+    private final class DownloadTaskState: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         private let progressHandler: (@Sendable (MLModelLibrary.DownloadProgress) -> Void)?
         private let counters = DownloadCounters()
+        private let completionLock = NSLock()
         private var completion: CheckedContinuation<(URL, URLResponse), Error>?
+        private var pendingResult: Result<(URL, URLResponse), Error>?
+        private var hasCompleted = false
 
         init(progressHandler: (@Sendable (MLModelLibrary.DownloadProgress) -> Void)?) {
             self.progressHandler = progressHandler
@@ -136,7 +139,17 @@ enum VoiceIsolationModelLibrary {
         /// task is resumed; the delegate resumes the continuation.
         func awaitCompletion() async throws -> (URL, URLResponse) {
             try await withCheckedThrowingContinuation { continuation in
-                self.completion = continuation
+                let pendingResult: Result<(URL, URLResponse), Error>? = completionLock.withLock {
+                    if hasCompleted {
+                        defer { self.pendingResult = nil }
+                        return self.pendingResult
+                    }
+                    self.completion = continuation
+                    return nil
+                }
+                if let pendingResult {
+                    continuation.resume(with: pendingResult)
+                }
             }
         }
 
@@ -159,9 +172,7 @@ enum VoiceIsolationModelLibrary {
             downloadTask: URLSessionDownloadTask,
             didFinishDownloadingTo location: URL
         ) {
-            guard let completion else { return }
-            self.completion = nil
-            completion.resume(returning: (location, downloadTask.response ?? URLResponse()))
+            finish(.success((location, downloadTask.response ?? URLResponse())))
         }
 
         func urlSession(
@@ -169,10 +180,25 @@ enum VoiceIsolationModelLibrary {
             task: URLSessionTask,
             didCompleteWithError error: Error?
         ) {
-            guard let completion, let error else { return }
-            self.completion = nil
-            completion.resume(throwing: error)
+            if let error {
+                finish(.failure(error))
+            }
         }
+        private func finish(_ result: Result<(URL, URLResponse), Error>) {
+            let continuation = completionLock.withLock {
+                () -> CheckedContinuation<(URL, URLResponse), Error>? in
+                guard !hasCompleted else { return nil }
+                hasCompleted = true
+                guard let completion else {
+                    pendingResult = result
+                    return nil
+                }
+                self.completion = nil
+                return completion
+            }
+            continuation?.resume(with: result)
+        }
+
     }
 
     /// Converts a downloaded GGUF checkpoint into a `.wvi` weight blob at the given precision.
