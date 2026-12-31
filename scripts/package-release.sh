@@ -71,7 +71,7 @@ if [ -z "$APP_PATH" ]; then
         -scheme "$SCHEME" \
         -configuration "$CONFIGURATION" \
         DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
-        "OTHER_SWIFT_FLAGS=\$(inherited) -debug-prefix-map=$ROOT=." \
+        "OTHER_SWIFT_FLAGS=\$(inherited) -debug-prefix-map $ROOT=." \
         "OTHER_CFLAGS=\$(inherited) -fdebug-prefix-map=$ROOT=." \
         "OTHER_CPLUSPLUSFLAGS=\$(inherited) -fdebug-prefix-map=$ROOT=." \
         -derivedDataPath "$DERIVED_DATA" \
