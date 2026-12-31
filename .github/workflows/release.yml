@@ -135,6 +135,7 @@ jobs:
             -project Sidekick.xcodeproj \
             -scheme sidekick \
             -configuration Release \
+            DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
             -derivedDataPath "$RUNNER_TEMP/derived-data" \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages" \
             STRIP_INSTALLED_PRODUCT=YES \
