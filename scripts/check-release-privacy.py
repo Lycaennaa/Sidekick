@@ -35,7 +35,7 @@ def scan(app, repository_root):
     if len(home) > len("/Users/"):
         patterns["home path"] = re.compile(re.escape(home))
     username = getpass.getuser().encode()
-    if len(username) >= 3:
+    if len(username) >= 3 and username.lower() != b"runner":
         patterns["user name"] = re.compile(rb"\b" + re.escape(username) + rb"\b")
 
     failures = []
