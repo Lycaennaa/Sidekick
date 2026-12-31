@@ -136,9 +136,9 @@ jobs:
             -scheme sidekick \
             -configuration Release \
             DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
-            "OTHER_SWIFT_FLAGS=\$(inherited) -debug-prefix-map $GITHUB_WORKSPACE=. -debug-prefix-map $RUNNER_TEMP=." \
-            "OTHER_CFLAGS=\$(inherited) -fdebug-prefix-map=$GITHUB_WORKSPACE=. -fdebug-prefix-map=$RUNNER_TEMP=." \
-            "OTHER_CPLUSPLUSFLAGS=\$(inherited) -fdebug-prefix-map=$GITHUB_WORKSPACE=. -fdebug-prefix-map=$RUNNER_TEMP=." \
+            "OTHER_SWIFT_FLAGS=\$(inherited) -debug-prefix-map $GITHUB_WORKSPACE=. -debug-prefix-map $RUNNER_TEMP=. -debug-prefix-map $HOME=." \
+            "OTHER_CFLAGS=\$(inherited) -fdebug-prefix-map=$GITHUB_WORKSPACE=. -fdebug-prefix-map=$RUNNER_TEMP=. -fdebug-prefix-map=$HOME=." \
+            "OTHER_CPLUSPLUSFLAGS=\$(inherited) -fdebug-prefix-map=$GITHUB_WORKSPACE=. -fdebug-prefix-map=$RUNNER_TEMP=. -fdebug-prefix-map=$HOME=." \
             -derivedDataPath "$RUNNER_TEMP/derived-data" \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages" \
             STRIP_INSTALLED_PRODUCT=YES \
