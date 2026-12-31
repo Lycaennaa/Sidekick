@@ -178,6 +178,12 @@ jobs:
 
           printf '%s' "$SIGNING_P12_BASE64" | base64 -D -o "$p12_path"
           openssl pkcs12 -in "$p12_path" -nokeys -passin env:SIGNING_P12_PASSWORD -out "$certificate_path"
+          if openssl x509 -in "$certificate_path" -noout -purpose | awk '/^Code Signing : Yes$/ { found=1 } END { exit !found }'; then
+            printf '%s\n' "certificate_code_signing_purpose=yes"
+          else
+            printf '%s\n' "Imported P12 certificate is not valid for code signing." >&2
+            exit 1
+          fi
           security create-keychain -p "$keychain_password" "$keychain_path"
           security set-keychain-settings -lut 21600 "$keychain_path"
           security unlock-keychain -p "$keychain_password" "$keychain_path"
