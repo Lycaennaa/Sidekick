@@ -23,7 +23,7 @@ just check
 
 `just test-permissions` runs a separate hosted integration check in an inert test host, using macOS's live Screen Recording and notification authorization status APIs. It only reads current status and does not request either permission.
 
-`just ci` runs the local required checks plus a Release build. `just package` creates an ad-hoc-signed ZIP and DMG. Neither artifact is Developer ID signed or notarized.
+`just ci` runs the local required checks plus a Release build. `just package` creates an ad-hoc-signed ZIP and DMG. The GitHub Release workflow signs with the project’s self-signed certificate. Neither method provides Developer ID signing or notarization, and macOS on other computers will not trust the self-signed certificate by default.
 
 ## Generated project and rule data
 

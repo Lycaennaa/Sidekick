@@ -14,8 +14,9 @@ PREBUILT_APP_PATH=${PREBUILT_APP_PATH:-}
 # Keychain and UserNotifications require a stable signed app identity.
 CODE_SIGNING_ALLOWED=NO
 CODE_SIGNING_REQUIRED=NO
-# Ad hoc signing avoids Apple ID access while giving this build a code identity.
-CODE_SIGN_IDENTITY=-
+# Ad hoc signing is the local default; CI may supply its own identity.
+CODE_SIGN_IDENTITY=${CODE_SIGN_IDENTITY:--}
+CODE_SIGN_KEYCHAIN=${CODE_SIGN_KEYCHAIN:-}
 CODE_SIGN_REQUIREMENT="=designated => identifier \"$BUNDLE_IDENTIFIER\""
 if [ "$BUNDLE_IDENTIFIER" != "$CANONICAL_BUNDLE_IDENTIFIER" ]; then
     printf 'BUNDLE_IDENTIFIER must remain %s\n' "$CANONICAL_BUNDLE_IDENTIFIER" >&2
@@ -115,7 +116,11 @@ INFO_PLIST=$APP_PATH/Contents/Info.plist
 plutil -replace NSUserNotificationAlertStyle -string alert "$INFO_PLIST" 2>/dev/null ||
     plutil -insert NSUserNotificationAlertStyle -string alert "$INFO_PLIST"
 strip -x "$EXECUTABLE_PATH"
-codesign --force --deep --options runtime --sign "$CODE_SIGN_IDENTITY" --identifier "$BUNDLE_IDENTIFIER" -r "$CODE_SIGN_REQUIREMENT" "$APP_PATH"
+if [ -n "$CODE_SIGN_KEYCHAIN" ]; then
+    codesign --keychain "$CODE_SIGN_KEYCHAIN" --force --deep --options runtime --sign "$CODE_SIGN_IDENTITY" --identifier "$BUNDLE_IDENTIFIER" -r "$CODE_SIGN_REQUIREMENT" "$APP_PATH"
+else
+    codesign --force --deep --options runtime --sign "$CODE_SIGN_IDENTITY" --identifier "$BUNDLE_IDENTIFIER" -r "$CODE_SIGN_REQUIREMENT" "$APP_PATH"
+fi
 xattr -rc "$APP_PATH"
 codesign --verify --deep --strict "$APP_PATH"
 python3 "$ROOT/scripts/check-release-privacy.py" "$APP_PATH" "$ROOT"

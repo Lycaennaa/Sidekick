@@ -12,7 +12,7 @@
 3. Open the DMG and move Sidekick to Applications, or unzip the ZIP and move `Sidekick.app` to Applications.
 4. Open Sidekick from Applications.
 
-Releases are ad-hoc signed and not notarized. macOS may warn or block launch. Verify the asset before opening it; do not disable Gatekeeper. If macOS will not allow the app to open, wait for a Developer ID-signed and notarized release.
+Releases are signed with this project’s self-signed certificate, not Developer ID signed or notarized. macOS on other computers does not trust it by default, so Gatekeeper may block launch. Verify the asset before opening it; do not disable Gatekeeper. Broad macOS distribution requires an Apple Developer ID certificate and notarization.
 
 ## Permissions and features
 
