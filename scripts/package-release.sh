@@ -70,6 +70,7 @@ if [ -z "$APP_PATH" ]; then
         -project "$PROJECT_PATH" \
         -scheme "$SCHEME" \
         -configuration "$CONFIGURATION" \
+        DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
         -derivedDataPath "$DERIVED_DATA" \
         -clonedSourcePackagesDirPath "$ROOT/.build/source-packages" \
         "PRODUCT_BUNDLE_IDENTIFIER=$BUNDLE_IDENTIFIER" \
