@@ -40,6 +40,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Scan source for private paths and credentials
+        run: python3 -B scripts/check-release-privacy.py --source .
       - name: Validate version, CI, and tag
         id: release
         env:
