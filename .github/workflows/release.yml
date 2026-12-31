@@ -207,20 +207,6 @@ jobs:
         shell: bash
         run: sh scripts/package-release.sh
 
-      - name: Remove temporary signing materials
-        if: always()
-        shell: bash
-        env:
-          SIGNING_PREFIX: ${{ runner.temp }}/sidekick-signing-${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          set -euo pipefail
-          keychain_path="${SIGNING_PREFIX}.keychain-db"
-          certificate_path="${SIGNING_PREFIX}.cer"
-          security delete-keychain "$keychain_path" >/dev/null 2>&1 || true
-          if [[ -f "$certificate_path" ]]; then
-            sudo -n security remove-trusted-cert -d "$certificate_path" >/dev/null 2>&1 || true
-          fi
-          rm -f "${SIGNING_PREFIX}.p12" "$certificate_path"
 
 
       - name: Upload release assets
