@@ -9,7 +9,7 @@ on:
         type: string
 
       dry_run:
-        description: Build and sign without publishing a release or pushing changelog changes
+        description: Build and sign without publishing; upload the ZIP and DMG as a workflow artifact
         required: false
         default: false
         type: boolean
@@ -236,7 +236,6 @@ jobs:
           rm -f "${SIGNING_PREFIX}.p12" "$certificate_path"
 
       - name: Upload release assets
-        if: inputs.dry_run != true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sidekick-release-${{ github.run_id }}
