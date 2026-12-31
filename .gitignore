@@ -27,3 +27,4 @@
 *.txt
 !LICENSES/*.txt
 /.tmp/
+/.artifacts
