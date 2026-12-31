@@ -6,9 +6,9 @@ from pathlib import Path
 
 
 FLAGGED_DATA = {
-    # The cryptex mount is an intentional OS path used by the volume monitor.
+    # Known Apple Cryptex mount prefixes are intentional system paths.
     "machine path": re.compile(
-        rb"/Users/|/private/var/(?!run/com\.apple\.security\.cryptexd/mnt/)|/Volumes/"
+        rb"/Users/|/private/var/(?!run/com\.apple\.security\.cryptexd/mnt/)|(?<!/System)/Volumes/"
     ),
     "private key": re.compile(rb"-----BEGIN (?:RSA|EC|OPENSSH|PRIVATE) KEY-----"),
     "GitHub token": re.compile(rb"(?:ghp_|github_pat_)[A-Za-z0-9_]+"),
