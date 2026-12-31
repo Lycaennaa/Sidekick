@@ -182,7 +182,7 @@ jobs:
           security set-keychain-settings -lut 21600 "$keychain_path"
           security unlock-keychain -p "$keychain_password" "$keychain_path"
           security import "$p12_path" -f pkcs12 -k "$keychain_path" -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain_path" >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain_path" >/dev/null
           sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$certificate_path"
 
           identity="$(security find-identity -v -p codesigning "$keychain_path" 2>/dev/null | awk '/^[[:space:]]*[0-9]+\)/ { print $2; exit }')"
