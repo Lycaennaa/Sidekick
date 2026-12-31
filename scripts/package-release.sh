@@ -127,6 +127,19 @@ else
 fi
 xattr -rc "$APP_PATH"
 codesign --verify --deep --strict "$APP_PATH"
+python3 - "$EXECUTABLE_PATH" <<'PY'
+import sys
+from pathlib import Path
+
+data = Path(sys.argv[1]).read_bytes()
+for label, needle in (
+    ("users", b"/Users/"),
+    ("private_var", b"/private/var/"),
+    ("volumes", b"/Volumes/"),
+):
+    print(f"release_path_{label}_count={data.count(needle)}")
+PY
+
 python3 "$ROOT/scripts/check-release-privacy.py" "$APP_PATH" "$ROOT"
 
 STAGE_DIR=$(mktemp -d "$ROOT/.build/package-stage.XXXXXX")
