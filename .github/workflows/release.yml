@@ -129,8 +129,17 @@ jobs:
 
       - name: Build Release app
         shell: bash
+        env:
+          PRIVATE_PACKAGE_READ_TOKEN: ${{ secrets.PRIVATE_PACKAGE_READ_TOKEN }}
         run: |
           set -euo pipefail
+          : "${PRIVATE_PACKAGE_READ_TOKEN:?Add a PRIVATE_PACKAGE_READ_TOKEN Actions secret with read-only access to Lycaennaa/BEN3Swift}"
+          git_config="$RUNNER_TEMP/sidekick-private-package-gitconfig"
+          trap 'rm -f "$git_config"' EXIT
+          umask 077
+          printf '[url "https://x-access-token:%s@github.com/"]\n\tinsteadOf = https://github.com/\n' "$PRIVATE_PACKAGE_READ_TOKEN" > "$git_config"
+          unset PRIVATE_PACKAGE_READ_TOKEN
+          export GIT_CONFIG_GLOBAL="$git_config"
           xcodebuild \
             -project Sidekick.xcodeproj \
             -scheme sidekick \
